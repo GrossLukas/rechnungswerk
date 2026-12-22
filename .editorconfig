@@ -29,6 +29,10 @@ indent_size = 4
 [*.md]
 trim_trailing_whitespace = false
 
+# Windows PowerShell 5.1 und Inno Setup lesen UTF-8 nur mit BOM richtig – sonst stimmen die Umlaute nicht.
+[*.{ps1,iss}]
+charset = utf-8-bom
+
 # C# files
 [*.cs]
 
