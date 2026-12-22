@@ -5,6 +5,9 @@ RechnungsWerk läuft auf deinem eigenen Rechner oder Server: E-Rechnungen ansehe
 KoSIT-Validator prüfen, eigene Rechnungen als XRechnung oder ZUGFeRD erstellen und per E-Mail verschicken – und alle
 Rechnungen unveränderbar archivieren, E-Rechnungen wie eingescannte Belege.
 
+**[Für Windows herunterladen](https://github.com/GrossLukas/rechnungswerk/releases/latest)** ·
+[Anleitung für Windows](docs/windows.md) · [Installation mit Docker](docs/installation.md)
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/rechnungen-dark.png">
   <img src="docs/screenshots/rechnungen-light.png" alt="Rechnungsliste von RechnungsWerk mit Seitenleiste: Rechnungen mit Nummer, Kunde, Datum, Betrag und Status – Entwurf, Versendet oder Versand fehlgeschlagen">
@@ -88,7 +91,8 @@ Die erzeugten Dateien werden in den automatischen Tests mit dem KoSIT-Validator 
 ## Installieren
 
 - **Windows-Programm:** eine Setup-Datei, ohne Docker und ohne Befehle – für einen einzelnen Rechner.
-  [RechnungsWerk unter Windows installieren](docs/windows.md)
+  [Herunterladen](https://github.com/GrossLukas/rechnungswerk/releases/latest) und nach der
+  [Anleitung für Windows](docs/windows.md) installieren.
 - **Docker:** für Server und für Windows, macOS und Linux – Schritt für Schritt in der
   [Installationsanleitung](docs/installation.md).
 
@@ -293,6 +297,7 @@ check verifies every file, and the archive is backed up automatically to a secon
 Quick start: `docker compose up -d --build`, open <http://localhost:8080>, read the one-time setup code with
 `docker compose exec web cat /data/setup-code.txt` and create the first account at `/einrichtung`.
 A step-by-step installation guide for Windows, macOS and Linux (in German) is in [docs/installation.md](docs/installation.md);
-a Windows installer that needs no Docker is described in [docs/windows.md](docs/windows.md).
+a [Windows installer](https://github.com/GrossLukas/rechnungswerk/releases/latest) that needs no Docker is described in
+[docs/windows.md](docs/windows.md).
 All data stays on your server. The user interface is German only. RechnungsWerk is not tax or legal advice.
 License: AGPL-3.0; the KoSIT validator and its XRechnung configuration are Apache-2.0.
