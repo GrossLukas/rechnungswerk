@@ -4,6 +4,9 @@ Mit dieser Anleitung läuft RechnungsWerk auf deinem eigenen Rechner – unter W
 brauchst du nicht: Du kopierst ein paar Befehle, fügst sie ein und drückst Enter. Rechne beim ersten Mal mit etwa
 30 Minuten.
 
+**Nur ein Windows-Rechner?** Dann geht es einfacher: Für Windows gibt es RechnungsWerk als fertiges Programm zum
+Installieren, ohne Docker und ohne Befehle – siehe [RechnungsWerk unter Windows installieren](windows.md).
+
 ## Das brauchst du
 
 - einen Rechner mit Windows 10 (ab Version 22H2) oder Windows 11 (ab Version 23H2, Home reicht), einem aktuellen
@@ -193,8 +196,15 @@ Führ `docker compose build --pull` und `docker compose up -d` deshalb ab und zu
 
 ## Datensicherung
 
-Alle Daten – Firmenprofil, Kunden, Artikel, Rechnungen, dein Konto und die Schlüssel für das gespeicherte
-SMTP-Passwort – liegen in Docker im Speicher `rechnungswerk_rechnungswerk-data`.
+Alle Daten – Firmenprofil, Kunden, Artikel, Rechnungen, das Archiv mit allen Belegen, die Konten und die Schlüssel für
+das gespeicherte SMTP-Passwort – liegen in Docker im Speicher `rechnungswerk_rechnungswerk-data`.
+
+Es gibt zwei Wege, und sie ergänzen sich:
+
+- **Die Sicherung des Archivs** läuft von selbst, sobald sie eingerichtet ist. Sie sichert Belege und Datenbank
+  laufend in einen Ordner außerhalb von Docker. Wie das geht, steht unter [Archiv sichern](#archiv-sichern).
+- **Die Komplettsicherung von Hand** packt den ganzen Speicher in eine Datei. Sie ist für den Umzug auf einen anderen
+  Rechner gedacht und nimmt auch die Schlüssel mit.
 
 **Achtung:** Time Machine und die Windows-Sicherung sichern diese Daten nicht mit. Und wer Docker Desktop deinstalliert
 oder zurücksetzt, löscht sie. Mach deshalb regelmäßig eine Sicherung, etwa einmal im Monat.
@@ -211,8 +221,9 @@ Steht da „Sicherung erstellt“, ist die Datei fertig. Kopiere sie an einen si
 Beispiel auf einen USB-Stick. Eine neue Sicherung überschreibt die alte Datei. Die Datei ist nicht verschlüsselt – pass
 darauf auf wie auf deine Rechnungen.
 
-**Zurückspielen** – ersetzt alle aktuellen Daten. Leg `rechnungswerk-daten.tgz` in den RechnungsWerk-Ordner und gib
-dort ein:
+**Zurückspielen** – ersetzt alle aktuellen Daten, **auch das Archiv**: Belege, die du nach dieser Sicherung
+archiviert hast, sind danach weg. Spiel deshalb nur zurück, wenn die aktuellen Daten verloren oder kaputt sind. Leg
+`rechnungswerk-daten.tgz` in den RechnungsWerk-Ordner und gib dort ein:
 
 ```
 docker compose stop web
@@ -225,6 +236,33 @@ deine bisherigen Daten bleiben dann, wie sie waren.
 
 Umzug auf einen neuen Rechner: Dort zuerst Schritt 1 bis 3 machen, dann die Sicherung zurückspielen. Die Einrichtung im
 Browser brauchst du dann nicht.
+
+### Archiv sichern
+
+Die Sicherung des Archivs braucht einen Ordner, den RechnungsWerk aus Docker heraus erreicht.
+
+1. Leg einen Ordner für die Sicherung an – am besten auf einem anderen Laufwerk als dem, auf dem Docker seine Daten
+   hält.
+2. Öffne `docker-compose.yml` mit einem Texteditor. Unter `volumes:` beim Dienst `web` steht eine auskommentierte
+   Zeile für die Sicherung. Entferne das `#` davor und trag links vom Doppelpunkt deinen Ordner ein, zum Beispiel:
+
+   ```
+         - /mnt/sicherung/rechnungswerk:/sicherung
+   ```
+
+   Unter Windows schreibst du den Pfad so: `D:/RechnungsWerk-Sicherung:/sicherung`.
+3. Unter Linux muss der Ordner dem Benutzer gehören, unter dem RechnungsWerk im Container läuft:
+   `sudo chown 1654:1654 /mnt/sicherung/rechnungswerk`
+4. Starte RechnungsWerk neu: `docker compose up -d`
+5. Trag in RechnungsWerk unter **Einstellungen → Archiv** bei **Sicherung** den Ordner `/sicherung` ein, bestätige mit
+   deinem Passwort und klick auf **Jetzt sichern**.
+
+Im Ordner liegen danach alle Belege im Originalformat, eine Belegliste und die Stände der Datenbank der letzten 14
+Tage. Die Datei `LIESMICH.txt` dort erklärt, wie du die Sicherung auf einem frisch installierten RechnungsWerk
+zurückspielst. Mehr dazu steht in [Das Archiv](archiv.md#sicherung).
+
+Für den **Eingangsordner** (zum Beispiel für einen Scanner) gibt es in `docker-compose.yml` eine zweite auskommentierte
+Zeile; in RechnungsWerk heißt der Ordner dann `/eingang`.
 
 ## Entfernen
 

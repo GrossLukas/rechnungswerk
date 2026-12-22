@@ -1,8 +1,9 @@
 # RechnungsWerk
 
 Freie Web-App für deutsche E-Rechnungen – aus Spaß gebaut und für alle, auch für Privatpersonen.
-RechnungsWerk läuft auf deinem eigenen Server: E-Rechnungen ansehen und drucken, mit dem offiziellen
-KoSIT-Validator prüfen, eigene Rechnungen als XRechnung oder ZUGFeRD erstellen und per E-Mail verschicken.
+RechnungsWerk läuft auf deinem eigenen Rechner oder Server: E-Rechnungen ansehen und drucken, mit dem offiziellen
+KoSIT-Validator prüfen, eigene Rechnungen als XRechnung oder ZUGFeRD erstellen und per E-Mail verschicken – und alle
+Rechnungen unveränderbar archivieren, E-Rechnungen wie eingescannte Belege.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/rechnungen-dark.png">
@@ -29,6 +30,13 @@ KoSIT-Validator prüfen, eigene Rechnungen als XRechnung oder ZUGFeRD erstellen 
 - **Versand per E-Mail** – über dein eigenes Postfach (SMTP) mit Betreff- und Textvorlage, Platzhaltern
   (`{Rechnungsnummer}`, `{Kunde}`, `{Betrag}`, `{Fälligkeit}`, `{Firma}`), Testmail und Versandstatus je Rechnung.
   Versendete Rechnungen sind festgeschrieben und lassen sich nicht mehr ändern.
+- **Archivieren** – mit Anmeldung: Eingangs- und Ausgangsrechnungen an einem Ort, E-Rechnungen (XML, ZUGFeRD-PDF)
+  ebenso wie PDF, JPG, PNG und TIFF. Jede Datei bleibt im Originalformat, lässt sich nicht ändern und vor Ablauf der
+  Aufbewahrungsfrist (8 bis 30 Jahre, voreingestellt 10) nicht löschen. Dazu: Suche, Vorschau, Bearbeitungsstand
+  („gebucht“), lückenloses Protokoll mit verketteten Prüfsummen, tägliche Kontrolle aller Dateien, Export als ZIP für
+  Steuerberatung und Betriebsprüfung, automatische Sicherung auf ein zweites Laufwerk, Eingangsordner für Scanner,
+  Übernahme vorhandener Rechnungen aus einem Ordner samt Unterordnern und drei Rollen (Nur lesen, Buchhaltung,
+  Administrator). Einzelheiten und Grenzen: [Das Archiv](docs/archiv.md).
 
 Die erzeugten Dateien werden in den automatischen Tests mit dem KoSIT-Validator geprüft (siehe [Entwicklung](#entwicklung)).
 
@@ -61,11 +69,30 @@ Die erzeugten Dateien werden in den automatischen Tests mit dem KoSIT-Validator 
       </picture>
     </td>
   </tr>
+  <tr>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/archiv-dark.png">
+        <img src="docs/screenshots/archiv-light.png" alt="Archiv: Liste der Belege mit Lieferant, Rechnungsnummer, Datum, Format und Betrag; dahinter der Stand gebucht, nicht gebucht oder Angaben fehlen. Darüber die Ablage für neue Dateien, die Suche und die Auswahl">
+      </picture>
+    </td>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/beleg-dark.png">
+        <img src="docs/screenshots/beleg-light.png" alt="Beleg im Archiv: eine eingegangene XRechnung als lesbare Rechnung, darüber Belegnummer, Zeitpunkt des Archivierens, Aufbewahrungsfrist, Richtung, Notiz und der Haken für gebucht">
+      </picture>
+    </td>
+  </tr>
 </table>
 
-## Schnellstart mit Docker Compose
+## Installieren
 
-Schritt für Schritt für Windows, macOS und Linux: [Installationsanleitung](docs/installation.md)
+- **Windows-Programm:** eine Setup-Datei, ohne Docker und ohne Befehle – für einen einzelnen Rechner.
+  [RechnungsWerk unter Windows installieren](docs/windows.md)
+- **Docker:** für Server und für Windows, macOS und Linux – Schritt für Schritt in der
+  [Installationsanleitung](docs/installation.md).
+
+## Schnellstart mit Docker Compose
 
 Voraussetzung: Docker mit Compose-Plugin.
 
@@ -94,7 +121,7 @@ Die Einstellungen kommen aus Umgebungsvariablen (oder `appsettings.json`):
 
 | Variable | Bedeutung | Standard |
 | --- | --- | --- |
-| `Data__Path` | Datenordner für SQLite-Datenbank, DataProtection-Schlüssel und Einrichtungscode | im Container `/data` |
+| `Data__Path` | Datenordner für SQLite-Datenbank, archivierte Belege, DataProtection-Schlüssel und Einrichtungscode | im Container `/data`, im Windows-Programm `%LOCALAPPDATA%\RechnungsWerk` |
 | `Validator__Url` | Adresse des KoSIT-Validators im Daemon-Modus | in Compose `http://validator:8080/` |
 | `Validator__TimeoutSeconds` | Wartezeit auf das Prüfergebnis | `60` |
 | `SourceCode__Url` | Link „Quellcode“ in der Fußzeile (siehe [Lizenz](#lizenz)) | leer |
@@ -128,21 +155,42 @@ Hinweise.
 
 Alles Wichtige liegt im Datenordner (`/data`, in Compose das Volume `rechnungswerk_rechnungswerk-data`):
 
-- `rechnungswerk.db` (mit `-wal`/`-shm`) – Firmenprofil, Kunden, Artikel, Rechnungen, Konten
+- `rechnungswerk.db` (mit `-wal`/`-shm`) – Firmenprofil, Kunden, Artikel, Rechnungen, Konten, die Angaben zu den
+  Belegen und das Protokoll des Archivs
+- `archive/` – die archivierten Dateien im Originalformat, nach Jahr abgelegt
 - `keys/` – DataProtection-Schlüssel; ohne sie lässt sich das gespeicherte SMTP-Passwort nicht mehr entschlüsseln
   (du musst es dann neu eintragen) und alle müssen sich neu anmelden
 
-Sichere den Ordner vollständig und bei gestoppter Web-App. Die Befehle zum Sichern und Zurückspielen stehen in der
+**Sicherung des Archivs:** Unter **Einstellungen → Archiv** trägst du einen Ordner auf einem anderen Laufwerk ein.
+RechnungsWerk sichert dorthin von selbst – wenige Minuten nach jeder Änderung im Archiv und mindestens einmal am Tag:
+alle Belege, eine Belegliste als CSV und die Stände der Datenbank der letzten 14 Tage. Die Schlüssel sind bewusst nicht
+dabei. Zurückgespielt wird mit `--wiederherstellen <Ordner>` in einen leeren Datenordner; die Datei `LIESMICH.txt` in
+der Sicherung nennt den genauen Befehl.
+
+**Komplettsicherung:** Den ganzen Datenordner sicherst du bei gestoppter Web-App. Die Befehle für Docker stehen in der
 [Installationsanleitung](docs/installation.md#datensicherung). Die Schlüssel liegen unverschlüsselt im Datenordner –
-schütze die Sicherung entsprechend.
+schütze die Sicherung entsprechend. Wer eine ältere Komplettsicherung zurückspielt, ersetzt damit auch das Archiv.
+
+### Befehle
+
+| Aufruf | Wirkung |
+| --- | --- |
+| `--wiederherstellen <Ordner>` | spielt den neuesten Stand einer Sicherung des Archivs in einen leeren Datenordner zurück und rechnet jede Datei nach; mit `--stand <Dateiname>` einen bestimmten Stand aus dem Ordner `datenbank` |
+| `--admin-passwort <E-Mail>` | macht das Konto zum aktiven Administrator und gibt ihm ein Einmal-Passwort – für den Fall, dass sich niemand mehr anmelden kann |
+| `--beenden` | nur Windows-Programm: beendet die laufende Instanz geordnet |
+
+Im Windows-Programm stehen die Befehle hinter `RechnungsWerk.exe`, in Docker hinter
+`docker compose run --rm web` (bei gestopptem Dienst `web`).
 
 ## Datenschutz
 
-- Alles bleibt auf deinem Server: Datenbank, Schlüssel und erzeugte Rechnungen verlassen ihn nicht.
+- Alles bleibt auf deinem Rechner oder Server: Datenbank, Schlüssel, erzeugte Rechnungen und archivierte Belege
+  verlassen ihn nicht – außer in die Sicherung, die du selbst einrichtest.
 - Dateien unter „Anzeigen“ und „Prüfen“ werden nur im Arbeitsspeicher verarbeitet und nicht gespeichert.
 - Die Prüfung läuft über den eigenen Validator-Dienst; dabei wird nichts an fremde Server geschickt.
 - Keine Tracker, keine Analyse, keine Schriften oder Skripte von fremden Servern.
 - E-Mails gehen ausschließlich über den SMTP-Server, den du einträgst.
+- Das Windows-Programm ist nur von dem Rechner aus erreichbar, auf dem es läuft.
 
 ## Rechtliches
 
@@ -150,9 +198,14 @@ schütze die Sicherung entsprechend.
 - Die Pflicht zum **Ausstellen** kommt stufenweise: ab 2027 für Unternehmen mit mehr als 800.000 € Vorjahresumsatz,
   ab 2028 für alle. Ausnahmen gibt es unter anderem für Kleinbetragsrechnungen bis 250 € und für Kleinunternehmer.
 - Rechnungen an Behörden laufen in der Regel als XRechnung mit Leitweg-ID.
+- Rechnungen sind acht Jahre aufzubewahren (§ 14b UStG, § 147 AO), E-Rechnungen im Originalformat und so, dass sie
+  sich nicht unbemerkt ändern lassen. Dazu gehört eine Verfahrensdokumentation; eine
+  [Vorlage](docs/verfahrensdokumentation.md) liegt bei.
 
-RechnungsWerk ist ein Werkzeug und **kein Steuer- oder Rechtsrat**. Ob deine Rechnungen alle Pflichtangaben enthalten
-und wie du sie aufbewahren musst, klärst du im Zweifel mit deiner Steuerberatung.
+RechnungsWerk ist ein Werkzeug und **kein Steuer- oder Rechtsrat**. Das Archiv unterstützt dich dabei, die
+Anforderungen an die Aufbewahrung (GoBD) zu erfüllen; eine Zertifizierung oder ein Testat gibt es nicht. Ob deine
+Rechnungen alle Pflichtangaben enthalten und wie du sie aufbewahren musst, klärst du im Zweifel mit deiner
+Steuerberatung.
 
 ## Entwicklung
 
@@ -171,9 +224,11 @@ Die App läuft dann unter <http://localhost:5036>, die Daten landen in `src/Rech
 Aufbau:
 
 - `src/RechnungsWerk.Core` – Rechnungsmodell, Steuerberechnung, Lesen und Schreiben von XRechnung/ZUGFeRD,
-  sichtbares PDF, Prüfbericht, SMTP-Versand (ohne Oberfläche)
-- `src/RechnungsWerk.Web` – Blazor Web App (Interactive Server), EF Core mit SQLite, ASP.NET Core Identity
+  sichtbares PDF, Prüfbericht, SMTP-Versand, Dateierkennung und Fristen des Archivs (ohne Oberfläche)
+- `src/RechnungsWerk.Web` – Blazor Web App (Interactive Server), EF Core mit SQLite, ASP.NET Core Identity, Archiv
+  mit Protokoll, Kontrolle, Sicherung und Eingangsordner
 - `tests/RechnungsWerk.Tests` – xUnit-Tests
+- `build/package-windows.ps1` und `installer/` – das Windows-Programm und sein Installationsprogramm
 
 **Validator-Tests:** Lade `validator-1.6.3-standalone.jar` aus den
 [Validator-Releases](https://github.com/itplr-kosit/validator/releases) und
@@ -190,6 +245,17 @@ Ohne `RECHNUNGSWERK_VALIDATOR_URL` werden diese Tests übersprungen. In der CI l
 
 Datenbankänderungen kommen als EF-Core-Migration dazu (`dotnet tool restore`, dann
 `dotnet dotnet-ef migrations add <Name> --project src/RechnungsWerk.Web --output-dir Data/Migrations`).
+
+**Windows-Programm bauen** (unter Windows, mit [Inno Setup 6](https://jrsoftware.org/isinfo.php)):
+
+```
+powershell -ExecutionPolicy Bypass -File build\package-windows.ps1
+```
+
+Das Skript baut RechnungsWerk mit eigener .NET-Laufzeit, lädt Validator, XRechnung-Konfiguration und die
+Java-Laufzeit (Eclipse Temurin) aus den offiziellen Veröffentlichungen, prüft ihre SHA-256-Prüfsummen und erzeugt
+`artifacts\RechnungsWerk-Setup-<Version>.exe`.
+
 Beiträge sind willkommen – siehe [CONTRIBUTING.md](CONTRIBUTING.md). Sicherheitslücken bitte nach
 [SECURITY.md](SECURITY.md) melden.
 
@@ -208,6 +274,9 @@ Verwendete Komponenten (jeweils unter eigener Lizenz):
 - [ZUGFeRD-csharp](https://github.com/stephanstapel/ZUGFeRD-csharp) – Apache-2.0
 - [PDFsharp-extended](https://github.com/KDS/PDFsharp/tree/pdfsharp-6-2-1-extended) (Abwandlung von PDFsharp, für PDF/A-3) und [MailKit](https://github.com/jstedfast/MailKit) – MIT
 - Schrift Liberation Sans – SIL Open Font License (siehe `src/RechnungsWerk.Core/Pdf/Fonts/OFL.txt`)
+- Das Windows-Programm bringt außerdem die .NET-Laufzeit (MIT) und für den Prüfdienst
+  [Eclipse Temurin](https://adoptium.net) (GPLv2 mit Classpath Exception) mit. Alle Bausteine mit Urheber und Lizenz
+  stehen nach der Installation im Programmordner unter `Lizenzen\Drittanbieter.txt`.
 
 ---
 
@@ -216,10 +285,14 @@ Verwendete Komponenten (jeweils unter eigener Lizenz):
 RechnungsWerk is a free, self-hosted web app for German e-invoices (XRechnung and ZUGFeRD/Factur-X), built for fun
 and for everyone, private individuals included. It can display and print incoming e-invoices, validate them with the
 official KoSIT validator (running as a separate internal service), create invoices as XRechnung 3.0 UBL/CII or
-ZUGFeRD EN 16931 PDF/A-3, and send them through your own SMTP server with a per-invoice dispatch status.
+ZUGFeRD EN 16931 PDF/A-3, and send them through your own SMTP server with a per-invoice dispatch status. It also
+archives incoming and outgoing invoices – e-invoices as well as PDFs and scans – in their original format: files cannot
+be changed or deleted before their retention period ends, every action is recorded in a hash-chained journal, a daily
+check verifies every file, and the archive is backed up automatically to a second drive.
 
 Quick start: `docker compose up -d --build`, open <http://localhost:8080>, read the one-time setup code with
 `docker compose exec web cat /data/setup-code.txt` and create the first account at `/einrichtung`.
-A step-by-step installation guide for Windows, macOS and Linux (in German) is in [docs/installation.md](docs/installation.md).
+A step-by-step installation guide for Windows, macOS and Linux (in German) is in [docs/installation.md](docs/installation.md);
+a Windows installer that needs no Docker is described in [docs/windows.md](docs/windows.md).
 All data stays on your server. The user interface is German only. RechnungsWerk is not tax or legal advice.
 License: AGPL-3.0; the KoSIT validator and its XRechnung configuration are Apache-2.0.

@@ -19,6 +19,11 @@ services:
       # SourceCode__Url: https://example.org/mein-rechnungswerk
     volumes:
       - rechnungswerk-data:/data
+      # Sicherung des Archivs: ein Ordner auf einem anderen Laufwerk; in RechnungsWerk als /sicherung eintragen
+      # (Einstellungen → Archiv). Unter Linux muss er dem Benutzer 1654 gehören: sudo chown 1654:1654 <Ordner>
+      # - /mnt/sicherung/rechnungswerk:/sicherung
+      # Eingangsordner, z. B. für einen Scanner; in RechnungsWerk als /eingang eintragen.
+      # - /srv/scans:/eingang
     depends_on:
       - validator
     networks:
