@@ -17,13 +17,13 @@ Administratorrechte brauchst du nicht. Internet braucht RechnungsWerk nur für d
 
 ## Schritt 1: Herunterladen
 
-Lade `RechnungsWerk-Setup-1.1.0.exe` von der
+Lade `RechnungsWerk-Setup-1.1.1.exe` von der
 [Download-Seite](https://github.com/GrossLukas/rechnungswerk/releases/latest) herunter. Die Datei ist rund 80 MB groß
 und enthält alles, was RechnungsWerk braucht.
 
 ## Schritt 2: Installieren
 
-1. Öffne im Ordner **Downloads** die Datei `RechnungsWerk-Setup-1.1.0.exe`.
+1. Öffne im Ordner **Downloads** die Datei `RechnungsWerk-Setup-1.1.1.exe`.
 2. Zeigt Windows „Der Computer wurde durch Windows geschützt“, klicke auf **Weitere Informationen** und dann auf
    **Trotzdem ausführen**. Die Meldung erscheint, weil die Datei nicht digital signiert ist.
 3. Klicke auf **Weiter** und dann auf **Installieren**. Die Voreinstellungen passen.
