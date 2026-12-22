@@ -92,6 +92,12 @@ Lade die neue Setup-Datei herunter und führe sie aus wie in Schritt 2. Ein lauf
 Installation selbst. Deine Daten bleiben erhalten. Ändert die neue Version die Datenbank, legt RechnungsWerk vorher
 im Datenordner unter `vor-update` eine Kopie an.
 
+**Neue Versionen meldet RechnungsWerk nicht von selbst.** Es bringt .NET und Java mit, und Sicherheitsupdates dafür
+kommen nur mit einer neuen Version – die Updates von Windows reichen dafür nicht. Schau deshalb einmal im Monat auf der
+[Download-Seite](https://github.com/GrossLukas/rechnungswerk/releases/latest) nach. Welche Version du hast, steht unten
+im kleinen Fenster. Mit einem kostenlosen GitHub-Konto bekommst du auch eine E-Mail: Wähl oben auf der
+[Projektseite](https://github.com/GrossLukas/rechnungswerk) **Watch → Custom → Releases**.
+
 ## Wo deine Daten liegen
 
 Alles liegt in einem Ordner: `%LOCALAPPDATA%\RechnungsWerk`. Tipp das so in die Adresszeile des Explorers, dann öffnet
