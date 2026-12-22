@@ -258,7 +258,8 @@ powershell -ExecutionPolicy Bypass -File build\package-windows.ps1
 
 Das Skript baut RechnungsWerk mit eigener .NET-Laufzeit, lädt Validator, XRechnung-Konfiguration und die
 Java-Laufzeit (Eclipse Temurin) aus den offiziellen Veröffentlichungen, prüft ihre SHA-256-Prüfsummen und erzeugt
-`artifacts\RechnungsWerk-Setup-<Version>.exe`.
+`artifacts\RechnungsWerk-Setup-<Version>.exe`. Gibt es .NET oder Java schon neuer oder ist zu einem NuGet-Paket eine
+Sicherheitslücke bekannt, bricht es ab.
 
 Beiträge sind willkommen – siehe [CONTRIBUTING.md](CONTRIBUTING.md). Sicherheitslücken bitte nach
 [SECURITY.md](SECURITY.md) melden.

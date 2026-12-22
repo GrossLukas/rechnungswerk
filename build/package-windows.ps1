@@ -8,6 +8,9 @@
     kommen aus den offiziellen Veröffentlichungen und werden per SHA-256 geprüft. Was geladen wurde, bleibt in
     artifacts\cache liegen und wird beim nächsten Bau wiederverwendet.
 
+    Bricht ab, wenn zu einem NuGet-Paket eine Sicherheitslücke bekannt ist oder wenn es .NET oder Java schon in einer
+    neueren Fassung gibt.
+
     Ergebnis: artifacts\windows\app (Programmordner) und artifacts\RechnungsWerk-Setup-<Version>.exe.
 
 .PARAMETER SkipInstaller
@@ -82,6 +85,24 @@ function Get-VerifiedFile([hashtable] $Download) {
     }
 
     return $file
+}
+
+# .NET und Java stecken fest im Programm, Windows Update hält sie dort nicht aktuell. Ein Bau mit einem alten SDK lieferte
+# deshalb bekannte Sicherheitslücken aus, ohne dass es auffällt: NuGet warnt nur vor Paketen, nicht vor der Laufzeit.
+function Assert-LatestDotnet([string] $Shipped) {
+    $channel = $Shipped -replace '^(\d+\.\d+)\..*$', '$1'
+    $latest = (Invoke-RestMethod "https://builds.dotnet.microsoft.com/dotnet/release-metadata/$channel/releases.json").'latest-runtime'
+    if ($Shipped -ne $latest) {
+        throw "Im Programm steckt .NET $Shipped, aktuell ist $latest. Bitte zuerst das .NET SDK aktualisieren: https://dotnet.microsoft.com/download"
+    }
+}
+
+function Assert-LatestJava([string] $Shipped) {
+    $major = $Shipped -replace '^(\d+)\..*$', '$1'
+    $latest = @(Invoke-RestMethod "https://api.adoptium.net/v3/assets/latest/$major/hotspot?architecture=x64&image_type=jre&os=windows&vendor=eclipse")[0].release_name
+    if ("jdk-$Shipped" -ne $latest) {
+        throw "Im Programm steckt Java $Shipped, aktuell ist $latest. Bitte Adresse und Prüfsumme oben in diesem Skript anpassen."
+    }
 }
 
 function Expand-Zip([string] $Zip, [string] $Target) {
@@ -178,17 +199,31 @@ if ($Version -notmatch '^\d+\.\d+\.\d+$') {
     throw "Die Version in Directory.Build.props ist nicht lesbar: '$Version'."
 }
 
+$javaVersion = [regex]::Match([Uri]::UnescapeDataString($Downloads.Java.Url), 'jdk-([\d.+]+)/').Groups[1].Value
+
 Write-Host "RechnungsWerk $Version für Windows"
+Assert-LatestJava $javaVersion
 New-Item -ItemType Directory -Force -Path $Cache | Out-Null
 if (Test-Path $App) {
     Remove-Item $App -Recurse -Force
 }
 
 # --- Programm mit eigener .NET-Laufzeit ---
+# Die letzten beiden Angaben: Pakete neu auflösen und bekannte Sicherheitslücken (NU1901 bis NU1904) als Fehler werten –
+# sonst sind sie nur Warnungen (Directory.Build.props).
 Invoke-Checked 'dotnet publish' {
     & $Dotnet publish (Join-Path $Root 'src\RechnungsWerk.Web\RechnungsWerk.Web.csproj') --configuration Release --runtime win-x64 `
-        --self-contained true -p:RechnungsWerkDesktop=true -p:DebugType=none -p:DebugSymbols=false --output $App --nologo --verbosity quiet
+        --self-contained true -p:RechnungsWerkDesktop=true -p:DebugType=none -p:DebugSymbols=false --output $App --nologo --verbosity quiet `
+        -p:RestoreForce=true -p:WarningsNotAsErrors=
 }
+
+$deps = Get-Content (Join-Path $App 'RechnungsWerk.Web.deps.json') -Raw | ConvertFrom-Json
+$runtimes = @($deps.libraries.PSObject.Properties | Where-Object { $_.Value.type -eq 'runtimepack' })
+if ($runtimes.Count -ne 2) {
+    throw "Im Programm sollten zwei Laufzeiten stecken (.NET und ASP.NET Core), gefunden: $($runtimes.Name -join ', ')"
+}
+
+$runtimes | ForEach-Object { Assert-LatestDotnet (($_.Name -split '/')[1]) }
 
 Rename-Item (Join-Path $App 'RechnungsWerk.Web.exe') 'RechnungsWerk.exe'
 # Nur für den Betrieb hinter IIS bzw. für die Entwicklung – gehört nicht ins Windows-Programm.
@@ -224,7 +259,6 @@ Read-ZipEntry $jar 'LICENSE.validator' (Join-Path $Licenses 'Apache-2.0.txt')
 Read-ZipEntry $jar 'META-INF/NOTICE' (Join-Path $Licenses 'KoSIT-Validator-NOTICE.txt')
 
 $packages = (& $Dotnet nuget locals global-packages --list) -replace '^[^:]+:\s*', ''
-$deps = Get-Content (Join-Path $App 'RechnungsWerk.Web.deps.json') -Raw | ConvertFrom-Json
 $lines = New-Object System.Collections.Generic.List[string]
 $lines.Add('Mitgelieferte Software anderer Anbieter')
 $lines.Add('=======================================')
@@ -286,7 +320,6 @@ foreach ($library in ($deps.libraries.PSObject.Properties | Sort-Object { $_.Nam
 
 $validatorVersion = [regex]::Match($Downloads.Validator.Url, 'validator-([\d.]+)-standalone').Groups[1].Value
 $configurationName = [IO.Path]::GetFileNameWithoutExtension(([Uri] $Downloads.Configuration.Url).Segments[-1])
-$javaVersion = [regex]::Match([Uri]::UnescapeDataString($Downloads.Java.Url), 'jdk-([\d.+]+)/').Groups[1].Value
 $lines.AddRange([string[]] @(
         'SQLite (in e_sqlite3.dll)',
         '  Gemeinfrei (Public Domain)',
