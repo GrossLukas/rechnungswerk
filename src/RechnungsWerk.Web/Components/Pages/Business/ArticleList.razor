@@ -1,5 +1,6 @@
 @page "/artikel"
 @rendermode AppRenderModes.Live
+@attribute [Authorize(Roles = AppRoles.Staff)]
 @inject ArticleService Articles
 
 <DocumentTitle Text="Artikel" />
@@ -12,6 +13,7 @@
         }
     </Action>
 </PageHeader>
+<InvoicesNav />
 
 @if (articles is null)
 {

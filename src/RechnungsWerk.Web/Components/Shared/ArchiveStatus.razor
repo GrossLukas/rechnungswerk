@@ -1,0 +1,26 @@
+@* Ein Zustand je Beleg – das, was als Nächstes zu tun ist, zuerst. *@
+@if (Document.IsVoided)
+{
+    <span class="status status-error">Irrtümlich</span>
+}
+else if (Document.LacksDetails)
+{
+    <span class="status status-warning">Angaben fehlen</span>
+}
+else if (Document.IsBooked)
+{
+    <span class="status status-done">Gebucht</span>
+}
+else if (Document.IsStock)
+{
+    <span class="status">Bestand</span>
+}
+else
+{
+    <span class="status">Nicht gebucht</span>
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public ArchiveDocument Document { get; set; } = default!;
+}

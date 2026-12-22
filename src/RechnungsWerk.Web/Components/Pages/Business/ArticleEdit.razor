@@ -1,6 +1,7 @@
 @page "/artikel/neu"
 @page "/artikel/{Id:int}"
 @rendermode AppRenderModes.Live
+@attribute [Authorize(Roles = AppRoles.Staff)]
 @inject ArticleService Articles
 @inject NavigationManager Navigation
 
@@ -32,7 +33,7 @@
             }
         </InputSelect>
     </Field>
-    <Field Label="Preis netto (€)" For="() => form.UnitPrice"><DecimalInput @bind-Value="form.UnitPrice" /></Field>
+    <Field Label="Preis netto (€)" For="() => form.UnitPrice"><DecimalInput @bind-Value="form.UnitPrice" MinDecimals="2" /></Field>
     <Field Label="Umsatzsteuer" For="() => form.VatRate">
         <InputSelect @bind-Value="form.VatRate">
             @foreach (var rate in VatRates.Allowed)
@@ -99,7 +100,7 @@
         }
 
         saving = true;
-        var result = await Articles.SaveAsync(Id, form);
+        var result = await Articles.SaveAsync(Id, form, await ActorAsync());
         if (result.Succeeded)
         {
             // Gesperrt lassen, bis der Browser die Liste zeigt – auch ein später zweiter Klick legt nichts mehr an.
@@ -131,9 +132,12 @@
         }
 
         saving = true;
-        if (Id is { } id)
+        if (Id is { } id && await Articles.DeleteAsync(id, await ActorAsync()) is { Succeeded: false } refused)
         {
-            await Articles.DeleteAsync(id);
+            errors = refused.Errors;
+            confirmDelete = false;
+            saving = false;
+            return;
         }
 
         Navigation.NavigateTo("artikel");

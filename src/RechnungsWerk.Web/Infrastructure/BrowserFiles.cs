@@ -9,7 +9,15 @@ public static class BrowserFiles
     private static readonly SemaphoreSlim UploadGate = new(4, 4);
 
     /// <summary>Begrenzt, wie viele hochgeladene Dateien gleichzeitig gelesen und verarbeitet werden.</summary>
-    public static async Task<T> ProcessAsync<T>(IBrowserFile file, Func<byte[], Task<T>> process, CancellationToken cancellationToken = default)
+    public static Task<T> ProcessAsync<T>(IBrowserFile file, Func<byte[], Task<T>> process, CancellationToken cancellationToken = default) =>
+        ProcessAsync(file, EInvoiceReader.MaxFileBytes, process, cancellationToken);
+
+    /// <param name="file">Die Datei aus dem Browser.</param>
+    /// <param name="maxBytes">Obergrenze; das Archiv nimmt größere Dateien an als die offenen Seiten.</param>
+    /// <param name="process">Verarbeitung des vollständig gelesenen Inhalts.</param>
+    /// <param name="cancellationToken">Bricht Warten und Lesen ab.</param>
+    public static async Task<T> ProcessAsync<T>(IBrowserFile file, int maxBytes, Func<byte[], Task<T>> process,
+        CancellationToken cancellationToken = default)
     {
         if (!await UploadGate.WaitAsync(TimeSpan.FromSeconds(20), cancellationToken))
         {
@@ -18,7 +26,7 @@ public static class BrowserFiles
 
         try
         {
-            return await process(await ReadAsync(file, cancellationToken));
+            return await process(await ReadAsync(file, maxBytes, cancellationToken));
         }
         finally
         {
@@ -27,11 +35,14 @@ public static class BrowserFiles
     }
 
     /// <summary>Liest eine hochgeladene Datei vollständig in den Speicher – sie wird nirgends abgelegt.</summary>
-    public static async Task<byte[]> ReadAsync(IBrowserFile file, CancellationToken cancellationToken = default)
+    public static Task<byte[]> ReadAsync(IBrowserFile file, CancellationToken cancellationToken = default) =>
+        ReadAsync(file, EInvoiceReader.MaxFileBytes, cancellationToken);
+
+    public static async Task<byte[]> ReadAsync(IBrowserFile file, int maxBytes, CancellationToken cancellationToken = default)
     {
-        if (file.Size > EInvoiceReader.MaxFileBytes)
+        if (file.Size > maxBytes)
         {
-            throw new EInvoiceReadException("Die Datei ist größer als 10 MB. Bitte wähle eine kleinere Datei.");
+            throw new EInvoiceReadException($"Die Datei ist größer als {maxBytes / (1024 * 1024)} MB. Bitte wähle eine kleinere Datei.");
         }
 
         if (file.Size == 0)
@@ -41,7 +52,7 @@ public static class BrowserFiles
 
         try
         {
-            await using var stream = file.OpenReadStream(EInvoiceReader.MaxFileBytes, cancellationToken);
+            await using var stream = file.OpenReadStream(maxBytes, cancellationToken);
             using var buffer = new MemoryStream((int)file.Size);
             await stream.CopyToAsync(buffer, cancellationToken);
             return buffer.ToArray();

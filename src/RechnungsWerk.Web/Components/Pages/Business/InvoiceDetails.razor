@@ -1,5 +1,6 @@
 @page "/rechnungen/{Id:int}"
 @rendermode AppRenderModes.Live
+@attribute [Authorize(Roles = AppRoles.Staff)]
 @inject InvoiceService Invoices
 @inject InvoiceMailService Mail
 @inject EInvoiceReader Reader
@@ -68,7 +69,26 @@
 
 @if (invoice.SentAt is not null)
 {
-    <p class="status-line no-print"><span class="status status-done">Versendet</span> @Display.Timestamp(invoice.SentAt) an @invoice.SentTo · @invoice.SentFormat?.Label()</p>
+    <p class="status-line no-print">
+        <span class="status status-done">Versendet</span> @Display.Timestamp(invoice.SentAt) an @invoice.SentTo · @invoice.SentFormat?.Label()
+        @if (invoice.ArchiveDocumentId is { } documentId)
+        {
+            <text> · </text><a href="@($"archiv/{documentId}")">Beleg @documentId im Archiv</a>
+        }
+    </p>
+    @if (invoice.ArchiveDocumentId is null)
+    {
+        <Notice Kind="NoticeKind.Warning" Class="no-print">
+            <ChildContent>Diese Rechnung liegt noch nicht im Archiv.</ChildContent>
+            <Action>
+                <button type="button" class="button button-plain" @onclick="ArchiveAsync" aria-disabled="@(archiving ? "true" : null)">Archivieren</button>
+            </Action>
+        </Notice>
+        @if (archiveError is not null)
+        {
+            <Notice Class="no-print" Alert="true">@archiveError</Notice>
+        }
+    }
 }
 
 @if (sendOpen)
@@ -106,12 +126,12 @@
 }
 else if (invoice.LastMailError is not null && invoice.SentAt is null)
 {
-    <p class="form-error no-print" role="alert">@invoice.LastMailError</p>
+    <Notice Class="no-print" Alert="true">@invoice.LastMailError</Notice>
 }
 
 @if (checkError is not null)
 {
-    <p class="form-error no-print" role="alert">@checkError</p>
+    <Notice Class="no-print" Alert="true">@checkError</Notice>
 }
 
 @if (reports.Count > 0)
@@ -140,7 +160,7 @@ else if (invoice.LastMailError is not null && invoice.SentAt is null)
 }
 else if (renderError is not null)
 {
-    <p class="form-error" role="alert">@renderError</p>
+    <Notice Alert="true">@renderError</Notice>
 }
 
 @code {
@@ -162,6 +182,8 @@ else if (renderError is not null)
     private bool checking;
     private bool deleting;
     private bool confirmDelete;
+    private bool archiving;
+    private string? archiveError;
 
     protected override async Task OnParametersSetAsync()
     {
@@ -244,12 +266,14 @@ else if (renderError is not null)
         announcement = null;
         try
         {
-            sendResult = await Mail.SendInvoiceAsync(Id, sendFormat, recipient);
+            sendResult = await Mail.SendInvoiceAsync(Id, sendFormat, recipient, await ActorAsync());
             await LoadAsync();
             sendOpen = !sendResult.Succeeded;
             if (sendResult.Succeeded)
             {
-                announcement = "Rechnung versendet";
+                // Versendet, aber nicht abgelegt: Das steht dann neben dem Knopf „Archivieren“.
+                archiveError = sendResult.Notice;
+                announcement = sendResult.Notice ?? "Rechnung versendet";
                 // Der Versandbereich ist zu – weiter geht es am Knopf „Erneut senden“.
                 FocusAfterRender(".page-action .button-primary");
             }
@@ -257,6 +281,36 @@ else if (renderError is not null)
         finally
         {
             sending = false;
+        }
+    }
+
+    private async Task ArchiveAsync()
+    {
+        if (archiving)
+        {
+            return;
+        }
+
+        archiving = true;
+        archiveError = null;
+        try
+        {
+            var result = await Mail.ArchiveSentAsync(Id, await ActorAsync());
+            await LoadAsync();
+            if (result.Succeeded)
+            {
+                announcement = "Rechnung archiviert";
+                // Der Knopf ist verschwunden; an seiner Stelle steht jetzt der Verweis auf den Beleg.
+                FocusAfterRender(".status-line a");
+            }
+            else
+            {
+                archiveError = string.Join(" ", result.Errors);
+            }
+        }
+        finally
+        {
+            archiving = false;
         }
     }
 
@@ -299,7 +353,7 @@ else if (renderError is not null)
         }
 
         deleting = true;
-        var result = await Invoices.DeleteAsync(Id);
+        var result = await Invoices.DeleteAsync(Id, await ActorAsync());
         if (result.Succeeded)
         {
             Navigation.NavigateTo("rechnungen");

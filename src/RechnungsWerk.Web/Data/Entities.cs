@@ -5,7 +5,38 @@ using RechnungsWerk.Core.Mail;
 
 namespace RechnungsWerk.Web.Data;
 
-public sealed class AppUser : IdentityUser;
+/// <summary>Was ein Konto darf. Jedes Konto hat genau eine Rolle.</summary>
+public enum UserRole
+{
+    /// <summary>
+    /// Nur lesen: Belege ansehen, herunterladen und exportieren – für Prüferinnen und Prüfer. Steht an erster Stelle:
+    /// Ein leerer oder unbekannter Wert in der Datenbank gilt damit als die Rolle mit den wenigsten Rechten.
+    /// </summary>
+    Reader,
+
+    /// <summary>Buchhaltung: archivieren, Angaben pflegen, Rechnungen schreiben.</summary>
+    Accountant,
+
+    /// <summary>Administrator: alles, auch Einstellungen, Benutzer und das Löschen nach Fristende.</summary>
+    Admin,
+}
+
+public sealed class AppUser : IdentityUser
+{
+    public string DisplayName { get; set; } = "";
+
+    /// <summary>Neue Konten bekommen ihre Rolle ausdrücklich; ohne Angabe gilt die mit den wenigsten Rechten.</summary>
+    public UserRole Role { get; set; } = UserRole.Reader;
+
+    /// <summary>Deaktivierte Konten können sich nicht anmelden, bleiben aber im Protokoll nachvollziehbar.</summary>
+    public bool IsActive { get; set; } = true;
+
+    /// <summary>
+    /// Das Passwort hat ein Administrator vergeben. Bis die Person ein eigenes setzt, kommt sie nur auf die Seite „Konto“ –
+    /// sonst könnte der Administrator in ihrem Namen handeln, und das Protokoll belegte nichts mehr.
+    /// </summary>
+    public bool MustChangePassword { get; set; }
+}
 
 /// <summary>Firmenprofil des Rechnungsstellers. Es gibt genau einen Datensatz.</summary>
 public sealed class CompanyProfile
@@ -151,6 +182,9 @@ public sealed class Invoice
     public EInvoiceFormat? SentFormat { get; set; }
     public DateTime? LastMailAttemptAt { get; set; }
     public string? LastMailError { get; set; }
+
+    /// <summary>Die versendete Datei im Archiv – genau die Bytes, die der Kunde bekommen hat.</summary>
+    public int? ArchiveDocumentId { get; set; }
 
     public List<InvoiceLine> Lines { get; set; } = [];
 

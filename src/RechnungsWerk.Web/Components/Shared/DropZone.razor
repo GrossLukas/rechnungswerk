@@ -1,11 +1,11 @@
-@* Die ganze Inhaltsfläche nimmt die Datei an – hineinziehen oder klicken. *@
-<div class="dropzone @(Busy ? "is-busy" : null)">
-    <InputFile id="@Id" OnChange="OnChange" disabled="@Busy" accept=".xml,.pdf,application/xml,text/xml,application/pdf" />
+@* Die Fläche nimmt Dateien an – hineinziehen oder klicken. Groß als leerer Zustand, kompakt über einer Liste. *@
+<div class="dropzone @(Compact ? "dropzone-compact" : null) @(Busy ? "is-busy" : null)">
+    <InputFile id="@Id" OnChange="OnChange" disabled="@Busy" accept="@Accept" multiple="@Multiple" />
     <label for="@Id">
         <Icon Name="upload" />
-        <span>@(Busy ? "Wird gelesen …" : "E-Rechnung hierher ziehen oder klicken")</span>
+        <span>@(Busy ? BusyLabel : Label)</span>
     </label>
-    <span class="visually-hidden" role="status">@(Busy ? "Wird gelesen …" : null)</span>
+    <span class="visually-hidden" role="status">@(Busy ? BusyLabel : null)</span>
 </div>
 
 @code {
@@ -14,6 +14,22 @@
 
     [Parameter]
     public bool Busy { get; set; }
+
+    [Parameter]
+    public string Label { get; set; } = "E-Rechnung hierher ziehen oder klicken";
+
+    [Parameter]
+    public string BusyLabel { get; set; } = "Wird gelesen …";
+
+    [Parameter]
+    public string Accept { get; set; } = ".xml,.pdf,application/xml,text/xml,application/pdf";
+
+    [Parameter]
+    public bool Multiple { get; set; }
+
+    /// <summary>Flache Zeile über einer Liste statt der großen Fläche des leeren Zustands.</summary>
+    [Parameter]
+    public bool Compact { get; set; }
 
     [Parameter]
     public EventCallback<InputFileChangeEventArgs> OnChange { get; set; }

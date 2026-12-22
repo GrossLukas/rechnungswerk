@@ -1,0 +1,114 @@
+@page "/archiv/protokoll"
+@rendermode AppRenderModes.Live
+@using Microsoft.EntityFrameworkCore
+@inject IDbContextFactory<AppDbContext> DbFactory
+
+<DocumentTitle Text="Protokoll" />
+
+<PageHeader Title="Archiv">
+    <Action>
+        <a class="button button-primary" href="archiv/protokoll/protokoll.csv" download data-enhance-nav="false">Als CSV</a>
+    </Action>
+</PageHeader>
+<ArchiveNav />
+
+@if (entries is null)
+{
+    return;
+}
+
+<div class="filters no-print">
+    <select aria-label="Einträge" @bind="scope" @bind:after="ReloadFromStartAsync">
+        <option value="@Scope.Documents">Belege</option>
+        <option value="@Scope.All">Alle Einträge</option>
+    </select>
+</div>
+
+@if (entries.Count == 0)
+{
+    <p class="muted">Noch keine Einträge.</p>
+}
+else
+{
+    <ol class="log">
+        @foreach (var entry in entries)
+        {
+            @* Mit tabindex, damit „Mehr anzeigen“ den Fokus auf den ersten neuen Eintrag setzen kann – auch wenn er keinen Verweis enthält. *@
+            <li tabindex="-1">
+                <div class="log-head">
+                    <span class="log-title">
+                        @JournalText.Title(entry.Action)
+                        @if (entry.DocumentId is { } documentId)
+                        {
+                            <span> · <a href="@($"archiv/{documentId}")">Beleg @documentId</a></span>
+                        }
+                    </span>
+                    <span class="log-meta">@entry.Sequence · @Display.Timestamp(entry.At) · @entry.Actor</span>
+                </div>
+                @if (Details(entry) is { Length: > 0 } details)
+                {
+                    <p class="log-text">@details</p>
+                }
+            </li>
+        }
+    </ol>
+    @if (total > entries.Count)
+    {
+        <div class="list-more no-print">
+            <button type="button" class="button button-secondary" @onclick="MoreAsync">Mehr anzeigen</button>
+        </div>
+    }
+}
+
+@code {
+    private const int PageSize = 100;
+
+    private enum Scope
+    {
+        Documents,
+        All,
+    }
+
+    private List<ArchiveJournalEntry>? entries;
+    private Scope scope = Scope.Documents;
+    private int take = PageSize;
+    private int total;
+    private bool isAdmin;
+
+    protected override async Task OnInitializedAsync()
+    {
+        isAdmin = (await ActorAsync()).IsAdmin;
+        await ReloadAsync();
+    }
+
+    private Task ReloadFromStartAsync()
+    {
+        take = PageSize;
+        return ReloadAsync();
+    }
+
+    private async Task MoreAsync()
+    {
+        var first = entries?.Count ?? 0;
+        take += PageSize;
+        await ReloadAsync();
+        FocusAfterRender($".log > li:nth-child({first + 1})");
+    }
+
+    private async Task ReloadAsync()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var query = db.ArchiveJournal.AsNoTracking();
+        if (scope == Scope.Documents)
+        {
+            // Kontrolle, Sicherung und Siegel kommen täglich dazu – zwischen ihnen gingen die Einträge zu Belegen unter.
+            query = query.Where(e => e.DocumentId != null);
+        }
+
+        total = await query.CountAsync();
+        entries = await query.OrderByDescending(e => e.Sequence).Take(take).ToListAsync();
+    }
+
+    /// <summary>Ordner, Adressen und Konten aus der Verwaltung sieht nur der Administrator – der Eintrag selbst bleibt für alle sichtbar.</summary>
+    private string Details(ArchiveJournalEntry entry) => isAdmin || !JournalText.IsAdministrative(entry.Action) ? JournalText.Details(entry) : "";
+}

@@ -9,8 +9,10 @@
 
     protected override async Task OnInitializedAsync()
     {
-        var signedIn = AuthenticationState is not null && (await AuthenticationState).User.Identity?.IsAuthenticated == true;
-        var target = await Setup.IsSetupRequiredAsync() ? "einrichtung" : signedIn ? "rechnungen" : "anzeigen";
+        var user = AuthenticationState is null ? null : (await AuthenticationState).User;
+        var target = await Setup.IsSetupRequiredAsync() ? "einrichtung"
+            : user?.Identity?.IsAuthenticated == true ? AppRoles.StartPage(user).TrimStart('/')
+            : "anzeigen";
         Navigation.NavigateTo(target);
     }
 }

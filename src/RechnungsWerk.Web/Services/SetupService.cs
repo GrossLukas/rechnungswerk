@@ -54,10 +54,18 @@ public sealed class SetupService(
             }
 
             // Erst das Firmenprofil (beliebig oft wiederholbar), dann das Konto – so bleibt nie ein Konto ohne Profil zurück.
-            await companies.SaveAsync(form.Company, cancellationToken);
+            // Noch gibt es kein Konto: Berechtigt ist, wer den Einrichtungscode kennt.
+            await companies.SaveAsync(form.Company, Actor.System, cancellationToken);
 
             var email = form.Email.Trim();
-            var user = new AppUser { UserName = email, Email = email, EmailConfirmed = true };
+            var user = new AppUser
+            {
+                UserName = email,
+                Email = email,
+                EmailConfirmed = true,
+                DisplayName = form.Company.ContactName.Trim(),
+                Role = UserRole.Admin,
+            };
             var created = await userManager.CreateAsync(user, form.Password);
             if (!created.Succeeded)
             {

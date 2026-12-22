@@ -1,0 +1,33 @@
+@page "/einstellungen/benutzer"
+@rendermode AppRenderModes.Live
+@attribute [Authorize(Roles = AppRoles.Admin)]
+@inject UserService Users
+
+<DocumentTitle Text="Benutzer" />
+
+<PageHeader Title="Einstellungen">
+    <Action>
+        <a class="button button-primary" href="einstellungen/benutzer/neu">Neuer Benutzer</a>
+    </Action>
+</PageHeader>
+<SettingsNav />
+
+@if (users is not null)
+{
+    <ul class="list" role="list">
+        @foreach (var user in users)
+        {
+            <ListRow Href="@($"einstellungen/benutzer/{user.Id}")" Title="@UserService.Name(user)" Detail="@(string.IsNullOrWhiteSpace(user.DisplayName) ? null : user.Email)">
+                <Trailing>
+                    <span class="status @(user.IsActive ? null : "status-error")">@(user.IsActive ? user.Role.Label() : "Deaktiviert")</span>
+                </Trailing>
+            </ListRow>
+        }
+    </ul>
+}
+
+@code {
+    private List<AppUser>? users;
+
+    protected override async Task OnInitializedAsync() => users = await Users.ListAsync();
+}

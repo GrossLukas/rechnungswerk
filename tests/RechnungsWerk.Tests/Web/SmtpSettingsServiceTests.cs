@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using RechnungsWerk.Core.Mail;
+using RechnungsWerk.Web.Infrastructure;
 using RechnungsWerk.Web.Services;
 
 namespace RechnungsWerk.Tests.Web;
@@ -26,7 +27,7 @@ public sealed class SmtpSettingsServiceTests
         var service = new SmtpSettingsService(database.Factory, new EphemeralDataProtectionProvider(), TimeProvider.System);
         var ct = TestContext.Current.CancellationToken;
 
-        await service.SaveAsync(Form(Password), ct);
+        await service.SaveAsync(Form(Password), Actor.System, ct);
 
         await using (var db = database.Create())
         {
@@ -52,15 +53,55 @@ public sealed class SmtpSettingsServiceTests
         var service = new SmtpSettingsService(database.Factory, new EphemeralDataProtectionProvider(), TimeProvider.System);
         var ct = TestContext.Current.CancellationToken;
 
-        await service.SaveAsync(Form(Password), ct);
-        await service.SaveAsync(Form(), ct);
+        await service.SaveAsync(Form(Password), Actor.System, ct);
+        await service.SaveAsync(Form(), Actor.System, ct);
         Assert.Equal(Password, service.ToConnection((await service.LoadAsync(ct))!).Password);
         Assert.Equal(Password, (await service.ToConnectionAsync(Form(), ct)).Password);
 
         var remove = Form();
         remove.RemovePassword = true;
-        await service.SaveAsync(remove, ct);
+        await service.SaveAsync(remove, Actor.System, ct);
         Assert.Null(service.ToConnection((await service.LoadAsync(ct))!).Password);
+    }
+
+    [Fact]
+    public async Task The_stored_password_only_ever_goes_to_the_access_it_was_entered_for()
+    {
+        using var database = new TestDatabase();
+        var service = new SmtpSettingsService(database.Factory, new EphemeralDataProtectionProvider(), TimeProvider.System);
+        var ct = TestContext.Current.CancellationToken;
+        Assert.True((await service.SaveAsync(Form(Password), Actor.System, ct)).Succeeded);
+
+        // Ein fremder Server, ein anderer Benutzer oder eine Verbindung ohne Verschlüsselung: Dafür gilt es nicht.
+        var changes = new Action<SmtpForm>[]
+        {
+            f => f.Host = "smtp.example.net",
+            f => f.Port = 2525,
+            f => f.UserName = "jemand@example.net",
+            f => f.Security = SmtpSecurity.None,
+        };
+        foreach (var change in changes)
+        {
+            var form = Form();
+            change(form);
+            Assert.Equal(SmtpSettingsService.PasswordAgain, (await service.SaveAsync(form, Actor.System, ct)).ErrorFor(nameof(SmtpForm.NewPassword)));
+        }
+
+        Assert.Equal("smtp.example.org", (await service.LoadAsync(ct))!.Host);
+
+        // Absender und Texte ändern geht ohne; mit neuem Passwort (oder ohne jedes) auch ein neuer Server.
+        var sender = Form();
+        sender.SenderName = "Muster GmbH";
+        sender.Host = " SMTP.example.org ";
+        Assert.True((await service.SaveAsync(sender, Actor.System, ct)).Succeeded);
+        var moved = Form("neues-Passwort-7");
+        moved.Host = "smtp.example.net";
+        Assert.True((await service.SaveAsync(moved, Actor.System, ct)).Succeeded);
+        var open = Form();
+        open.Host = "smtp.example.com";
+        open.RemovePassword = true;
+        Assert.True((await service.SaveAsync(open, Actor.System, ct)).Succeeded);
+        Assert.Null((await service.LoadAsync(ct))!.ProtectedPassword);
     }
 
     [Fact]
@@ -68,7 +109,7 @@ public sealed class SmtpSettingsServiceTests
     {
         using var database = new TestDatabase();
         var ct = TestContext.Current.CancellationToken;
-        await new SmtpSettingsService(database.Factory, new EphemeralDataProtectionProvider(), TimeProvider.System).SaveAsync(Form(Password), ct);
+        await new SmtpSettingsService(database.Factory, new EphemeralDataProtectionProvider(), TimeProvider.System).SaveAsync(Form(Password), Actor.System, ct);
 
         // Neue Schlüssel, z. B. weil der Datenordner ohne „keys“ wiederhergestellt wurde.
         var service = new SmtpSettingsService(database.Factory, new EphemeralDataProtectionProvider(), TimeProvider.System);

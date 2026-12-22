@@ -1,5 +1,6 @@
 @page "/kunden"
 @rendermode AppRenderModes.Live
+@attribute [Authorize(Roles = AppRoles.Staff)]
 @inject CustomerService Customers
 
 <DocumentTitle Text="Kunden" />
@@ -12,6 +13,7 @@
         }
     </Action>
 </PageHeader>
+<InvoicesNav />
 
 @if (customers is null)
 {

@@ -51,7 +51,7 @@ public sealed class WebSecurityTests(RechnungsWerkAppFactory factory) : IClassFi
         Assert.Contains(pages, page => page.Template == "/rechnungen");
         foreach (var (type, template) in pages)
         {
-            var requiresLogin = type.GetCustomAttribute<AuthorizeAttribute>(inherit: true) is not null;
+            var requiresLogin = type.GetCustomAttributes<AuthorizeAttribute>(inherit: true).Any();
             if (PublicRoutes.Contains(template))
             {
                 Assert.False(requiresLogin, $"{template} ({type.Name}) soll ohne Anmeldung erreichbar sein.");
@@ -81,6 +81,15 @@ public sealed class WebSecurityTests(RechnungsWerkAppFactory factory) : IClassFi
 
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
         Assert.Equal("/anmelden", response.Headers.Location!.IsAbsoluteUri ? response.Headers.Location.AbsolutePath : response.Headers.Location.OriginalString.Split('?')[0]);
+    }
+
+    [Fact]
+    public void Stopping_does_not_wait_for_open_browser_tabs()
+    {
+        // Windows lässt einem Fenster, das geschlossen wird, fünf Sekunden; der Installer wartet beim Update darauf.
+        var timeout = factory.Services.GetRequiredService<Microsoft.Extensions.Options.IOptions<Microsoft.Extensions.Hosting.HostOptions>>().Value.ShutdownTimeout;
+
+        Assert.InRange(timeout, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(4));
     }
 
     [Fact]

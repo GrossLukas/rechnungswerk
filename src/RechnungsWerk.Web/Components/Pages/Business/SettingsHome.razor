@@ -4,5 +4,6 @@
 <PageTitle>Einstellungen – RechnungsWerk</PageTitle>
 
 @code {
-    protected override void OnInitialized() => Navigation.NavigateTo("einstellungen/firma");
+    // Das eigene Konto sieht jede Rolle – die übrigen Einstellungen nur der Administrator.
+    protected override void OnInitialized() => Navigation.NavigateTo("einstellungen/konto");
 }

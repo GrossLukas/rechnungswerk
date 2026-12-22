@@ -13,6 +13,9 @@ public sealed record FieldError(string? Field, string Message);
 /// <summary>Ergebnis einer Aktion mit verständlichen Fehlermeldungen für die Oberfläche.</summary>
 public sealed record ServiceResult(bool Succeeded, IReadOnlyList<FieldError> Problems, int? Id = null)
 {
+    /// <summary>Hat geklappt, aber etwas daneben nicht – z. B. versendet, aber nicht archiviert.</summary>
+    public string? Notice { get; init; }
+
     public IReadOnlyList<string> Errors => Problems.Select(p => p.Message).ToList();
 
     /// <summary>Meldungen ohne Feldbezug, z. B. „Diese Rechnung gibt es nicht mehr“.</summary>

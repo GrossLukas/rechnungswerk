@@ -1,6 +1,7 @@
 @page "/rechnungen/neu"
 @page "/rechnungen/{Id:int}/bearbeiten"
 @rendermode AppRenderModes.Live
+@attribute [Authorize(Roles = AppRoles.Staff)]
 @inject InvoiceService Invoices
 @inject CompanyService Companies
 @inject CustomerService Customers
@@ -22,6 +23,17 @@
 }
 
 <PageHeader Title="@Title" />
+
+@if (numberToCheck is not null)
+{
+    <Notice Kind="NoticeKind.Warning">
+        <ChildContent>
+            Die Daten stammen aus einer Sicherung. Rechnungen, die danach geschrieben wurden, fehlen hier – ihre Nummern dürfen
+            nicht noch einmal vergeben werden. Als Nächstes käme <strong>@numberToCheck</strong>. Prüfe die Nummer und speichere sie.
+        </ChildContent>
+        <Action><a href="einstellungen/firma">Nummer prüfen</a></Action>
+    </Notice>
+}
 
 <EditForm Model="form" OnSubmit="SaveAsync" novalidate class="form form-invoice">
     <Field Label="Kunde" For="() => form.CustomerId" Error="@Error(nameof(InvoiceForm.CustomerId))">
@@ -66,9 +78,9 @@
     <section class="lines @(smallBusiness ? "no-vat" : null)" aria-label="Positionen">
         <div class="lines-head" aria-hidden="true">
             <span>Position</span>
-            <span class="num">Menge</span>
+            <span class="num over-field">Menge</span>
             <span>Einheit</span>
-            <span class="num">Preis</span>
+            <span class="num over-field">Preis</span>
             @if (!smallBusiness)
             {
                 <span>USt</span>
@@ -94,7 +106,7 @@
                             <option value="@unitCode">@unitLabel</option>
                         }
                     </InputSelect></label>
-                    <label class="line-cell"><span class="line-label">Preis</span><DecimalInput @bind-Value="line.UnitPrice" DisplayName="Preis" class="num" /></label>
+                    <label class="line-cell"><span class="line-label">Preis</span><DecimalInput @bind-Value="line.UnitPrice" MinDecimals="2" DisplayName="Preis" class="num" /></label>
                     @if (!smallBusiness)
                     {
                         <label class="line-cell"><span class="line-label">USt</span><InputSelect @bind-Value="line.VatRate">
@@ -191,6 +203,7 @@
     private ServiceResult? result;
     private (string Text, string ActionText, string ActionHref)? blocker;
     private string? number;
+    private string? numberToCheck;
     private bool articleMenuOpen;
     private bool smallBusiness;
     private bool loading = true;
@@ -206,6 +219,7 @@
     {
         loading = true;
         blocker = null;
+        numberToCheck = null;
         var profile = await Companies.GetAsync();
         if (profile is null)
         {
@@ -244,6 +258,7 @@
         else
         {
             form = Invoices.NewForm(profile);
+            numberToCheck = await Invoices.NumberToCheckAfterRestoreAsync();
         }
 
         loading = false;
@@ -351,7 +366,7 @@
         }
 
         saving = true;
-        result = await Invoices.SaveAsync(form);
+        result = await Invoices.SaveAsync(form, await ActorAsync());
         if (result.Succeeded)
         {
             // Gesperrt lassen, bis der Browser die Rechnung zeigt – sonst vergäbe ein später zweiter Klick eine zweite Nummer.

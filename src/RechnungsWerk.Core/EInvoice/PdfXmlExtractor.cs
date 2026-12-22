@@ -17,6 +17,12 @@ internal static class PdfXmlExtractor
     private const int MaxEmbeddedFiles = 50;
     private const int MaxTreeDepth = 8;
 
+    /// <summary>
+    /// Obergrenze für Knoten im Namensbaum der eingebetteten Dateien. Ein Baum, dessen Knoten vielfach auf sich selbst
+    /// zeigen, ließe sich sonst trotz begrenzter Tiefe wochenlang durchlaufen.
+    /// </summary>
+    private const int MaxTreeNodes = 1000;
+
     private static readonly string[] InvoiceFileNames =
         ["factur-x.xml", "zugferd-invoice.xml", "xrechnung.xml", "zugferd.xml", "order-x.xml"];
 
@@ -118,6 +124,7 @@ internal static class PdfXmlExtractor
     {
         var result = new List<PdfDictionary>();
         var seen = new HashSet<PdfDictionary>(ReferenceEqualityComparer.Instance);
+        var visited = new HashSet<PdfDictionary>(ReferenceEqualityComparer.Instance);
         var catalog = document.Internals.Catalog;
 
         // Factur-X verlangt /AF im Katalog; ältere Dateien nutzen nur den EmbeddedFiles-Namensbaum.
@@ -139,7 +146,7 @@ internal static class PdfXmlExtractor
 
         void WalkNameTree(PdfDictionary node, int depth)
         {
-            if (depth > MaxTreeDepth || result.Count >= MaxEmbeddedFiles)
+            if (depth > MaxTreeDepth || result.Count >= MaxEmbeddedFiles || visited.Count >= MaxTreeNodes || !visited.Add(node))
             {
                 return;
             }

@@ -1,0 +1,37 @@
+@* Meldung auf der Seite: ein Symbol für ihre Art, der Text in normaler Farbe und – wenn es etwas zu tun gibt – gleich die
+   passende Aktion. Fehler an einem Feld stehen dagegen direkt unter dem Feld. *@
+<div class="notice notice-@Kind.ToString().ToLowerInvariant() @Class" role="@(Alert ? "alert" : null)">
+    <Icon Name="@Symbol" />
+    <div class="notice-body">@ChildContent</div>
+    @if (Action is not null)
+    {
+        <div class="notice-action">@Action</div>
+    }
+</div>
+
+@code {
+    [Parameter]
+    public NoticeKind Kind { get; set; } = NoticeKind.Error;
+
+    /// <summary>Sagt die Meldung Screenreadern sofort an. Nicht für Hinweise, die schon beim Öffnen der Seite dastehen.</summary>
+    [Parameter]
+    public bool Alert { get; set; }
+
+    [Parameter]
+    public string? Class { get; set; }
+
+    [Parameter, EditorRequired]
+    public RenderFragment ChildContent { get; set; } = default!;
+
+    /// <summary>Verweis oder Knopf, der weiterhilft.</summary>
+    [Parameter]
+    public RenderFragment? Action { get; set; }
+
+    private string Symbol => Kind switch
+    {
+        NoticeKind.Error => "error",
+        NoticeKind.Warning => "warning",
+        NoticeKind.Success => "check",
+        _ => "info",
+    };
+}

@@ -1,5 +1,6 @@
 @page "/einstellungen/versand"
 @rendermode AppRenderModes.Live
+@attribute [Authorize(Roles = AppRoles.Admin)]
 @using RechnungsWerk.Core.Mail
 @inject SmtpSettingsService SmtpSettings
 @inject InvoiceMailService Mail
@@ -28,7 +29,7 @@
                 <Field Label="Port" For="() => form.Port"><InputNumber @bind-Value="form.Port" min="1" max="65535" ParsingErrorMessage="Bitte gib eine ganze Zahl ein." /></Field>
             </div>
             <Field Label="Benutzer" For="() => form.UserName"><InputText @bind-Value="form.UserName" autocomplete="off" spellcheck="false" /></Field>
-            <Field Label="@(hasStoredPassword ? "Neues Passwort" : "Passwort")" For="() => form.NewPassword">
+            <Field Label="@(hasStoredPassword ? "Neues Passwort" : "Passwort")" For="() => form.NewPassword" Error="@passwordError">
                 <InputText type="password" @bind-Value="form.NewPassword" autocomplete="new-password" />
             </Field>
             @if (hasStoredPassword)
@@ -52,6 +53,7 @@
             <Field Label="Text" For="() => form.BodyTemplate"><InputTextArea @bind-Value="form.BodyTemplate" rows="9" /></Field>
         </fieldset>
 
+        <FormErrors Messages="saveErrors" />
         <div class="form-actions">
             <span class="saved" role="status">@(saved ? "Gespeichert" : null)</span>
             <button type="submit" class="button button-primary" aria-disabled="@(busy ? "true" : null)">Speichern</button>
@@ -82,6 +84,8 @@
     private bool hasStoredPassword;
     private string? testRecipient;
     private ServiceResult? testResult;
+    private IReadOnlyList<string>? saveErrors;
+    private string? passwordError;
     private bool busy;
     private bool saved;
 
@@ -111,9 +115,18 @@
 
         busy = true;
         saved = false;
+        (saveErrors, passwordError) = (null, null);
         try
         {
-            await SmtpSettings.SaveAsync(form!);
+            var result = await SmtpSettings.SaveAsync(form!, await ActorAsync());
+            if (!result.Succeeded)
+            {
+                saveErrors = result.GeneralErrors;
+                passwordError = result.ErrorFor(nameof(SmtpForm.NewPassword));
+                FocusFirstErrorAfterRender();
+                return;
+            }
+
             // Das Passwort verlässt danach den Speicher der Seite.
             (form, hasStoredPassword, _) = await SmtpSettings.LoadFormAsync();
             saved = true;
@@ -133,10 +146,16 @@
         }
 
         busy = true;
-        testResult = null;
+        (testResult, passwordError) = (null, null);
         try
         {
-            testResult = await Mail.SendTestAsync(form!, testRecipient);
+            testResult = await Mail.SendTestAsync(form!, testRecipient, await ActorAsync());
+            passwordError = testResult.ErrorFor(nameof(SmtpForm.NewPassword));
+            if (passwordError is not null)
+            {
+                // Das Feld steht weiter oben auf der Seite – dorthin, sonst sähe man die Meldung nicht.
+                FocusFirstErrorAfterRender();
+            }
         }
         finally
         {

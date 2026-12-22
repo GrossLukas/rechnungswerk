@@ -1,0 +1,447 @@
+@page "/archiv"
+@rendermode AppRenderModes.Live
+@inject ArchiveService Archive
+@inject ArchiveHealth Health
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+@inject ILogger<ArchiveList> Logger
+
+<DocumentTitle Text="Archiv" />
+
+@* Von Anfang an da und leer: Nur so sagen Screenreader spätere Meldungen sicher an. *@
+<p class="visually-hidden" role="status">@announcement</p>
+
+<PageHeader Title="Archiv" />
+<ArchiveNav />
+
+@if (loading)
+{
+    return;
+}
+
+@foreach (var notice in notices)
+{
+    <Notice Kind="@(notice.IsHint ? NoticeKind.Info : NoticeKind.Error)" Class="notice-wide">
+        <ChildContent>@notice.Text</ChildContent>
+        <Action>
+            @if (notice.Href is not null)
+            {
+                <a href="@notice.Href">@(notice.IsHint ? "Einrichten" : "Ansehen")</a>
+            }
+        </Action>
+    </Notice>
+}
+
+@if (canWrite)
+{
+    @* Dieselbe Ablage bleibt stehen, solange eine Auswahl wartet – nur so lassen sich die gewählten Dateien noch lesen. *@
+    <DropZone @key="uploadRound" Id="archive-upload" Multiple="true" Compact="@(!IsEmpty || pending is not null || results is not null)"
+              Accept=".pdf,.xml,.jpg,.jpeg,.png,.tif,.tiff,application/pdf,application/xml,text/xml,image/jpeg,image/png,image/tiff"
+              Label="Rechnungen zum Archivieren hierher ziehen oder klicken" BusyLabel="@BusyLabel" Busy="@(pending is not null || uploading)" OnChange="Select" />
+}
+
+@if (batchError is not null)
+{
+    <Notice Class="notice-wide" Alert="true">@batchError</Notice>
+}
+
+@if (pending is not null)
+{
+    @* Archivieren ist endgültig – deshalb erst ansehen, dann bestätigen. *@
+    <section class="batch" aria-label="Auswahl">
+        <ul class="batch-list" role="list">
+            @foreach (var file in pending)
+            {
+                <li class="@(file.Problem is null ? null : "is-problem")">
+                    <span class="batch-name">@file.Name</span>
+                    <span class="batch-note">@(file.Problem ?? ArchiveDisplay.FileSize(file.Size))</span>
+                </li>
+            }
+        </ul>
+        <div class="form-actions">
+            <button type="button" class="button button-plain" @onclick="CancelSelection" aria-disabled="@(uploading ? "true" : null)">Abbrechen</button>
+            <button type="button" class="button button-primary" @onclick="ArchiveAsync" aria-disabled="@(uploading || ReadyCount == 0 ? "true" : null)">
+                @(uploading ? BusyLabel : $"{ArchiveDisplay.Count(ReadyCount, "Datei", "Dateien")} archivieren")
+            </button>
+        </div>
+    </section>
+}
+else if (results is not null)
+{
+    <section class="batch" aria-label="Ergebnis">
+        <p class="batch-title">@Summary</p>
+        @if (Deviations.Count > 0)
+        {
+            <ul class="batch-list" role="list">
+                @foreach (var result in Deviations)
+                {
+                    <li class="@(result.Outcome == ArchiveOutcome.Rejected ? "is-problem" : null)">
+                        <span class="batch-name">@result.FileName</span>
+                        <span class="batch-note">
+                            @switch (result.Outcome)
+                            {
+                                case ArchiveOutcome.Duplicate:
+                                    <a href="@($"archiv/{result.DocumentId}")">Liegt schon im Archiv: Beleg @result.DocumentId</a>@(result.IsVoided ? " (als irrtümlich markiert)" : null)
+                                    break;
+                                case ArchiveOutcome.Restored:
+                                    <a href="@($"archiv/{result.DocumentId}")">Datei von Beleg @result.DocumentId wieder eingesetzt</a>
+                                    break;
+                                case ArchiveOutcome.Archived:
+                                    <a href="@($"archiv/{result.DocumentId}")">Archiviert, aber nicht als E-Rechnung lesbar</a>
+                                    break;
+                                default:
+                                    @result.Message
+                                    break;
+                            }
+                        </span>
+                    </li>
+                }
+            </ul>
+        }
+        <div class="form-actions">
+            @if (results.Count(r => r.LacksDetails) is > 0 and var lacking)
+            {
+                <button type="button" class="button button-plain" @onclick="ShowLacking">@(lacking == 1 ? "Bei 1 Beleg fehlen Angaben" : $"Bei {lacking} Belegen fehlen Angaben")</button>
+            }
+            <button type="button" class="button button-secondary" @onclick="CloseResults">Schließen</button>
+        </div>
+    </section>
+}
+
+@if (IsEmpty)
+{
+    @if (!canWrite)
+    {
+        <EmptyState Text="Noch keine Belege." />
+    }
+    else if (isAdmin && pending is null && results is null)
+    {
+        @* Wer schon Rechnungen hat, fängt nicht bei null an. *@
+        <p class="list-more no-print"><a class="button button-plain" href="einstellungen/archiv/bestand">Vorhandene Rechnungen aus einem Ordner übernehmen</a></p>
+    }
+
+    return;
+}
+
+<div class="filters no-print">
+    <input type="search" class="search" aria-label="Belege durchsuchen" placeholder="Suchen" @bind="search" @bind:event="oninput" @bind:after="SearchChangedAsync" />
+    <select aria-label="Auswahl" @bind="filter" @bind:after="FilterChangedAsync">
+        <option value="@ArchiveFilter.All">Alle (@counts.Total)</option>
+        <option value="@ArchiveFilter.LacksDetails">Angaben fehlen (@counts.LacksDetails)</option>
+        <option value="@ArchiveFilter.Open">Nicht gebucht (@counts.Open)</option>
+        <option value="@ArchiveFilter.Booked">Gebucht</option>
+        <option value="@ArchiveFilter.Voided">Irrtümlich</option>
+        @if (counts.Expired > 0 || filter == ArchiveFilter.Expired)
+        {
+            <option value="@ArchiveFilter.Expired">Frist abgelaufen (@counts.Expired)</option>
+        }
+    </select>
+    @if (years.Count > 1 || year is not null)
+    {
+        <select aria-label="Jahr" @bind="yearText" @bind:after="FilterChangedAsync">
+            <option value="">Alle Jahre</option>
+            @foreach (var available in years)
+            {
+                <option value="@available">@available</option>
+            }
+        </select>
+    }
+</div>
+
+<ul class="list" role="list">
+    @foreach (var document in page.Items)
+    {
+        <ListRow Href="@($"archiv/{document.Id}{State.ToQueryString()}")" Title="@document.Title" Detail="@Detail(document)">
+            <Trailing>
+                @if (document.GrossAmount is { } amount)
+                {
+                    <span class="amount">@GermanFormat.Money(amount, document.Currency)</span>
+                }
+                <ArchiveStatus Document="document" />
+            </Trailing>
+        </ListRow>
+    }
+</ul>
+
+@if (page.Items.Count == 0)
+{
+    <p class="muted">Keine Treffer.</p>
+}
+else if (page.Total > page.Items.Count)
+{
+    <div class="list-more no-print">
+        <button type="button" class="button button-secondary" @onclick="MoreAsync">Mehr anzeigen</button>
+    </div>
+}
+
+@code {
+    private const long MaxBytes = ArchiveFileInspector.MaxFileBytes;
+
+    [SupplyParameterFromQuery(Name = "q")]
+    private string? QueryText { get; set; }
+
+    [SupplyParameterFromQuery(Name = "status")]
+    private string? QueryStatus { get; set; }
+
+    [SupplyParameterFromQuery(Name = "jahr")]
+    private int? QueryYear { get; set; }
+
+    private sealed record PendingFile(IBrowserFile File, string Name, long Size, string? Problem);
+
+    private bool loading = true;
+    private bool canWrite;
+    private bool isAdmin;
+    private IReadOnlyList<ArchiveNotice> notices = [];
+    private ArchiveCounts counts = new(0, 0, 0, 0);
+    private IReadOnlyList<int> years = [];
+    private ArchivePage page = new([], 0);
+    private int take = ArchiveService.PageSize;
+
+    private string search = "";
+    private ArchiveFilter filter;
+    private int? year;
+    private CancellationTokenSource? searchDelay;
+
+    private int uploadRound;
+    private IReadOnlyList<PendingFile>? pending;
+    private List<ArchiveResult>? results;
+    private string? batchError;
+    private bool uploading;
+    private string? progress;
+    private string? announcement;
+
+    private ArchiveListState State => new(search.Trim(), filter, year);
+
+    /// <summary>Noch gar nichts im Archiv und nichts gesucht: Dann ist die große Ablage der ganze Bildschirm.</summary>
+    private bool IsEmpty => counts.Total == 0 && State.IsEmpty && page.Total == 0 && !hasHidden;
+
+    private bool hasHidden;
+
+    private string yearText
+    {
+        get => year?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "";
+        set => year = int.TryParse(value, out var parsed) ? parsed : null;
+    }
+
+    private int ReadyCount => pending?.Count(f => f.Problem is null) ?? 0;
+
+    private string BusyLabel => uploading ? $"Wird archiviert … {progress}" : $"{ArchiveDisplay.Count(pending?.Count ?? 0, "Datei", "Dateien")} ausgewählt";
+
+    private List<ArchiveResult> Deviations => (results ?? [])
+        .Where(r => r.Outcome != ArchiveOutcome.Archived || !r.ReadAsInvoice)
+        .ToList();
+
+    private string Summary
+    {
+        get
+        {
+            var all = results ?? [];
+            var parts = new List<string>();
+            void Add(ArchiveOutcome outcome, string text)
+            {
+                if (all.Count(r => r.Outcome == outcome) is > 0 and var count)
+                {
+                    parts.Add($"{count} {text}");
+                }
+            }
+
+            Add(ArchiveOutcome.Archived, "archiviert");
+            Add(ArchiveOutcome.Restored, "wieder eingesetzt");
+            Add(ArchiveOutcome.Duplicate, "schon vorhanden");
+            Add(ArchiveOutcome.Rejected, "abgelehnt");
+            return string.Join(" · ", parts);
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        var state = ArchiveListState.Parse(QueryText, QueryStatus, QueryYear);
+        (search, filter, year) = (state.Search, state.Filter, state.Year);
+        var actor = await ActorAsync();
+        canWrite = actor.CanWrite;
+        isAdmin = actor.IsAdmin;
+        notices = await Health.NoticesAsync(actor);
+        await ReloadAsync();
+        loading = false;
+    }
+
+    private async Task ReloadAsync()
+    {
+        counts = await Archive.CountAsync();
+        years = await Archive.YearsAsync();
+        page = await Archive.ListAsync(State.ToQuery(take));
+        // Liegen nur als irrtümlich markierte Belege im Archiv, ist es trotzdem nicht leer – die Auswahl muss erreichbar bleiben.
+        hasHidden = counts.Total == 0 && (await Archive.ListAsync(new ArchiveQuery(Filter: ArchiveFilter.Voided, Take: 1))).Total > 0;
+    }
+
+    private async Task SearchChangedAsync()
+    {
+        // Erst suchen, wenn kurz nicht mehr getippt wird.
+        searchDelay?.Cancel();
+        var delay = searchDelay = new CancellationTokenSource();
+        try
+        {
+            await Task.Delay(300, delay.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        await FilterChangedAsync();
+    }
+
+    private async Task FilterChangedAsync()
+    {
+        take = ArchiveService.PageSize;
+        await ReloadAsync();
+        announcement = page.Total == 0 ? "Keine Treffer" : ArchiveDisplay.Count(page.Total, "Beleg", "Belege");
+        await RememberAsync();
+    }
+
+    private async Task MoreAsync()
+    {
+        var first = page.Items.Count;
+        take += ArchiveService.PageSize;
+        await ReloadAsync();
+        // Weiter geht es beim ersten neuen Beleg, nicht wieder am Anfang der Liste.
+        FocusAfterRender($".list > li:nth-child({first + 1}) a");
+    }
+
+    /// <summary>Suche und Auswahl in die Adresse schreiben – „Zurück“ vom Beleg führt dann wieder genau hierher.</summary>
+    private async Task RememberAsync()
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("rechnungsWerk.setQuery", Navigation.ToAbsoluteUri("archiv" + State.ToQueryString()).ToString());
+        }
+        catch (JSDisconnectedException)
+        {
+            // Der Tab ist schon zu.
+        }
+    }
+
+    private void Select(InputFileChangeEventArgs e)
+    {
+        results = null;
+        batchError = null;
+        pending = null;
+        if (e.FileCount == 0)
+        {
+            return;
+        }
+
+        if (e.FileCount > ArchiveService.MaxBatch)
+        {
+            // Vorher prüfen: Der Baustein selbst bräche bei mehr Dateien mit einem Fehler ab.
+            batchError = $"Höchstens {ArchiveService.MaxBatch} Dateien auf einmal – ausgewählt sind {e.FileCount}.";
+            uploadRound++;
+            return;
+        }
+
+        pending = e.GetMultipleFiles(ArchiveService.MaxBatch)
+            .Select(file => new PendingFile(file, ArchiveFileNames.ForDisplay(file.Name), file.Size,
+                file.Size > MaxBytes ? $"größer als {MaxBytes / (1024 * 1024)} MB" : file.Size == 0 ? "leer" : null))
+            .ToList();
+        FocusAfterRender(".batch .button-primary");
+    }
+
+    private void CancelSelection()
+    {
+        if (uploading)
+        {
+            return;
+        }
+
+        pending = null;
+        uploadRound++;
+        FocusAfterRender(".dropzone input");
+    }
+
+    private async Task ArchiveAsync()
+    {
+        // Der Knopf sperrt nur per aria-disabled, damit er den Fokus behält – ein Doppelklick archivierte sonst zweimal.
+        if (uploading || pending is null || ReadyCount == 0)
+        {
+            return;
+        }
+
+        uploading = true;
+        var actor = await ActorAsync();
+        var done = new List<ArchiveResult>();
+        var ready = pending.Where(f => f.Problem is null).ToList();
+        announcement = $"{ArchiveDisplay.Count(ready.Count, "Datei wird", "Dateien werden")} archiviert";
+        for (var i = 0; i < ready.Count; i++)
+        {
+            var file = ready[i];
+            progress = $"{i + 1} von {ready.Count}";
+            StateHasChanged();
+            try
+            {
+                var content = await BrowserFiles.ReadAsync(file.File, ArchiveFileInspector.MaxFileBytes);
+                done.Add(await Archive.ArchiveAsync(new ArchiveUpload(file.File.Name, content), actor));
+            }
+            catch (EInvoiceReadException ex)
+            {
+                done.Add(new ArchiveResult(ArchiveOutcome.Rejected, file.Name, Message: ex.Message));
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // Eine Datei darf den Rest des Stapels nicht aufhalten.
+                Logger.LogError(ex, "Datei {FileName} konnte nicht archiviert werden", file.Name);
+                done.Add(new ArchiveResult(ArchiveOutcome.Rejected, file.Name, Message: "Diese Datei ließ sich nicht archivieren. Bitte versuche es noch einmal."));
+            }
+        }
+
+        done.AddRange(pending.Where(f => f.Problem is not null).Select(f => new ArchiveResult(ArchiveOutcome.Rejected, f.Name, Message: f.Problem)));
+        results = done;
+        pending = null;
+        uploading = false;
+        uploadRound++;
+        await ReloadAsync();
+        announcement = Summary;
+        FocusAfterRender(".batch .button-secondary");
+    }
+
+    private async Task ShowLacking()
+    {
+        results = null;
+        (search, filter, year) = ("", ArchiveFilter.LacksDetails, null);
+        await FilterChangedAsync();
+        FocusAfterRender(".list a");
+    }
+
+    private void CloseResults()
+    {
+        results = null;
+        FocusAfterRender(".dropzone input");
+    }
+
+    private static string Detail(ArchiveDocument document)
+    {
+        var parts = new List<string>();
+        if (!string.IsNullOrWhiteSpace(document.Partner))
+        {
+            if (document.InvoiceNumber is { Length: > 0 } number)
+            {
+                parts.Add(number);
+            }
+        }
+        else
+        {
+            // Ohne Lieferant steht „Beleg 123“ im Titel – dann hilft der Dateiname beim Wiedererkennen. Bei Belegen aus dem
+            // Bestand samt Unterordner: Dort steckt oft das Jahr oder der Lieferant.
+            parts.Add(document is { Source: ArchiveSource.Import, SourceDetail: { Length: > 0 } origin } ? origin : document.OriginalFileName);
+        }
+
+        parts.Add(document.InvoiceDate is { } date ? GermanFormat.Date(date) : $"archiviert {GermanFormat.Date(DateOnly.FromDateTime(Display.ToGermanTime(document.ArchivedAt)))}");
+        if (document.Direction == ArchiveDirection.Outgoing)
+        {
+            parts.Add("Ausgang");
+        }
+
+        // Dieselbe Rechnung kann als XML und als PDF im Archiv liegen – das Format hält die Zeilen auseinander.
+        parts.Add(document.FormatLabel ?? document.Kind.Label());
+        return string.Join(" · ", parts);
+    }
+}

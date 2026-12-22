@@ -22,7 +22,7 @@
 
 @if (!Validator.IsConfigured)
 {
-    <p class="form-error" role="alert">Der Prüfdienst ist auf diesem Server nicht eingerichtet (Einstellung Validator:Url).</p>
+    <Notice Kind="NoticeKind.Info">Der Prüfdienst ist auf diesem Server nicht eingerichtet (Einstellung Validator:Url).</Notice>
 }
 else if (report is null)
 {
@@ -31,8 +31,8 @@ else if (report is null)
 }
 else
 {
-    @* Der Seitenkopf fehlt im Druck – auf Papier sagt diese Zeile, was wann geprüft wurde. *@
-    <p class="print-only report-source">@fileName · geprüft am @Display.Timestamp(checkedAt)</p>
+    @* Wer mehrere Dateien nacheinander prüft, soll sehen, zu welcher das Ergebnis gehört – auch auf dem Ausdruck. *@
+    <p class="document-meta"><strong>@fileName</strong> · geprüft am @Display.Timestamp(checkedAt)</p>
     <ValidationReportView Report="report" />
 }
 

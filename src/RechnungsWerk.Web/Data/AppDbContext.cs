@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Design;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using RechnungsWerk.Core.Archive;
 
 namespace RechnungsWerk.Web.Data;
 
@@ -17,10 +18,19 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : Ident
     public DbSet<Invoice> Invoices => Set<Invoice>();
     public DbSet<InvoiceLine> InvoiceLines => Set<InvoiceLine>();
     public DbSet<SmtpSettings> SmtpSettings => Set<SmtpSettings>();
+    public DbSet<ArchiveDocument> ArchiveDocuments => Set<ArchiveDocument>();
+    public DbSet<ArchiveJournalEntry> ArchiveJournal => Set<ArchiveJournalEntry>();
+    public DbSet<ArchiveSettings> ArchiveSettings => Set<ArchiveSettings>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
+
+        builder.Entity<AppUser>(entity =>
+        {
+            entity.Property(u => u.DisplayName).HasMaxLength(200);
+            entity.Property(u => u.Role).HasConversion<string>().HasMaxLength(32);
+        });
 
         builder.Entity<CompanyProfile>(entity =>
         {
@@ -50,6 +60,68 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : Ident
         {
             entity.Property(s => s.Id).ValueGeneratedNever();
             entity.Property(s => s.Security).HasConversion<string>().HasMaxLength(32);
+        });
+
+        // Die Namen der Aufzählungswerte stehen als Text in der Datenbank und gehen in die Prüfsummen des Protokolls ein –
+        // sie dürfen sich nie mehr ändern.
+        builder.Entity<ArchiveDocument>(entity =>
+        {
+            entity.ToTable("ArchiveDocuments");
+            // Eindeutig nur unter den vorhandenen Belegen: Was nach Fristende gelöscht ist, darf später erneut archiviert werden.
+            entity.HasIndex(d => d.Sha256).IsUnique().HasFilter("\"DisposedAt\" IS NULL");
+            entity.HasIndex(d => d.ArchivedAt);
+            entity.HasIndex(d => d.InvoiceDate);
+            entity.HasIndex(d => d.Partner);
+            entity.Property(d => d.Kind).HasConversion<string>().HasMaxLength(32);
+            entity.Property(d => d.Source).HasConversion<string>().HasMaxLength(32);
+            entity.Property(d => d.Direction).HasConversion<string>().HasMaxLength(32);
+            entity.Property(d => d.DocumentType).HasConversion<string>().HasMaxLength(32);
+            entity.Property(d => d.ValidationState).HasConversion<string>().HasMaxLength(32);
+            entity.Property(d => d.Sha256).HasMaxLength(64);
+            entity.Property(d => d.StoragePath).HasMaxLength(100);
+            entity.Property(d => d.OriginalFileName).HasMaxLength(ArchiveFileNames.MaxLength);
+            entity.Property(d => d.ArchivedBy).HasMaxLength(256);
+            entity.Property(d => d.SourceDetail).HasMaxLength(500);
+            entity.Property(d => d.FormatLabel).HasMaxLength(100);
+            entity.Property(d => d.Partner).HasMaxLength(InvoiceFacts.PartnerLength);
+            entity.Property(d => d.InvoiceNumber).HasMaxLength(InvoiceFacts.InvoiceNumberLength);
+            entity.Property(d => d.Currency).HasMaxLength(3);
+            entity.Property(d => d.Note).HasMaxLength(2000);
+            entity.Property(d => d.BookedBy).HasMaxLength(256);
+            entity.Property(d => d.VoidedBy).HasMaxLength(256);
+            entity.Property(d => d.VoidReason).HasMaxLength(500);
+            entity.Property(d => d.DisposedBy).HasMaxLength(256);
+            entity.Ignore(d => d.IsBooked);
+            entity.Ignore(d => d.IsVoided);
+            entity.Ignore(d => d.IsDisposed);
+            entity.Ignore(d => d.IsStock);
+            entity.Ignore(d => d.LacksDetails);
+            entity.Ignore(d => d.Title);
+        });
+
+        builder.Entity<ArchiveJournalEntry>(entity =>
+        {
+            entity.ToTable("ArchiveJournal");
+            entity.HasKey(e => e.Sequence);
+            entity.Property(e => e.Sequence).ValueGeneratedNever();
+            entity.HasIndex(e => e.DocumentId);
+            entity.Property(e => e.Action).HasConversion<string>().HasMaxLength(40);
+            entity.Property(e => e.Actor).HasMaxLength(256);
+            entity.Property(e => e.DataHash).HasMaxLength(64);
+            entity.Property(e => e.PreviousHash).HasMaxLength(64);
+            entity.Property(e => e.Hash).HasMaxLength(64);
+        });
+
+        builder.Entity<ArchiveSettings>(entity =>
+        {
+            entity.Property(s => s.Id).ValueGeneratedNever();
+            entity.Property(s => s.BackupFolder).HasMaxLength(500);
+            entity.Property(s => s.BackupMarker).HasMaxLength(64);
+            entity.Property(s => s.WatchFolder).HasMaxLength(500);
+            entity.Property(s => s.SealRecipient).HasMaxLength(254);
+            entity.Property(s => s.LastIntegritySummary).HasMaxLength(2000);
+            entity.Property(s => s.LastBackupSummary).HasMaxLength(2000);
+            entity.Property(s => s.LastSealError).HasMaxLength(500);
         });
     }
 

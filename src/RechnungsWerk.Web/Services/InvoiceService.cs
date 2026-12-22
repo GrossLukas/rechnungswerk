@@ -44,6 +44,30 @@ public sealed class InvoiceService(IDbContextFactory<AppDbContext> dbFactory, EI
         };
     }
 
+    /// <summary>
+    /// Stammen die Daten aus einer Sicherung, und ist seither weder eine Rechnung geschrieben noch das Firmenprofil
+    /// gespeichert worden? Dann fehlen womöglich Rechnungen, die nach dem Stand der Sicherung entstanden sind – ihre
+    /// Nummern würden ein zweites Mal vergeben. Zurück kommt die Nummer, die als nächste vergeben würde.
+    /// </summary>
+    public async Task<string?> NumberToCheckAfterRestoreAsync(CancellationToken cancellationToken = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
+        var restoredAt = await db.ArchiveJournal.AsNoTracking().Where(e => e.Action == ArchiveAction.DataRestored)
+            .OrderByDescending(e => e.Sequence).Select(e => (DateTime?)e.At).FirstOrDefaultAsync(cancellationToken);
+        if (restoredAt is not { } at)
+        {
+            return null;
+        }
+
+        var profile = await db.CompanyProfiles.AsNoTracking().FirstOrDefaultAsync(p => p.Id == CompanyProfile.SingletonId, cancellationToken);
+        if (profile is null || profile.UpdatedAt > at || await db.Invoices.AsNoTracking().AnyAsync(i => i.CreatedAt > at, cancellationToken))
+        {
+            return null;
+        }
+
+        return FormatNumber(profile.InvoiceNumberPrefix, profile.NextInvoiceNumber, Display.Today(time).Year);
+    }
+
     public static string FormatNumber(string? prefix, int counter, int year) =>
         (prefix ?? "").Replace("{Jahr}", year.ToString(CultureInfo.InvariantCulture), StringComparison.OrdinalIgnoreCase)
         + counter.ToString("0000", CultureInfo.InvariantCulture);
@@ -51,8 +75,13 @@ public sealed class InvoiceService(IDbContextFactory<AppDbContext> dbFactory, EI
     public static string DefaultPaymentTerms(DateOnly? dueDate) =>
         dueDate is { } due ? $"Zahlbar ohne Abzug bis zum {GermanFormat.Date(due)}." : "Zahlbar sofort ohne Abzug.";
 
-    public async Task<ServiceResult> SaveAsync(InvoiceForm form, CancellationToken cancellationToken = default)
+    public async Task<ServiceResult> SaveAsync(InvoiceForm form, Actor actor, CancellationToken cancellationToken = default)
     {
+        if (!actor.CanWrite)
+        {
+            return ServiceResult.Fail(ArchiveService.NotAllowed);
+        }
+
         await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
         var profile = await db.CompanyProfiles.FirstOrDefaultAsync(p => p.Id == CompanyProfile.SingletonId, cancellationToken);
         if (profile is null)
@@ -123,8 +152,13 @@ public sealed class InvoiceService(IDbContextFactory<AppDbContext> dbFactory, EI
         return ServiceResult.Ok(existing.Id);
     }
 
-    public async Task<ServiceResult> DeleteAsync(int id, CancellationToken cancellationToken = default)
+    public async Task<ServiceResult> DeleteAsync(int id, Actor actor, CancellationToken cancellationToken = default)
     {
+        if (!actor.CanWrite)
+        {
+            return ServiceResult.Fail(ArchiveService.NotAllowed);
+        }
+
         await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
         var invoice = await db.Invoices.FirstOrDefaultAsync(i => i.Id == id, cancellationToken);
         if (invoice is null)

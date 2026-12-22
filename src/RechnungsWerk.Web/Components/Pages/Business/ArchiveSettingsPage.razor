@@ -1,0 +1,253 @@
+@page "/einstellungen/archiv"
+@rendermode AppRenderModes.Live
+@attribute [Authorize(Roles = AppRoles.Admin)]
+@using RechnungsWerk.Core.Archive
+@inject ArchiveSettingsService Settings
+@inject ArchiveBackupService Backup
+
+<DocumentTitle Text="Archiv" />
+
+@* Von Anfang an da und leer: Nur so sagen Screenreader spätere Meldungen sicher an. *@
+<p class="visually-hidden" role="status">@announcement</p>
+
+<PageHeader Title="Einstellungen" />
+<SettingsNav />
+
+@if (form is not null && state is not null)
+{
+    <EditForm Model="form" OnValidSubmit="SaveAsync" OnInvalidSubmit="() => saved = false" novalidate class="form">
+        <ModelValidator />
+        <fieldset class="section">
+            <legend>Aufbewahrung</legend>
+            <Field Label="Neue Belege aufbewahren" For="() => form.RetentionYears">
+                <InputSelect @bind-Value="form.RetentionYears">
+                    @for (var years = RetentionRules.MinYears; years <= RetentionRules.MaxYears; years++)
+                    {
+                        <option value="@years">@years Jahre</option>
+                    }
+                </InputSelect>
+            </Field>
+        </fieldset>
+
+        <fieldset class="section">
+            <legend>Sicherung</legend>
+            <Field Label="Ordner" For="() => form.BackupFolder" Error="@result?.ErrorFor(nameof(ArchiveSettingsForm.BackupFolder))">
+                <InputText @bind-Value="form.BackupFolder" autocomplete="off" spellcheck="false" class="mono" />
+            </Field>
+            @if (Settings.SharesDiskWithData(form.BackupFolder) == true)
+            {
+                @* Gilt schon beim Eintragen, nicht erst nach dem Speichern. *@
+                <Notice Kind="NoticeKind.Warning">Der Ordner liegt auf derselben Festplatte wie die Daten. Geht sie kaputt, ist auch die Sicherung weg.</Notice>
+            }
+            @if (state.LastBackupAt is not null)
+            {
+                <Notice Kind="@(state.LastBackupOk == true ? NoticeKind.Success : NoticeKind.Error)">
+                    @(MediumUnknown
+                        ? "Der Ordner ist da, trägt aber nicht die Kennung dieses Archivs: Entweder ist das Laufwerk nicht eingehängt, oder es ist ein neuer Datenträger. Es wurde nichts gesichert."
+                        : state.LastBackupSummary)
+                    <br /><span class="muted">@Display.Timestamp(state.LastBackupAt)</span>
+                </Notice>
+            }
+            @if (MediumUnknown)
+            {
+                <label class="check">
+                    <InputCheckbox @bind-Value="form.ConfirmNewMedium" />
+                    <span>Das ist ein neuer Datenträger – hierhin sichern</span>
+                </label>
+            }
+            @if (!string.IsNullOrWhiteSpace(state.BackupFolder) && Clean(form.BackupFolder) == Clean(state.BackupFolder))
+            {
+                @* Direkt unter dem letzten Ergebnis: So sieht man, was der Knopf bewirkt hat. Steht im Feld ein anderer Ordner,
+                   fehlt der Knopf – gesichert würde sonst noch in den alten. *@
+                <div class="form-actions">
+                    @if (state.LastBackupSummary == ArchiveBackupService.JournalMismatch)
+                    {
+                        @if (confirmRestart)
+                        {
+                            <span class="confirm">
+                                <button type="button" class="button button-danger" @onclick="RestartAsync" aria-disabled="@(busy ? "true" : null)">Wirklich neu beginnen</button>
+                                <button type="button" class="button button-plain" @onclick="() => AskRestart(false)">Abbrechen</button>
+                            </span>
+                        }
+                        else
+                        {
+                            <button type="button" class="button button-plain button-danger-text" @onclick="() => AskRestart(true)">Sicherung neu beginnen</button>
+                        }
+                    }
+                    <button type="button" class="button button-secondary" @onclick="BackupNowAsync" aria-disabled="@(busy ? "true" : null)">@(backingUp ? "Wird gesichert …" : "Jetzt sichern")</button>
+                </div>
+                <FormErrors Messages="backupErrors" />
+            }
+        </fieldset>
+
+        <fieldset class="section">
+            <legend>Eingangsordner</legend>
+            <label class="check">
+                <InputCheckbox @bind-Value="form.WatchFolderEnabled" />
+                <span>Neue Dateien aus diesem Ordner archivieren</span>
+            </label>
+            <Field Label="Ordner" For="() => form.WatchFolder" Error="@result?.ErrorFor(nameof(ArchiveSettingsForm.WatchFolder))">
+                <InputText @bind-Value="form.WatchFolder" autocomplete="off" spellcheck="false" class="mono" />
+            </Field>
+        </fieldset>
+
+        <fieldset class="section">
+            <legend>Siegel</legend>
+            <Field Label="Täglich per E-Mail an" For="() => form.SealRecipient">
+                <InputText type="email" @bind-Value="form.SealRecipient" autocomplete="off" />
+            </Field>
+            @if (state.LastSealError is not null && !string.IsNullOrWhiteSpace(state.SealRecipient))
+            {
+                <Notice>@state.LastSealError</Notice>
+            }
+            else if (state.LastSealAt is not null)
+            {
+                <p class="muted">Zuletzt gesendet @Display.Timestamp(state.LastSealAt)</p>
+            }
+        </fieldset>
+
+        @if (FoldersChanged || (MediumUnknown && form.ConfirmNewMedium))
+        {
+            @* Ordner ändern heißt: wohin gesichert wird und was ins Archiv kommt. Das bestätigt das eigene Passwort –
+               ebenso einen neuen Datenträger unter dem alten Pfad. *@
+            <fieldset class="section">
+                <legend>Bestätigen</legend>
+                <Field Label="Dein Passwort" For="() => form.CurrentPassword" Error="@result?.ErrorFor(nameof(ArchiveSettingsForm.CurrentPassword))">
+                    <InputText type="password" @bind-Value="form.CurrentPassword" autocomplete="current-password" />
+                </Field>
+            </fieldset>
+        }
+
+        <FormErrors Messages="result?.GeneralErrors" />
+        <div class="form-actions">
+            <span class="saved" role="status">@(saved ? "Gespeichert" : null)</span>
+            <button type="submit" class="button button-primary" aria-disabled="@(busy ? "true" : null)">Speichern</button>
+        </div>
+    </EditForm>
+
+    <section class="section form test-mail" aria-label="Bestand">
+        <div class="form-actions">
+            <a class="button button-secondary" href="einstellungen/archiv/bestand">Vorhandene Rechnungen übernehmen</a>
+        </div>
+    </section>
+
+    <p class="document-meta">Datenordner: <span class="mono">@Settings.DataFolder</span></p>
+}
+
+@code {
+    private ArchiveSettingsForm? form;
+    private ArchiveSettings? state;
+    private ServiceResult? result;
+    private IReadOnlyList<string>? backupErrors;
+    private string? announcement;
+    private bool busy;
+    private bool backingUp;
+    private bool saved;
+    private bool confirmRestart;
+
+    // Der Ordner ist da, trägt aber nicht die Kennung dieses Archivs: neuer Datenträger – oder die Platte fehlt nur gerade.
+    private bool MediumUnknown => state?.LastBackupSummary == ArchiveBackupService.MarkerMissing
+        && Clean(form?.BackupFolder) == Clean(state.BackupFolder);
+
+    private bool FoldersChanged => form is not null && state is not null
+        && (Clean(form.BackupFolder) != Clean(state.BackupFolder) || Clean(form.WatchFolder) != Clean(state.WatchFolder) || form.WatchFolderEnabled != state.WatchFolderEnabled);
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        state = await Settings.GetAsync();
+        form = ArchiveSettingsForm.From(state);
+    }
+
+    private static string Clean(string? value) => (value ?? "").Trim();
+
+    private async Task SaveAsync()
+    {
+        // Der Knopf sperrt nur per aria-disabled, damit er den Fokus behält – ein Doppelklick käme sonst zweimal an.
+        if (busy)
+        {
+            return;
+        }
+
+        busy = true;
+        saved = false;
+        try
+        {
+            result = await Settings.SaveAsync(form!, await ActorAsync());
+            if (result.Succeeded)
+            {
+                // Das Passwort verlässt danach den Speicher der Seite.
+                await LoadAsync();
+                saved = true;
+                // Das Formular entsteht mit dem gespeicherten Stand neu – der Fokus bleibt am Knopf.
+                FocusAfterRender(".form > .form-actions .button-primary");
+            }
+            else
+            {
+                form!.CurrentPassword = null;
+                FocusFirstErrorAfterRender();
+            }
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task BackupNowAsync()
+    {
+        if (busy)
+        {
+            return;
+        }
+
+        busy = true;
+        backingUp = true;
+        backupErrors = null;
+        announcement = "Sicherung läuft";
+        try
+        {
+            var backup = await Backup.RunAsync(await ActorAsync());
+            state = await Settings.GetAsync();
+            announcement = backup.Ok ? backup.Summary : "Sicherung fehlgeschlagen";
+        }
+        finally
+        {
+            busy = false;
+            backingUp = false;
+        }
+    }
+
+    private void AskRestart(bool ask)
+    {
+        confirmRestart = ask;
+        // Der Fokus landet auf „Abbrechen“, nicht auf dem Neubeginn selbst.
+        FocusAfterRender(ask ? ".section .confirm .button-plain" : ".section .button-danger-text");
+    }
+
+    private async Task RestartAsync()
+    {
+        if (busy)
+        {
+            return;
+        }
+
+        busy = true;
+        try
+        {
+            var restarted = await Backup.RestartAsync(await ActorAsync());
+            backupErrors = restarted.Succeeded ? null : restarted.Errors;
+            confirmRestart = false;
+        }
+        finally
+        {
+            busy = false;
+        }
+
+        if (backupErrors is null)
+        {
+            await BackupNowAsync();
+        }
+    }
+}

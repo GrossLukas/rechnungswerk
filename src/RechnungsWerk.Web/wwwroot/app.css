@@ -174,18 +174,31 @@ h1:focus,
     display: flex;
     flex-direction: column;
     gap: var(--space-1);
-    padding: var(--space-5) var(--space-3) var(--space-4);
+    /* Oben wie der Inhalt daneben – so liegen Name und Seitentitel auf einer Höhe. */
+    padding: var(--space-6) var(--space-3) var(--space-4);
     background: var(--color-sidebar);
     border-right: 1px solid var(--color-separator);
     overflow-y: auto;
 }
 
+/* Zeichen und Name stehen in denselben Spalten wie Symbol und Text der Einträge darunter. Höhe und Abstand sind die des
+   Seitenkopfs: Der erste Eintrag beginnt auf einer Höhe mit dem, was unter dem Titel kommt. */
 .sidebar-brand {
-    padding: var(--space-1) var(--space-3) var(--space-4);
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    min-height: 44px;
+    margin-bottom: calc(var(--space-5) - var(--space-1));
+    padding: 0 var(--space-3);
     font-size: var(--text-lg);
     font-weight: 700;
     color: var(--color-text);
     text-decoration: none;
+}
+
+.logo {
+    display: block;
+    flex: none;
 }
 
 .sidebar-items {
@@ -323,6 +336,11 @@ h1:focus,
     font-weight: 600;
 }
 
+/* Am Anfang eines Abschnitts bringt der Abschnitt selbst den Abstand mit – sonst stünde er doppelt da. */
+section > .section-title:first-child {
+    margin-top: 0;
+}
+
 .button {
     display: inline-flex;
     align-items: center;
@@ -423,6 +441,10 @@ h1:focus,
     color: var(--color-danger);
 }
 
+.status-warning {
+    color: var(--color-warning);
+}
+
 /* Listen: Zeilen wie bei Linear, die ganze Zeile ist klickbar. */
 .search {
     max-width: 320px;
@@ -441,12 +463,16 @@ h1:focus,
     border-bottom: 1px solid var(--color-separator);
 }
 
+/* Der Text der Zeile schließt links mit Seitentitel und Suchfeld ab und rechts mit der Aktion im Kopf. Die Fläche beim
+   Überfahren reicht auf beiden Seiten darüber hinaus – wie bei den Textknöpfen. */
 .row {
     display: flex;
     align-items: center;
     gap: var(--space-4);
     min-height: 56px;
+    margin-inline: calc(-1 * var(--space-3));
     padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius);
     color: inherit;
     text-decoration: none;
 }
@@ -503,12 +529,22 @@ h1:focus,
     min-width: 12em;
 }
 
-/* Schmale Liste: Betrag über dem Status. Der Status bleibt sichtbar und darf umbrechen. */
+/* Schmale Liste: Betrag neben dem Titel, Status neben der zweiten Zeile. Der Status bleibt sichtbar und darf umbrechen. */
 @container (max-width: 700px) {
     .row-trailing {
         flex-direction: column;
         align-items: flex-end;
         gap: 0;
+    }
+
+    /* Platz für den längsten Status „Versand fehlgeschlagen“ auch auf dem Telefon – gekürzt wird links. */
+    .row-trailing:has(> .status) {
+        max-width: 55%;
+    }
+
+    /* Ohne Betrag bleibt dessen Zeile frei – sonst stünde der Status als Einziger dazwischen. */
+    .row:has(.row-main > .row-detail) .row-trailing > .status:only-child {
+        margin-top: 1.5rem;
     }
 
     /* Als Fließtext, damit der Punkt auch bei Umbruch direkt vor dem Wort steht. */
@@ -610,6 +646,14 @@ textarea {
     font-size: var(--text-base);
 }
 
+/* Einzeilige Felder sind genau so hoch wie Knöpfe: Nebeneinander stehen sie auf einer Linie. Ohne feste Höhe fiele je
+   nach Art des Felds (Text, Auswahl, Datum) jedes ein paar Pixel anders aus. */
+input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+select {
+    height: var(--control-height);
+    padding-block: 0;
+}
+
 textarea {
     min-height: 96px;
     resize: vertical;
@@ -644,6 +688,14 @@ input[type="radio"] {
     cursor: pointer;
 }
 
+/* Zusatz zu einem Kästchen: eigene Zeile, bündig mit seiner Beschriftung (Kästchen 18px + Abstand). */
+.check-note {
+    margin: calc(var(--space-1) * -1) 0 0;
+    padding-left: calc(18px + var(--space-2));
+    font-size: 14px;
+    color: var(--color-text-secondary);
+}
+
 .choice {
     min-width: 0;
     margin: 0 0 var(--space-2);
@@ -661,15 +713,89 @@ input[type="radio"] {
 }
 
 .validation-message,
-.field-error,
-.form-error {
+.field-error {
     margin: 0;
     font-size: 14px;
     color: var(--color-danger);
 }
 
-.form-error {
-    margin-bottom: var(--space-4);
+/* Meldung auf der Seite: sanft getönte Fläche, Symbol in der Farbe ihrer Art, Text in normaler Farbe. Nicht breiter als ein
+   Dokument – lange Zeilen liest niemand gern; über einer Liste so breit wie sie. */
+.notice {
+    --notice: var(--color-accent-text);
+    display: grid;
+    grid-template-columns: 20px minmax(0, 1fr) auto;
+    align-items: start;
+    gap: var(--space-1) var(--space-3);
+    max-width: var(--document-width);
+    margin: 0 0 var(--space-4);
+    padding: var(--space-3) var(--space-4);
+    border-radius: var(--radius-lg);
+    background: color-mix(in srgb, var(--notice) 9%, var(--color-bg));
+    font-size: var(--text-md);
+    font-weight: 400;
+    line-height: 22px;
+}
+
+.notice-wide {
+    max-width: none;
+}
+
+.notice-error {
+    --notice: var(--color-danger);
+}
+
+.notice-warning {
+    --notice: var(--color-warning);
+}
+
+.notice-success {
+    --notice: var(--color-success);
+}
+
+.notice > .icon {
+    margin-top: 1px;
+    color: var(--notice);
+}
+
+.notice-body {
+    overflow-wrap: anywhere;
+}
+
+.notice-body .muted {
+    font-size: 14px;
+}
+
+/* Die Aktion steht rechts auf der ersten Zeile, auf schmalen Schirmen unter dem Text. */
+.notice-action {
+    padding-left: var(--space-3);
+}
+
+/* Unter einem Feld: Luft dazwischen. */
+.seal .notice {
+    margin-top: var(--space-3);
+}
+
+.notice-action a {
+    font-weight: 600;
+    text-decoration: none;
+}
+
+.notice-action a:hover {
+    text-decoration: underline;
+}
+
+/* Der Knopf macht die Meldung nicht höher; seine Schrift endet dort, wo ein Verweis endete. */
+.notice-action .button {
+    min-height: 32px;
+    margin: -5px calc(-1 * var(--space-3)) -5px 0;
+}
+
+/* Ohne Farben (Kontrastmodus von Windows) grenzt eine Linie die Meldung ab. */
+@media (forced-colors: active) {
+    .notice {
+        border: 1px solid CanvasText;
+    }
 }
 
 .form-actions {
@@ -688,7 +814,16 @@ input[type="radio"] {
 
 .saved {
     font-size: 14px;
+    font-weight: 500;
     color: var(--color-success);
+}
+
+/* Haken vor der Bestätigung; für Screenreader ist er stumm. */
+.saved:not(:empty)::before {
+    content: "✓";
+    content: "✓" / "";
+    margin-right: 6px;
+    font-weight: 700;
 }
 
 /* Testmail: eigener Abschnitt unter dem Formular, durch eine Linie getrennt. */
@@ -723,14 +858,23 @@ input[type="radio"] {
     cursor: pointer;
 }
 
+/* Passt die Auswahl nicht in die Zeile, rollt sie seitwärts – die Seite selbst rollt nie. */
 .segmented {
     display: inline-flex;
     align-self: flex-start;
     gap: 2px;
+    max-width: 100%;
     margin-bottom: var(--space-5);
     padding: 2px;
     border-radius: 9px;
     background: var(--color-fill);
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+
+.segmented a {
+    flex: none;
+    white-space: nowrap;
 }
 
 .segmented a {
@@ -801,6 +945,7 @@ input[type="radio"] {
 }
 
 .dropzone .icon {
+    flex: none;
     width: 40px;
     height: 40px;
     color: var(--color-accent);
@@ -808,6 +953,24 @@ input[type="radio"] {
 
 .dropzone.is-busy {
     opacity: 0.6;
+}
+
+/* Über einer Liste: eine flache Zeile statt der großen Fläche – die Liste bleibt im Blick. */
+.dropzone-compact {
+    flex: none;
+    min-height: 72px;
+    margin-bottom: var(--space-4);
+}
+
+.dropzone-compact label {
+    flex-direction: row;
+    padding: var(--space-3) var(--space-4);
+    font-size: var(--text-base);
+}
+
+.dropzone-compact .icon {
+    width: 24px;
+    height: 24px;
 }
 
 /* ---------- Seiten ---------- */
@@ -894,6 +1057,11 @@ input[type="radio"] {
     color: var(--color-text-secondary);
 }
 
+/* Zahlen stehen eingerückt im Feld – ihre Überschrift endet genau darüber. */
+.lines-head .over-field {
+    padding-right: calc(var(--space-3) + 1px);
+}
+
 .lines-list {
     margin: 0;
     padding: 0;
@@ -918,6 +1086,7 @@ input[type="radio"] {
 }
 
 .line-desc-input {
+    height: 34px !important;
     min-height: 34px !important;
     font-size: 14px !important;
 }
@@ -929,6 +1098,11 @@ input[type="radio"] {
     overflow: hidden;
     clip: rect(0, 0, 0, 0);
     white-space: nowrap;
+}
+
+/* Der Entfernen-Knopf ist kleiner als die Felder daneben – so steht sein Kreuz auf ihrer Mitte. */
+.line > .button-icon {
+    margin-top: calc((var(--control-height) - 36px) / 2);
 }
 
 .line-amount {
@@ -1040,6 +1214,7 @@ input[type="radio"] {
         grid-column: 1;
         justify-self: start;
         align-self: end;
+        margin: 0 0 calc((var(--control-height) - 36px) / 2) calc(-1 * var(--space-3));
     }
 
     .totals-list.editor-totals {
@@ -1053,9 +1228,11 @@ input[type="radio"] {
     max-width: var(--document-width);
 }
 
+/* Titel und Angaben stehen auf einer Schriftlinie: Die große Überschrift säße sonst tiefer als die erste Zeile daneben. */
 .invoice-head {
     display: flex;
     flex-wrap: wrap;
+    align-items: baseline;
     justify-content: space-between;
     gap: var(--space-5);
     margin-bottom: var(--space-5);
@@ -1337,44 +1514,301 @@ input[type="radio"] {
     overflow-wrap: anywhere;
 }
 
+/* Was sich mit einem Fund tun lässt: unter seinem Text, bündig mit ihm. */
+.finding-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    margin-top: var(--space-2);
+}
+
+/* Steht ein Textknopf vorn, beginnt seine Schrift an derselben Kante wie der Text darüber. */
+.finding-actions > .button-plain:first-child {
+    margin-left: calc(-1 * var(--space-3));
+}
+
+/* Archiv: Suche und Auswahl in einer Zeile */
+.filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    margin-bottom: var(--space-4);
+}
+
+.filters .search {
+    flex: 1 1 220px;
+    max-width: 320px;
+    margin-bottom: 0;
+}
+
+.filters select {
+    flex: 0 1 auto;
+    width: auto;
+    max-width: 100%;
+}
+
+/* Füllen Suche und Auswahl die Zeile fast, dann ganz – ein paar Pixel Rest sähen neben der Liste nach einem Fehler aus. */
+@media (max-width: 900px) {
+    .filters .search {
+        max-width: none;
+    }
+}
+
+/* Auswahl vor dem Archivieren und Ergebnis danach: Dateinamen brechen um, statt hinten abgeschnitten zu werden –
+   Scans unterscheiden sich meist erst am Ende des Namens. */
+.batch {
+    margin-bottom: var(--space-5);
+    padding: var(--space-4) 0;
+    border-top: 1px solid var(--color-separator);
+    border-bottom: 1px solid var(--color-separator);
+}
+
+.batch-title {
+    margin-bottom: var(--space-2);
+    font-weight: 600;
+}
+
+.batch-list {
+    margin: 0 0 var(--space-3);
+    padding: 0;
+    list-style: none;
+}
+
+.batch-list li {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--space-4);
+    padding: var(--space-1) 0;
+    font-size: 14px;
+}
+
+.batch-list .batch-name {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.batch-list .batch-note {
+    flex: none;
+    max-width: 60%;
+    color: var(--color-text-secondary);
+    text-align: right;
+}
+
+.batch-list .is-problem .batch-note {
+    color: var(--color-danger);
+}
+
+.batch .form-actions {
+    margin-top: var(--space-2);
+}
+
+.list-more {
+    display: flex;
+    justify-content: center;
+    margin-bottom: var(--space-5);
+}
+
+/* Fortschritt einer Übernahme: ein schmaler Balken über die Breite des Blocks. */
+.progress {
+    display: block;
+    width: 100%;
+    height: 6px;
+    margin-bottom: var(--space-3);
+    accent-color: var(--color-accent);
+}
+
+/* Beleg: Angaben links, Vorschau rechts – sobald der Platz dafür da ist. Im Dokument steht das Formular zuerst,
+   damit die Tabulatortaste nicht erst durch den PDF-Betrachter führt. */
+.document {
+    container-type: inline-size;
+    margin-bottom: var(--space-6);
+}
+
+.document-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-5);
+    align-items: start;
+}
+
+.document-meta {
+    margin-bottom: var(--space-4);
+    font-size: 14px;
+    color: var(--color-text-secondary);
+    overflow-wrap: anywhere;
+}
+
+.document-meta strong {
+    font-weight: 600;
+    color: var(--color-text);
+}
+
+.preview-image {
+    display: block;
+    max-width: 100%;
+    height: auto;
+    border: 1px solid var(--color-separator);
+    border-radius: var(--radius);
+}
+
+/* Der Rahmen erscheint nur neben dem Formular und nur, wo der Browser PDFs selbst anzeigt (nicht auf Telefonen) –
+   sonst führt „Vorschau öffnen“ zur Datei. */
+.preview-frame {
+    display: none;
+    width: 100%;
+    /* So hoch, wie unter Seitenkopf und Angaben Platz ist – die Vorschau steht ganz im Fenster, ohne zu rollen. */
+    height: max(420px, calc(100dvh - 236px));
+    border: 1px solid var(--color-separator);
+    border-radius: var(--radius);
+    background: var(--color-fill);
+}
+
+@container (min-width: 900px) {
+    .document-grid.has-preview {
+        grid-template-columns: minmax(0, 24rem) minmax(0, 1fr);
+    }
+
+    .document-grid.has-preview .preview {
+        position: sticky;
+        top: 0;
+    }
+
+    html:not(.no-pdf-viewer) .preview-frame {
+        display: block;
+    }
+}
+
+.section-gap {
+    margin-top: var(--space-4);
+}
+
+/* Knöpfe unter den Feldern einer weiteren Aktion: nebeneinander, bei wenig Platz untereinander. */
+.more-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    margin-bottom: var(--space-4);
+}
+
+.hash {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    overflow-wrap: anywhere;
+}
+
+/* Verlauf und Protokoll: wer, wann, was – eine Zeile je Eintrag. */
+.log {
+    max-width: var(--document-width);
+    margin: 0 0 var(--space-5);
+    padding: 0;
+    list-style: none;
+    border-top: 1px solid var(--color-separator);
+}
+
+.log > li {
+    padding: var(--space-3) 0;
+    border-bottom: 1px solid var(--color-separator);
+}
+
+.log-head {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: var(--space-1) var(--space-4);
+}
+
+.log-title {
+    font-weight: 600;
+}
+
+.log-meta,
+.log-text {
+    font-size: 14px;
+    color: var(--color-text-secondary);
+    overflow-wrap: anywhere;
+}
+
+/* Kontrolle: Ergebnis groß, Einzelheiten darunter. */
+.check-summary {
+    max-width: var(--document-width);
+    margin-bottom: var(--space-5);
+}
+
+.seal {
+    max-width: var(--form-width);
+    margin-bottom: var(--space-6);
+}
+
+.seal-value {
+    display: block;
+    margin-bottom: var(--space-4);
+    padding: var(--space-3);
+    border-radius: var(--radius);
+    background: var(--color-fill);
+    user-select: all;
+}
+
+.section-plain {
+    max-width: var(--document-width);
+    margin-bottom: var(--space-5);
+}
+
 /* Blazor: Fehlerhinweis und Wiederverbinden */
 #blazor-error-ui {
     display: none;
     position: fixed;
-    inset: auto 0 0 0;
+    inset: auto 0 var(--space-5) 0;
     z-index: 1000;
-    padding: var(--space-3) var(--space-7) var(--space-3) var(--space-4);
-    background: var(--color-danger-fill);
-    color: #ffffff;
+    padding: 0 var(--space-4);
+    pointer-events: none;
 }
 
-#blazor-error-ui a {
-    margin-left: var(--space-2);
-    font-weight: 600;
-    color: #ffffff;
-}
-
-#blazor-error-ui .dismiss {
-    position: absolute;
-    top: 50%;
-    right: var(--space-3);
-    transform: translateY(-50%);
-    border: 0;
-    background: none;
-    color: #ffffff;
-    font: inherit;
-    cursor: pointer;
-}
-
-/* Trennlinie statt Schatten: Im Dunkelmodus hätte der Hinweis sonst dieselbe Fläche wie die Seite dahinter. */
-#components-reconnect-modal {
-    max-width: 320px;
-    padding: var(--space-5);
+.error-card {
+    display: flex;
+    align-items: center;
+    gap: var(--space-4);
+    width: min(560px, 100%);
+    margin: 0 auto;
+    padding: var(--space-4) var(--space-3) var(--space-4) var(--space-4);
     border: 1px solid var(--color-separator);
     border-radius: var(--radius-lg);
     background: var(--color-bg);
+    box-shadow: 0 12px 36px rgba(0, 0, 0, 0.18);
+    font-size: 14px;
+    line-height: 20px;
+    pointer-events: auto;
+}
+
+.error-card p {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+/* Trennlinie statt nur Schatten: Im Dunkelmodus hätte der Hinweis sonst dieselbe Fläche wie die Seite dahinter. */
+#components-reconnect-modal {
+    width: min(360px, calc(100vw - 2 * var(--space-4)));
+    max-width: none;
+    padding: var(--space-6) var(--space-5) var(--space-5);
+    border: 1px solid var(--color-separator);
+    border-radius: 16px;
+    background: var(--color-bg);
     color: var(--color-text);
+    font-size: var(--text-md);
     text-align: center;
+    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.25);
+}
+
+#components-reconnect-modal .logo {
+    margin: 0 auto var(--space-4);
+}
+
+#components-reconnect-modal h2 {
+    font-size: var(--text-lg);
+    line-height: 1.35;
+}
+
+#components-reconnect-modal p {
+    color: var(--color-text-secondary);
 }
 
 #components-reconnect-modal::backdrop {
@@ -1423,6 +1857,19 @@ input[type="radio"] {
     .sidebar-source,
     .sidebar-logout {
         display: none;
+    }
+
+    .notice {
+        grid-template-columns: 20px minmax(0, 1fr);
+    }
+
+    .notice-action {
+        grid-column: 2;
+        padding-left: 0;
+    }
+
+    .notice-action .button {
+        margin: 0 0 -5px calc(-1 * var(--space-3));
     }
 
     .sidebar-items {
@@ -1483,6 +1930,31 @@ input[type="radio"] {
         font-size: 26px;
     }
 
+    .segmented a {
+        padding: 6px 9px;
+        font-size: 13px;
+    }
+
+    /* Suche und Auswahl füllen die Zeile – bündig mit der Liste darunter. */
+    .search,
+    .filters .search {
+        max-width: none;
+    }
+
+    .filters select {
+        flex: 1 1 auto;
+    }
+
+    .batch-list li {
+        flex-direction: column;
+        gap: 0;
+    }
+
+    .batch-list .batch-note {
+        max-width: none;
+        text-align: left;
+    }
+
     .mobile-only {
         display: flex;
     }
@@ -1504,6 +1976,11 @@ input[type="radio"] {
 
     .dropzone {
         min-height: 240px;
+    }
+
+    /* Nach der Regel darüber, sonst würde auch die flache Ablage über einer Liste wieder groß. */
+    .dropzone-compact {
+        min-height: 56px;
     }
 
     /* Über der Tab-Leiste, damit die Navigation erreichbar bleibt. */
@@ -1570,6 +2047,11 @@ input[type="radio"] {
 
     .print-only {
         display: block;
+    }
+
+    /* Den Rahmen einer Vorschau schnitte das Papier ab – gedruckt wird die Rechnungsansicht oder das Original selbst. */
+    .preview {
+        display: none !important;
     }
 
     .title-print-only .invoice-heading {

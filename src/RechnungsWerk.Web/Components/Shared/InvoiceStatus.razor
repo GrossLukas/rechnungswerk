@@ -1,4 +1,8 @@
-@if (Invoice.SentAt is not null)
+@if (Invoice.SentAt is not null && Invoice.ArchiveDocumentId is null)
+{
+    <span class="status status-warning">Nicht archiviert</span>
+}
+else if (Invoice.SentAt is not null)
 {
     <span class="status status-done">Versendet</span>
 }

@@ -17,6 +17,12 @@ public static class SecureXml
     /// </summary>
     public const int MaxDepth = 64;
 
+    /// <summary>
+    /// Obergrenze für Elemente und Attribute. Eine echte E-Rechnung hat einige Tausend; Millionen leerer Elemente passen
+    /// in wenige Megabyte, belegen als Baum im Arbeitsspeicher aber ein Vielfaches – und die Datei wird mehrfach gelesen.
+    /// </summary>
+    public const int MaxNodes = 1_000_000;
+
     public static XmlReaderSettings ReaderSettings() => new()
     {
         DtdProcessing = DtdProcessing.Prohibit,
@@ -27,7 +33,7 @@ public static class SecureXml
         CloseInput = true,
     };
 
-    /// <exception cref="EInvoiceReadException">bei DTD, kaputtem XML, zu großen oder zu tief verschachtelten Dokumenten.</exception>
+    /// <exception cref="EInvoiceReadException">bei DTD, kaputtem XML, zu großen, zu tief verschachtelten oder zu vielteiligen Dokumenten.</exception>
     public static XDocument Load(byte[] xml)
     {
         if (ContainsDoctype(xml))
@@ -58,12 +64,18 @@ public static class SecureXml
     private static void EnsureDepth(byte[] xml)
     {
         using var reader = XmlReader.Create(new MemoryStream(xml, writable: false), ReaderSettings());
+        var nodes = 0;
         while (reader.Read())
         {
             if (reader.Depth > MaxDepth)
             {
                 throw new EInvoiceReadException(
                     $"Die Datei ist zu tief verschachtelt (mehr als {MaxDepth} Ebenen) und wird nicht verarbeitet.");
+            }
+
+            if (reader.NodeType == XmlNodeType.Element && (nodes += 1 + reader.AttributeCount) > MaxNodes)
+            {
+                throw new EInvoiceReadException("Die Datei enthält ungewöhnlich viele Elemente und wird nicht verarbeitet.");
             }
         }
     }

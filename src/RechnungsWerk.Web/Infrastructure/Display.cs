@@ -31,7 +31,7 @@ public static class Display
 public static class LocalUrl
 {
     /// <summary>Nur Pfade innerhalb dieser Anwendung zulassen – verhindert offene Weiterleitungen nach der Anmeldung.</summary>
-    public static string SafeReturnUrl(string? returnUrl, string fallback = "/rechnungen")
+    public static string SafeReturnUrl(string? returnUrl, string fallback = "/")
     {
         if (string.IsNullOrWhiteSpace(returnUrl)
             || !returnUrl.StartsWith('/')

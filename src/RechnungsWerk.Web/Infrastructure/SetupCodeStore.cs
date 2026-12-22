@@ -41,6 +41,18 @@ public sealed class SetupCodeStore(DataPaths paths, ILogger<SetupCodeStore> logg
     public void AnnounceLocation() =>
         logger.LogWarning("Ersteinrichtung offen: Den Einrichtungscode findest du in der Datei {SetupCodeFile}.", FilePath);
 
+    /// <summary>
+    /// Der Code zum Ablesen – nur für das Fenster des Windows-Programms, vor dem die Person sitzt, die einrichtet.
+    /// Nie ins Protokoll schreiben.
+    /// </summary>
+    public string? ReadForDisplay()
+    {
+        lock (gate)
+        {
+            return ReadCode() is { } code ? Format(code) : null;
+        }
+    }
+
     public bool Matches(string? input)
     {
         string? expected;

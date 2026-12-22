@@ -12,6 +12,10 @@ namespace RechnungsWerk.Web.Components.Shared;
 /// </summary>
 public sealed class DecimalInput : InputBase<decimal>
 {
+    /// <summary>So viele Nachkommastellen stehen immer da: 2 bei Preisen (24,90), keine bei Mengen (7,5).</summary>
+    [Parameter]
+    public int MinDecimals { get; set; }
+
     [DisallowNull]
     public ElementReference? Element { get; private set; }
 
@@ -39,8 +43,9 @@ public sealed class DecimalInput : InputBase<decimal>
         builder.CloseElement();
     }
 
-    // Ohne feste Zahl von Nachkommastellen, damit nichts gerundet angezeigt wird, was so nicht gespeichert ist.
-    protected override string FormatValueAsString(decimal value) => value.ToString("#,##0.############", GermanFormat.Culture);
+    // Weitere Nachkommastellen bleiben stehen, damit nichts gerundet angezeigt wird, was so nicht gespeichert ist.
+    protected override string FormatValueAsString(decimal value) =>
+        value.ToString("#,##0." + new string('0', MinDecimals) + new string('#', 12 - MinDecimals), GermanFormat.Culture);
 
     protected override bool TryParseValueFromString(string? value, out decimal result, [NotNullWhen(false)] out string? validationErrorMessage)
     {

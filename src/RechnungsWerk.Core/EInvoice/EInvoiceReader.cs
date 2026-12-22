@@ -24,11 +24,19 @@ public sealed partial class EInvoiceReader
     private static readonly XNamespace Zugferd1 = "urn:ferd:CrossIndustryDocument:invoice:1p0";
 
     /// <summary>Gibt nur das Rechnungs-XML zurück (für die Prüfung durch den Validator); weitere Anhänge bleiben gepackt.</summary>
-    public byte[] ExtractXml(byte[] content) => Prepare(content, listAttachments: false).Xml;
+    public byte[] ExtractXml(byte[] content) => ExtractXml(content, MaxFileBytes);
 
-    public EInvoiceReadResult Read(byte[] content)
+    /// <param name="content">Die Datei.</param>
+    /// <param name="maxBytes">Obergrenze für angemeldete Wege wie das Archiv, die größere Dateien annehmen als die offenen Seiten.</param>
+    public byte[] ExtractXml(byte[] content, int maxBytes) => Prepare(content, listAttachments: false, maxBytes).Xml;
+
+    public EInvoiceReadResult Read(byte[] content) => Read(content, MaxFileBytes);
+
+    /// <param name="content">Die Datei.</param>
+    /// <param name="maxBytes">Obergrenze für angemeldete Wege wie das Archiv, die größere Dateien annehmen als die offenen Seiten.</param>
+    public EInvoiceReadResult Read(byte[] content, int maxBytes)
     {
-        var (xml, fromPdf, otherFiles, syntax) = Prepare(content, listAttachments: true);
+        var (xml, fromPdf, otherFiles, syntax) = Prepare(content, listAttachments: true, maxBytes);
 
         InvoiceDescriptor descriptor;
         try
@@ -52,16 +60,16 @@ public sealed partial class EInvoiceReader
     }
 
     private static (byte[] Xml, bool FromPdf, IReadOnlyList<PdfXmlExtractor.EmbeddedFile> OtherFiles, SyntaxInfo Syntax) Prepare(byte[] content,
-        bool listAttachments)
+        bool listAttachments, int maxBytes)
     {
         if (content.Length == 0)
         {
             throw new EInvoiceReadException("Die Datei ist leer.");
         }
 
-        if (content.Length > MaxFileBytes)
+        if (content.Length > maxBytes)
         {
-            throw new EInvoiceReadException("Die Datei ist größer als 10 MB. So große E-Rechnungen werden nicht verarbeitet.");
+            throw new EInvoiceReadException($"Die Datei ist größer als {maxBytes / (1024 * 1024)} MB. So große E-Rechnungen werden nicht verarbeitet.");
         }
 
         var fromPdf = PdfXmlExtractor.IsPdf(content);

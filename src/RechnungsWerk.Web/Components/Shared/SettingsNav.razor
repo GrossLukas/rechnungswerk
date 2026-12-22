@@ -1,5 +1,10 @@
-<nav class="segmented no-print" aria-label="Einstellungen">
-    <NavLink href="einstellungen/firma">Firma</NavLink>
-    <NavLink href="einstellungen/versand">Versand</NavLink>
-    <NavLink href="einstellungen/konto">Konto</NavLink>
-</nav>
+@* Wer nur sein Konto sieht, braucht keine Auswahl. *@
+<AuthorizeView Roles="@AppRoles.Admin">
+    <nav class="segmented no-print" aria-label="Einstellungen">
+        <NavLink href="einstellungen/konto">Konto</NavLink>
+        <NavLink href="einstellungen/firma">Firma</NavLink>
+        <NavLink href="einstellungen/versand">Versand</NavLink>
+        <NavLink href="einstellungen/archiv">Archiv</NavLink>
+        <NavLink href="einstellungen/benutzer">Benutzer</NavLink>
+    </nav>
+</AuthorizeView>

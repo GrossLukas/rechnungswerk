@@ -1,0 +1,600 @@
+@page "/archiv/{Id:int}"
+@rendermode AppRenderModes.Live
+@inject ArchiveService Archive
+@inject KositValidatorClient Validator
+@inject NavigationManager Navigation
+
+<DocumentTitle Text="@(document?.Title ?? "Beleg")" />
+
+@* Von Anfang an da und leer: Nur so sagen Screenreader spätere Meldungen sicher an. *@
+<p class="visually-hidden" role="status">@announcement</p>
+
+@if (loading)
+{
+    return;
+}
+
+@if (document is null)
+{
+    <PageHeader Title="Beleg nicht gefunden" />
+    <EmptyState Text="Diesen Beleg gibt es nicht." ActionText="Zum Archiv" ActionHref="archiv" />
+    return;
+}
+
+@if (document.IsDisposed)
+{
+    <PageHeader Title="@document.Title" />
+    <p class="document-meta">
+        Nach Ablauf der Aufbewahrungsfrist (@GermanFormat.Date(document.RetainUntil)) am @Display.Timestamp(document.DisposedAt) von @document.DisposedBy gelöscht.
+    </p>
+    <p class="hash">SHA-256 @document.Sha256</p>
+    @History()
+    return;
+}
+
+<PageHeader Title="@document.Title">
+    <Action>
+        @if (!ShowsForm && fileProblem is null)
+        {
+            <a class="button button-primary" href="@FileUrl" download data-enhance-nav="false">Herunterladen</a>
+        }
+    </Action>
+</PageHeader>
+
+<div class="toolbar no-print">
+    @if (ShowsForm && fileProblem is null)
+    {
+        <a class="button button-plain" href="@FileUrl" download data-enhance-nav="false">Herunterladen</a>
+    }
+    @if (document.Kind.HasPreview() && fileProblem is null)
+    {
+        <a class="button button-plain" href="@PreviewUrl" target="_blank" rel="noopener" data-enhance-nav="false">Vorschau öffnen</a>
+    }
+    @if (document.Kind.IsEInvoice() && Validator.IsConfigured && canWrite)
+    {
+        <button type="button" class="button button-plain" @onclick="ValidateAsync" aria-disabled="@(busy ? "true" : null)">@(validating ? "Wird geprüft …" : "Prüfen")</button>
+    }
+    @if (invoice is not null)
+    {
+        <button type="button" class="button button-plain" data-print>Drucken</button>
+    }
+    @if (nextId is { } next)
+    {
+        <a class="button button-plain" href="@($"archiv/{next}{State.ToQueryString()}")">Nächster</a>
+    }
+</div>
+
+@* Der Seitenkopf fehlt im Druck – auf Papier sagt diese Zeile, welcher Beleg das ist. *@
+<p class="print-only report-source">Beleg @document.Id · archiviert am @Display.Timestamp(document.ArchivedAt) · SHA-256 @document.Sha256</p>
+
+<p class="document-meta no-print">
+    <strong>Beleg @document.Id</strong> · @document.Direction.Label() · @(document.FormatLabel ?? document.Kind.Label()) · @ArchiveDisplay.FileSize(document.Size) · @document.OriginalFileName<br />
+    Archiviert am @Display.Timestamp(document.ArchivedAt) von @document.ArchivedBy@(SourceText) · Aufbewahrung bis @GermanFormat.Date(document.RetainUntil)
+    @if (document.ValidatedAt is not null)
+    {
+        <br />
+        <span>Geprüft am @Display.Timestamp(document.ValidatedAt): @(document.ValidationState == ArchiveValidationState.Valid ? "gültig" : "nicht gültig")</span>
+    }
+</p>
+
+@if (document.IsVoided)
+{
+    <Notice Kind="NoticeKind.Warning" Class="@($"no-print {(HasSidePreview ? "notice-wide" : null)}")">
+        <ChildContent>Als irrtümlich markiert: @document.VoidReason</ChildContent>
+        <Action>
+            @if (canWrite)
+            {
+                <button type="button" class="button button-plain" @onclick="UnvoidAsync" aria-disabled="@(busy ? "true" : null)">Markierung entfernen</button>
+            }
+        </Action>
+    </Notice>
+}
+
+@if (fileProblem is not null)
+{
+    <Notice Alert="true">@fileProblem</Notice>
+}
+
+<FormErrors Messages="errors" />
+
+<div class="document">
+    <div class="document-grid @(HasSidePreview ? "has-preview" : null)">
+        <div class="no-print">
+            @if (canWrite)
+            {
+                <EditForm Model="form" OnValidSubmit="SaveAsync" OnInvalidSubmit="() => saved = false" novalidate class="form">
+                    <ModelValidator />
+                    <div class="field-row">
+                        @if (!document.FactsFromFile)
+                        {
+                            <Field Label="Art" For="() => form.DocumentType">
+                                <InputSelect @bind-Value="form.DocumentType">
+                                    @foreach (var type in Enum.GetValues<ArchiveDocumentType>())
+                                    {
+                                        <option value="@type">@type.Label()</option>
+                                    }
+                                </InputSelect>
+                            </Field>
+                        }
+                        <Field Label="Richtung" For="() => form.Direction">
+                            <InputSelect @bind-Value="form.Direction">
+                                @foreach (var direction in Enum.GetValues<ArchiveDirection>())
+                                {
+                                    <option value="@direction">@direction.Label()</option>
+                                }
+                            </InputSelect>
+                        </Field>
+                    </div>
+                    @if (!document.FactsFromFile)
+                    {
+                        <Field Label="@(form.Direction == ArchiveDirection.Outgoing ? "Kunde" : "Lieferant")" For="() => form.Partner">
+                            <InputText @bind-Value="form.Partner" list="partners" autocomplete="off" />
+                        </Field>
+                        <datalist id="partners">
+                            @foreach (var partner in partners)
+                            {
+                                <option value="@partner"></option>
+                            }
+                        </datalist>
+                        <div class="field-row">
+                            <Field Label="Rechnungsnummer" For="() => form.InvoiceNumber"><InputText @bind-Value="form.InvoiceNumber" autocomplete="off" /></Field>
+                            <Field Label="Rechnungsdatum" For="() => form.InvoiceDate"><InputDate @bind-Value="form.InvoiceDate" ParsingErrorMessage="Bitte gib ein Datum ein." /></Field>
+                        </div>
+                        <div class="field-row">
+                            <Field Label="Betrag" For="() => form.GrossAmount"><OptionalDecimalInput @bind-Value="form.GrossAmount" DisplayName="Betrag" class="num" /></Field>
+                            <Field Label="Währung" For="() => form.Currency"><InputText @bind-Value="form.Currency" maxlength="3" autocomplete="off" spellcheck="false" /></Field>
+                        </div>
+                    }
+                    <Field Label="Notiz" For="() => form.Note"><InputTextArea @bind-Value="form.Note" rows="3" /></Field>
+                    <label class="check">
+                        @* Der Schlüssel baut das Kästchen nach einer abgelehnten Änderung neu auf – sonst bliebe der Haken stehen, den der Browser schon gesetzt hat. *@
+                        <input type="checkbox" @key="bookedRound" checked="@document.IsBooked" @onchange="ToggleBookedAsync" disabled="@busy" />
+                        <span>Gebucht</span>
+                    </label>
+                    @if (document.IsBooked)
+                    {
+                        <p class="check-note">am @Display.Timestamp(document.BookedAt) von @document.BookedBy</p>
+                    }
+                    <div class="form-actions">
+                        @* Angesagt wird es oben auf der Seite; ein zweites role="status" läse es doppelt vor. *@
+                        <span class="saved">@(saved ? "Gespeichert" : null)</span>
+                        @if (saved && nextId is { } next)
+                        {
+                            <a class="button button-plain" href="@($"archiv/{next}{State.ToQueryString()}")">Nächster</a>
+                        }
+                        <button type="submit" class="button button-primary" aria-disabled="@(busy ? "true" : null)">Speichern</button>
+                    </div>
+                </EditForm>
+            }
+            else
+            {
+                <dl class="detail-list form">
+                    <div><dt>Art</dt><dd>@document.DocumentType.Label()</dd></div>
+                    <div><dt>@(document.Direction == ArchiveDirection.Outgoing ? "Kunde" : "Lieferant")</dt><dd>@document.Partner</dd></div>
+                    <div><dt>Rechnungsnummer</dt><dd>@document.InvoiceNumber</dd></div>
+                    <div><dt>Rechnungsdatum</dt><dd>@GermanFormat.Date(document.InvoiceDate)</dd></div>
+                    <div><dt>Betrag</dt><dd>@GermanFormat.Money(document.GrossAmount, document.Currency)</dd></div>
+                    <div><dt>Gebucht</dt><dd>@(document.IsBooked ? $"{Display.Timestamp(document.BookedAt)} von {document.BookedBy}" : "nein")</dd></div>
+                    @if (!string.IsNullOrWhiteSpace(document.Note))
+                    {
+                        <div><dt>Notiz</dt><dd>@document.Note</dd></div>
+                    }
+                </dl>
+            }
+        </div>
+
+        @if (HasSidePreview)
+        {
+            <div class="preview">
+                @if (document.Kind.IsImage())
+                {
+                    <img class="preview-image" src="@PreviewUrl" alt="@($"Vorschau von {document.OriginalFileName}")" />
+                }
+                else
+                {
+                    @* loading="lazy": Auf schmalen Schirmen und Telefonen ist der Rahmen ausgeblendet – dann lädt er die Datei auch nicht. *@
+                    <iframe class="preview-frame" src="@FramePreviewUrl" loading="lazy" title="@($"Vorschau von {document.OriginalFileName}")"></iframe>
+                }
+            </div>
+        }
+    </div>
+</div>
+
+@if (report is not null)
+{
+    <h2 class="section-title no-print">Prüfung</h2>
+    <div class="no-print"><ValidationReportView Report="report" HeadingLevel="3" /></div>
+}
+
+@if (invoice is not null)
+{
+    <InvoiceViewer View="invoice" />
+}
+else if (viewError is not null)
+{
+    <Notice Alert="true">@viewError</Notice>
+}
+
+<div class="no-print">
+    @History()
+    <p class="hash">SHA-256 @document.Sha256</p>
+
+    @if (canWrite)
+    {
+        <details class="more">
+            <summary>Weitere Aktionen</summary>
+            @* Hier, nicht am Seitenanfang: Die Aktionen stehen am Ende der Seite – oben sähe die Meldung niemand. *@
+            <FormErrors Messages="moreErrors" />
+            @if (!document.IsVoided)
+            {
+                <div class="field-row field-row-action">
+                    <div class="field">
+                        <label>
+                            <span class="field-label">Grund</span>
+                            <input type="text" @bind="voidReason" maxlength="500" aria-label="Grund für die Markierung" />
+                        </label>
+                    </div>
+                    <button type="button" class="button button-secondary" @onclick="VoidAsync" aria-disabled="@(busy ? "true" : null)">Als irrtümlich markieren</button>
+                </div>
+            }
+            @if (isAdmin && ExtensionYears.Count > 0)
+            {
+                <div class="field-row section-gap">
+                    <div class="field">
+                        <label>
+                            <span class="field-label">Aufbewahren bis Ende</span>
+                            <select @bind="extendYear">
+                                @foreach (var option in ExtensionYears)
+                                {
+                                    <option value="@option">@option</option>
+                                }
+                            </select>
+                        </label>
+                    </div>
+                    <div class="field">
+                        <label>
+                            <span class="field-label">Grund</span>
+                            <input type="text" @bind="extendReason" maxlength="500" aria-label="Grund für die Verlängerung" />
+                        </label>
+                    </div>
+                </div>
+                @* Eine Frist lässt sich nur verlängern, nie wieder kürzen – deshalb mit Rückfrage. *@
+                <p class="more-actions more-extend">
+                    @if (confirmExtend)
+                    {
+                        <span class="confirm">
+                            <button type="button" class="button button-primary" @onclick="ExtendAsync" aria-disabled="@(busy ? "true" : null)">Bis 31.12.@extendYear aufbewahren</button>
+                            <button type="button" class="button button-plain" @onclick="() => AskExtend(false)">Abbrechen</button>
+                        </span>
+                    }
+                    else
+                    {
+                        <button type="button" class="button button-secondary" @onclick="() => AskExtend(true)">Verlängern</button>
+                    }
+                </p>
+            }
+            @if (isAdmin && expired)
+            {
+                <p class="more-actions more-dispose">
+                    @if (confirmDispose)
+                    {
+                        <span class="confirm">
+                            <button type="button" class="button button-danger" @onclick="DisposeAsync" aria-disabled="@(busy ? "true" : null)">Wirklich löschen</button>
+                            <button type="button" class="button button-plain" @onclick="() => AskDispose(false)">Abbrechen</button>
+                        </span>
+                    }
+                    else
+                    {
+                        <button type="button" class="button button-plain button-danger-text" @onclick="() => AskDispose(true)">Löschen</button>
+                    }
+                </p>
+            }
+        </details>
+    }
+</div>
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+
+    [SupplyParameterFromQuery(Name = "q")]
+    private string? QueryText { get; set; }
+
+    [SupplyParameterFromQuery(Name = "status")]
+    private string? QueryStatus { get; set; }
+
+    [SupplyParameterFromQuery(Name = "jahr")]
+    private int? QueryYear { get; set; }
+
+    private ArchiveDocument? document;
+    private IReadOnlyList<ArchiveJournalEntry> history = [];
+    private IReadOnlyList<string> partners = [];
+    private ArchiveDetailsForm form = new();
+    private ArchiveDetailsForm loadedForm = new();
+    private InvoiceView? invoice;
+    private ValidationReport? report;
+    private IReadOnlyList<string>? errors;
+    private IReadOnlyList<string>? moreErrors;
+    private string? viewError;
+    private string? fileProblem;
+    private int bookedRound;
+    private string? announcement;
+    private string? voidReason;
+    private string? extendReason;
+    private int extendYear;
+    private int? nextId;
+    private int loadedId;
+    private bool loading = true;
+    private bool canWrite;
+    private bool isAdmin;
+    private bool expired;
+    private bool busy;
+    private bool validating;
+    private bool saved;
+    private bool confirmExtend;
+    private bool confirmDispose;
+
+    private ArchiveListState State => ArchiveListState.Parse(QueryText, QueryStatus, QueryYear);
+
+    private string FileUrl => $"archiv/{Id}/datei";
+
+    private string PreviewUrl => $"archiv/{Id}/vorschau";
+
+    /// <summary>Neben den Angaben ist es schmal: ohne die Leiste mit Miniaturen, die Seite in voller Breite.</summary>
+    private string FramePreviewUrl => $"{PreviewUrl}#navpanes=0&view=FitH";
+
+    /// <summary>Angaben pflegt, wer schreiben darf; sonst steht „Herunterladen“ als einzige Hauptaktion im Kopf.</summary>
+    private bool ShowsForm => canWrite;
+
+    /// <summary>Normale Dateien zeigen ihre Vorschau neben den Angaben. E-Rechnungen haben darunter ihre eigene, lesbare Ansicht.</summary>
+    private bool HasSidePreview => document is { } d && d.Kind.HasPreview() && !d.Kind.IsEInvoice() && fileProblem is null;
+
+    private string SourceText => document?.Source switch
+    {
+        ArchiveSource.Dispatch => $" ({document.SourceDetail})",
+        ArchiveSource.Import => $" (Bestand: {document.SourceDetail})",
+        _ => "",
+    };
+
+    private List<int> ExtensionYears => document is null
+        ? []
+        : Enumerable.Range(document.RetainUntil.Year + 1, Math.Max(0, ArchiveService.MaxRetention(document).Year - document.RetainUntil.Year)).ToList();
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (loadedId == Id && !loading)
+        {
+            return;
+        }
+
+        loading = true;
+        (saved, report, errors, moreErrors, viewError, voidReason, extendReason, confirmExtend, confirmDispose) = (false, null, null, null, null, null, null, false, false);
+        await LoadAsync();
+        loadedId = Id;
+        loading = false;
+    }
+
+    private async Task LoadAsync()
+    {
+        var actor = await ActorAsync();
+        canWrite = actor.CanWrite;
+        isAdmin = actor.IsAdmin;
+        document = await Archive.GetAsync(Id);
+        if (document is null)
+        {
+            return;
+        }
+
+        history = await Archive.HistoryAsync(Id);
+        if (document.IsDisposed)
+        {
+            return;
+        }
+
+        loadedForm = ArchiveDetailsForm.From(document);
+        form = loadedForm.Copy();
+        expired = RetentionRules.IsExpired(document.RetainUntil, DateOnly.FromDateTime(Display.ToGermanTime(DateTime.UtcNow)));
+        extendYear = ExtensionYears.FirstOrDefault();
+        partners = canWrite && !document.FactsFromFile ? await Archive.PartnersAsync() : [];
+        nextId = await Archive.NextAsync(State.ToQuery(), Id);
+        invoice = null;
+        viewError = null;
+
+        // Fehlt die Datei oder wurde sie verändert, steht das hier – samt dem, was hilft – statt einer leeren Vorschau.
+        fileProblem = await Archive.FileProblemAsync(Id);
+        if (document.Kind.IsEInvoice() && fileProblem is null)
+        {
+            try
+            {
+                invoice = await Archive.ReadInvoiceAsync(Id);
+                viewError = invoice is null ? "Diese E-Rechnung lässt sich mit dieser Programmversion nicht anzeigen. Die Datei selbst ist unverändert." : null;
+            }
+            catch (ArchiveIntegrityException ex)
+            {
+                fileProblem = ex.Message;
+            }
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        // Der Knopf sperrt nur per aria-disabled, damit er den Fokus behält – ein Doppelklick käme sonst zweimal an.
+        if (busy)
+        {
+            return;
+        }
+
+        await RunAsync(async actor => await Archive.UpdateDetailsAsync(Id, form, loadedForm, actor), "Gespeichert");
+        saved = errors is null;
+        if (saved)
+        {
+            // Das Formular entsteht mit dem gespeicherten Stand neu. Weiter geht es beim nächsten Beleg – oder am Knopf.
+            FocusAfterRender(nextId is null ? ".document .form-actions .button-primary" : ".document .form-actions a.button");
+        }
+        else
+        {
+            FocusFirstErrorAfterRender();
+        }
+    }
+
+    private async Task ToggleBookedAsync(ChangeEventArgs e)
+    {
+        var booked = e.Value is true;
+        await RunAsync(async actor => await Archive.SetBookedAsync(Id, booked, actor), booked ? "Gebucht" : "Buchung zurückgenommen", keepForm: true);
+        if (errors is not null)
+        {
+            bookedRound++;
+        }
+
+        // Das Kästchen war gesperrt, solange gespeichert wurde – dabei verliert es den Fokus.
+        FocusAfterRender(".document .check input");
+    }
+
+    private async Task VoidAsync()
+    {
+        await RunAsync(async actor => await Archive.SetVoidedAsync(Id, true, voidReason, actor), "Als irrtümlich markiert", keepForm: true, inMore: true);
+        if (moreErrors is null && document is { IsVoided: true })
+        {
+            // Der Knopf ist mit der Markierung verschwunden; oben steht jetzt, wie sie sich wieder entfernen lässt.
+            voidReason = null;
+            FocusAfterRender(".notice .button");
+        }
+    }
+
+    private async Task UnvoidAsync()
+    {
+        await RunAsync(async actor => await Archive.SetVoidedAsync(Id, false, null, actor), "Markierung entfernt", keepForm: true);
+        FocusAfterRender("h1");
+    }
+
+    private void AskExtend(bool ask)
+    {
+        confirmExtend = ask;
+        FocusAfterRender(ask ? ".more-extend .confirm .button-primary" : ".more-extend .button-secondary");
+    }
+
+    private void AskDispose(bool ask)
+    {
+        confirmDispose = ask;
+        // Wie bei den Rechnungen: Der Fokus landet auf „Abbrechen“, nicht auf dem Löschen selbst.
+        FocusAfterRender(ask ? ".more-dispose .confirm .button-plain" : ".more-dispose .button-danger-text");
+    }
+
+    private async Task ExtendAsync()
+    {
+        await RunAsync(async actor => await Archive.ExtendRetentionAsync(Id, new DateOnly(extendYear, 12, 31), extendReason, actor), "Aufbewahrung verlängert",
+            keepForm: true, inMore: true);
+        if (moreErrors is not null)
+        {
+            // Nicht verlängert: Rückfrage und Grund bleiben stehen, die Meldung steht darüber.
+            return;
+        }
+
+        confirmExtend = false;
+        extendReason = null;
+        FocusAfterRender(ExtensionYears.Count > 0 ? ".more-extend .button-secondary" : ".more summary");
+    }
+
+    private async Task DisposeAsync()
+    {
+        await RunAsync(async actor => await Archive.DisposeAsync(Id, actor), "Beleg gelöscht", keepForm: true, inMore: true);
+        if (moreErrors is not null)
+        {
+            return;
+        }
+
+        confirmDispose = false;
+        FocusAfterRender(document is { IsDisposed: true } ? "h1" : ".more-dispose .button-danger-text");
+    }
+
+    private async Task ValidateAsync()
+    {
+        if (busy)
+        {
+            return;
+        }
+
+        validating = true;
+        ValidationReport? result = null;
+        await RunAsync(async actor =>
+        {
+            var (outcome, validation) = await Archive.ValidateAsync(Id, actor);
+            result = validation;
+            return outcome;
+        }, null, keepForm: true);
+        report = result;
+        validating = false;
+        if (report is not null)
+        {
+            var groups = string.Join(", ", FindingGroup.Of(report).Select(g => g.Title));
+            announcement = (report.IsAcceptable ? "Gültig" : "Nicht gültig") + (groups.Length > 0 ? $": {groups}" : "");
+        }
+    }
+
+    /// <summary>Führt eine Änderung aus und zeigt danach den neuen Stand – oder die Meldung, warum es nicht ging.</summary>
+    /// <param name="action">Die Änderung.</param>
+    /// <param name="done">Ansage, wenn sie gelungen ist.</param>
+    /// <param name="keepForm">Ungespeicherte Eingaben im Formular bleiben stehen.</param>
+    /// <param name="inMore">Die Aktion steht unter „Weitere Aktionen“ – ihre Meldung dann auch.</param>
+    private async Task RunAsync(Func<Actor, Task<ServiceResult>> action, string? done, bool keepForm = false, bool inMore = false)
+    {
+        if (busy)
+        {
+            return;
+        }
+
+        busy = true;
+        saved = false;
+        announcement = null;
+        (errors, moreErrors) = (null, null);
+        try
+        {
+            var result = await action(await ActorAsync());
+            if (inMore)
+            {
+                moreErrors = result.Succeeded ? null : result.Errors;
+            }
+            else
+            {
+                errors = result.Succeeded ? null : result.Errors;
+            }
+
+            if (result.Succeeded)
+            {
+                // Was im Formular steht, aber noch nicht gespeichert ist, bleibt beim Abhaken von „Gebucht“ erhalten.
+                var typed = form;
+                await LoadAsync();
+                if (keepForm && document is { IsDisposed: false })
+                {
+                    form = typed;
+                }
+
+                announcement = done;
+            }
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private RenderFragment History() =>
+        @<section aria-label="Verlauf">
+            <h2 class="section-title">Verlauf</h2>
+            <ol class="log">
+                @foreach (var entry in history)
+                {
+                    <li>
+                        <div class="log-head">
+                            <span class="log-title">@JournalText.Title(entry.Action)</span>
+                            <span class="log-meta">@Display.Timestamp(entry.At) · @entry.Actor</span>
+                        </div>
+                        @if (JournalText.Details(entry) is { Length: > 0 } details)
+                        {
+                            <p class="log-text">@details</p>
+                        }
+                    </li>
+                }
+            </ol>
+        </section>;
+}

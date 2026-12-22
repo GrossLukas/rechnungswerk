@@ -7,10 +7,10 @@
 
     @if (!Report.ScenarioMatched)
     {
-        <p class="form-error">
+        <Notice>
             Kein passendes Prüfszenario: Geprüft werden XRechnung (UBL, CII) und ZUGFeRD/Factur-X im Profil EN 16931.
             Die Profile MINIMUM und BASIC WL gelten in Deutschland nicht als E-Rechnung.
-        </p>
+        </Notice>
     }
 
     @foreach (var group in FindingGroup.Of(Report))

@@ -1,0 +1,292 @@
+@page "/archiv/kontrolle"
+@rendermode AppRenderModes.Live
+@inject ArchiveIntegrityService Integrity
+@inject ArchiveLedger Ledger
+@inject WatchFolderStatus WatchFolder
+@inject ArchiveSettingsService Settings
+@inject ArchiveService Archive
+
+<DocumentTitle Text="Kontrolle" />
+
+@* Von Anfang an da und leer: Nur so sagen Screenreader spätere Meldungen sicher an. *@
+<p class="visually-hidden" role="status">@announcement</p>
+
+<PageHeader Title="Archiv">
+    <Action>
+        @if (canWrite)
+        {
+            <button type="button" class="button button-primary" @onclick="CheckAsync" aria-disabled="@(checking ? "true" : null)">@(checking ? "Wird kontrolliert …" : "Archiv kontrollieren")</button>
+        }
+    </Action>
+</PageHeader>
+<ArchiveNav />
+
+@if (loading)
+{
+    return;
+}
+
+@if (clockProblem is not null)
+{
+    <Notice Alert="true">
+        <ChildContent>@clockProblem</ChildContent>
+        <Action>
+            @if (isAdmin)
+            {
+                <button type="button" class="button button-plain" @onclick="ConfirmClockAsync" aria-disabled="@(confirming ? "true" : null)">Heutiges Datum bestätigen</button>
+            }
+        </Action>
+    </Notice>
+}
+
+<FormErrors Messages="errors" />
+
+<section class="check-summary" aria-label="Ergebnis">
+    @if (report is null)
+    {
+        <p class="muted">Noch nicht kontrolliert.</p>
+    }
+    else
+    {
+        <p class="verdict @(report.Ok ? "verdict-ok" : "verdict-fail")">
+            <span aria-hidden="true">@(report.Ok ? "✓" : "✕")</span>
+            @(report.Ok ? "In Ordnung" : ArchiveDisplay.Count(report.ProblemCount, "Auffälligkeit", "Auffälligkeiten"))
+        </p>
+        <p class="document-meta">
+            @Display.Timestamp(report.CheckedAt) · @ArchiveDisplay.Count(report.Documents, "Beleg", "Belege") · @ArchiveDisplay.Count((int)Math.Min(report.JournalEntries, int.MaxValue), "Protokolleintrag", "Protokolleinträge")
+            @if (report.Reused && report.NextPossible is { } next)
+            {
+                @* Nicht neu gerechnet: Das soll niemand für ein frisches Ergebnis halten. *@
+                <br />
+                <span>Seither ist im Archiv nichts geschehen. Erneut kontrollieren lässt es sich ab @Display.ToGermanTime(next).ToString("HH:mm", GermanFormat.Culture) Uhr.</span>
+            }
+        </p>
+        @if (report.Problems.Count > 0)
+        {
+            <ol class="findings">
+                @foreach (var problem in report.Problems)
+                {
+                    <li class="finding finding-error">
+                        <p class="finding-title">
+                            @problem.Text
+                            @if (problem.DocumentId is { } documentId)
+                            {
+                                <span> · <a href="@($"archiv/{documentId}")">Beleg @documentId</a></span>
+                            }
+                        </p>
+                        @if (isAdmin && problem.StrayPath is { } stray)
+                        {
+                            @* Eine Datei ohne Beleg bleibt sonst für immer eine Auffälligkeit: Übernommen wird sie ein Beleg wie
+                               jeder andere. Was kein Beleg sein kann, lässt sich aus dem Archivordner herausnehmen – gelöscht
+                               wird es dabei nicht, und es steht im Protokoll. *@
+                            <div class="finding-actions">
+                                @if (ArchiveStorage.IsValidPath(stray))
+                                {
+                                    <button type="button" class="button button-secondary" @onclick="() => AdoptAsync(stray)" aria-disabled="@(checking ? "true" : null)">Als Beleg übernehmen</button>
+                                }
+                                <button type="button" class="button button-plain" @onclick="() => SetAsideAsync(stray)" aria-disabled="@(checking ? "true" : null)">Aussortieren</button>
+                            </div>
+                        }
+                    </li>
+                }
+            </ol>
+            @if (report.ProblemCount > report.Problems.Count)
+            {
+                <p class="muted">und @(report.ProblemCount - report.Problems.Count) weitere</p>
+            }
+        }
+        @foreach (var note in report.Notes)
+        {
+            <p class="document-meta">@note</p>
+        }
+    }
+</section>
+
+@if (skipped.Count > 0 || notMoved.Count > 0 || watchError is not null)
+{
+    <section class="section-plain" aria-label="Eingangsordner">
+        <h2 class="section-title">Eingangsordner</h2>
+        @if (watchError is not null)
+        {
+            <Notice>@watchError</Notice>
+        }
+        <ul class="batch-list" role="list">
+            @foreach (var file in skipped)
+            {
+                <li class="is-problem"><span class="batch-name">@file</span></li>
+            }
+            @foreach (var file in notMoved)
+            {
+                <li><span class="batch-name">@file – ist archiviert, wird noch nach „archiviert“ verschoben</span></li>
+            }
+        </ul>
+    </section>
+}
+
+@if (seal is not null)
+{
+    <section class="seal" aria-label="Siegel">
+        <h2 class="section-title">Siegel</h2>
+        <code class="seal-value hash">@seal</code>
+        <div class="field-row field-row-action">
+            <div class="field">
+                <label>
+                    <span class="field-label">Früheres Siegel</span>
+                    <input type="text" class="mono" @bind="sealInput" spellcheck="false" autocomplete="off" />
+                </label>
+            </div>
+            <button type="button" class="button button-secondary" @onclick="VerifySealAsync">Vergleichen</button>
+        </div>
+        <div role="status">
+            @if (sealResult is not null)
+            {
+                <Notice Kind="@(sealMatches == true ? NoticeKind.Success : NoticeKind.Error)">@sealResult</Notice>
+            }
+        </div>
+    </section>
+}
+
+@code {
+    private IntegrityReport? report;
+    private IReadOnlyList<string> skipped = [];
+    private IReadOnlyList<string> notMoved = [];
+    private IReadOnlyList<string>? errors;
+    private string? watchError;
+    private string? clockProblem;
+    private string? seal;
+    private string? sealInput;
+    private string? sealResult;
+    private bool? sealMatches;
+    private string? announcement;
+    private bool loading = true;
+    private bool checking;
+    private bool confirming;
+    private bool canWrite;
+    private bool isAdmin;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var actor = await ActorAsync();
+        canWrite = actor.CanWrite;
+        isAdmin = actor.IsAdmin;
+        await LoadAsync();
+        loading = false;
+    }
+
+    private async Task LoadAsync()
+    {
+        report = await Integrity.LastAsync();
+        seal = (await Integrity.SealAsync())?.ToString();
+        clockProblem = await Ledger.ClockProblemAsync();
+        if (canWrite && (await Settings.GetAsync()).WatchFolderEnabled)
+        {
+            (_, watchError, skipped) = WatchFolder.Read();
+            notMoved = WatchFolder.NotMoved;
+        }
+    }
+
+    private async Task CheckAsync()
+    {
+        // Der Knopf sperrt nur per aria-disabled, damit er den Fokus behält – ein Doppelklick startete sonst zwei Läufe.
+        if (checking)
+        {
+            return;
+        }
+
+        checking = true;
+        announcement = "Archiv wird kontrolliert";
+        try
+        {
+            var result = await Integrity.CheckAsync(await ActorAsync());
+            await LoadAsync();
+            report = result ?? report;
+            announcement = report switch
+            {
+                null => null,
+                { Reused: true } => "Gerade erst kontrolliert, seither ist nichts geschehen",
+                { Ok: true } => "In Ordnung",
+                _ => ArchiveDisplay.Count(report.ProblemCount, "Auffälligkeit", "Auffälligkeiten"),
+            };
+        }
+        finally
+        {
+            checking = false;
+        }
+    }
+
+    /// <summary>Macht aus einer Datei ohne Beleg einen Beleg und kontrolliert danach neu.</summary>
+    private async Task AdoptAsync(string stray)
+    {
+        if (checking)
+        {
+            return;
+        }
+
+        var result = await Archive.AdoptStrayAsync(stray, await ActorAsync());
+        errors = result.Outcome == ArchiveOutcome.Rejected ? [result.Message ?? "Diese Datei ließ sich nicht übernehmen."] : null;
+        // Der Knopf verschwindet mit seinem Fund.
+        FocusAfterRender("h1");
+        await CheckAsync();
+    }
+
+    /// <summary>Nimmt eine Datei ohne Beleg aus dem Archivordner heraus und kontrolliert danach neu.</summary>
+    private async Task SetAsideAsync(string stray)
+    {
+        if (checking)
+        {
+            return;
+        }
+
+        var result = await Archive.SetAsideStrayAsync(stray, await ActorAsync());
+        errors = result.Succeeded ? null : result.Errors;
+        // Der Knopf verschwindet mit seinem Fund.
+        FocusAfterRender("h1");
+        await CheckAsync();
+    }
+
+    private async Task ConfirmClockAsync()
+    {
+        // Der Knopf sperrt nur per aria-disabled, damit er den Fokus behält – ein Doppelklick schriebe sonst zwei Einträge.
+        if (confirming)
+        {
+            return;
+        }
+
+        confirming = true;
+        try
+        {
+            var result = await Ledger.ConfirmClockAsync(await ActorAsync());
+            errors = result.Succeeded ? null : result.Errors;
+            await LoadAsync();
+            announcement = result.Succeeded ? "Datum bestätigt" : null;
+            if (clockProblem is null)
+            {
+                // Meldung und Knopf sind weg.
+                FocusAfterRender("h1");
+            }
+        }
+        finally
+        {
+            confirming = false;
+        }
+    }
+
+    private async Task VerifySealAsync()
+    {
+        if (!ArchiveSeal.TryParse(sealInput, out var parsed))
+        {
+            (sealMatches, sealResult) = (false, "Das ist kein Siegel. Es sieht so aus: 1234:9f2c…");
+            return;
+        }
+
+        // Nachgerechnet vom ersten Eintrag an – nur dann sagt „unverändert“ auch etwas.
+        var check = await Integrity.VerifySealAsync(parsed);
+        sealMatches = check == SealCheck.Matches;
+        sealResult = check switch
+        {
+            SealCheck.Matches => "Stimmt: Bis zu diesem Eintrag ist das Protokoll unverändert.",
+            SealCheck.Tampered => "Das Protokoll wurde vor diesem Eintrag verändert. Kontrolliere das Archiv.",
+            _ => "Dieses Siegel kennt das Protokoll nicht – der Datenbestand ist älter oder wurde verändert.",
+        };
+    }
+}

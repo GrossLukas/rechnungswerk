@@ -2,7 +2,10 @@
     <Found Context="routeData">
         <AuthorizeRouteView RouteData="routeData" DefaultLayout="typeof(Layout.AppShell)">
             <NotAuthorized>
-                <p class="alert alert-warning" role="alert">Bitte <a href="anmelden">melde dich an</a>, um diese Seite zu sehen.</p>
+                <Notice Kind="NoticeKind.Info">
+                    <ChildContent>Melde dich an, um diese Seite zu sehen.</ChildContent>
+                    <Action><a href="anmelden">Anmelden</a></Action>
+                </Notice>
             </NotAuthorized>
         </AuthorizeRouteView>
         <FocusOnNavigate RouteData="routeData" Selector="h1" />

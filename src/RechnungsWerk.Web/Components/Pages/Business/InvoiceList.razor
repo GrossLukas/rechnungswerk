@@ -1,6 +1,8 @@
 @page "/rechnungen"
 @rendermode AppRenderModes.Live
+@attribute [Authorize(Roles = AppRoles.Staff)]
 @inject InvoiceService Invoices
+@inject InvoiceMailService Mail
 @inject CustomerService Customers
 
 <DocumentTitle Text="Rechnungen" />
@@ -13,6 +15,7 @@
         }
     </Action>
 </PageHeader>
+<InvoicesNav />
 
 @if (invoices is null)
 {
@@ -32,6 +35,25 @@
 }
 else
 {
+    @if (NotArchived > 0 || archiveError is not null)
+    {
+        @* Rechnungen aus der Zeit vor dem Archiv, oder solche, deren Ablage beim Versand gescheitert ist. *@
+        <div role="status">
+            @if (NotArchived > 0)
+            {
+                <Notice Kind="NoticeKind.Warning" Class="notice-wide">
+                    <ChildContent>@(NotArchived == 1 ? "1 versendete Rechnung fehlt im Archiv." : $"{NotArchived} versendete Rechnungen fehlen im Archiv.")</ChildContent>
+                    <Action>
+                        <button type="button" class="button button-plain" @onclick="ArchiveAllAsync" aria-disabled="@(archiving ? "true" : null)">@(archiving ? "Wird archiviert …" : "Archivieren")</button>
+                    </Action>
+                </Notice>
+            }
+        </div>
+        @if (archiveError is not null)
+        {
+            <Notice Class="notice-wide" Alert="true">@archiveError</Notice>
+        }
+    }
     <input type="search" class="search" aria-label="Rechnungen durchsuchen" placeholder="Suchen" @bind="search" @bind:event="oninput" />
     <ul class="list" role="list">
         @foreach (var invoice in Filtered)
@@ -56,7 +78,11 @@ else
 @code {
     private List<Invoice>? invoices;
     private bool hasCustomers;
+    private bool archiving;
+    private string? archiveError;
     private string search = "";
+
+    private int NotArchived => invoices?.Count(i => i.IsLocked && i.ArchiveDocumentId is null) ?? 0;
 
     private IEnumerable<Invoice> Filtered
     {
@@ -74,5 +100,44 @@ else
     {
         hasCustomers = (await Customers.ListAsync()).Count > 0;
         invoices = await Invoices.ListAsync();
+    }
+
+    private async Task ArchiveAllAsync()
+    {
+        if (archiving || invoices is null)
+        {
+            return;
+        }
+
+        archiving = true;
+        archiveError = null;
+        try
+        {
+            var actor = await ActorAsync();
+            foreach (var invoice in invoices.Where(i => i.IsLocked && i.ArchiveDocumentId is null).ToList())
+            {
+                var result = await Mail.ArchiveSentAsync(invoice.Id, actor);
+                if (!result.Succeeded)
+                {
+                    // Beim ersten Fehler aufhören: Die Ursache (voller Datenträger, Uhr) träfe die übrigen genauso.
+                    archiveError = $"{invoice.Number}: {string.Join(" ", result.Errors)}";
+                    break;
+                }
+
+                // Zeile für Zeile zeigen, dass es vorangeht.
+                StateHasChanged();
+            }
+
+            invoices = await Invoices.ListAsync();
+            if (NotArchived == 0)
+            {
+                // Der Hinweis samt Knopf ist weg – weiter geht es in der Liste.
+                FocusAfterRender("h1");
+            }
+        }
+        finally
+        {
+            archiving = false;
+        }
     }
 }

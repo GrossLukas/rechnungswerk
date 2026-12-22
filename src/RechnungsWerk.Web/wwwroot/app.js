@@ -43,11 +43,21 @@ for (const type of ['dragleave', 'drop']) {
     document.addEventListener(type, (event) => dropzoneOf(event)?.classList.remove('is-dragover'));
 }
 
+// Telefone zeigen PDFs nicht in einem Rahmen an (Chrome für Android gar nicht, iOS nur die erste Seite). Die Belegseite
+// zeigt dort statt des Rahmens den Verweis „Vorschau öffnen“.
+if (navigator.pdfViewerEnabled === false) {
+    document.documentElement.classList.add('no-pdf-viewer');
+}
+
 // Aufrufe aus den Live-Seiten (JS-Interop).
 window.rechnungsWerk = {
     // Live-Seiten zeichnen erst in der Verbindung; ihr <PageTitle> erreicht die statische HeadOutlet nie.
     setTitle: (title) => {
         document.title = title;
+    },
+    // Suche und Auswahl in die Adresse schreiben, ohne neu zu laden: „Zurück“ vom Beleg führt wieder genau hierher.
+    setQuery: (url) => {
+        history.replaceState(history.state, '', url);
     },
     // Fokus auf ein Element, das erst mit dem letzten Zeichnen erschienen ist.
     focus: (selector) => {
@@ -61,7 +71,7 @@ window.rechnungsWerk = {
         if (field) {
             field.focus();
         } else {
-            document.querySelector('main .form-error')?.scrollIntoView({ block: 'nearest' });
+            document.querySelector('main .notice-error')?.scrollIntoView({ block: 'nearest' });
         }
     },
 };

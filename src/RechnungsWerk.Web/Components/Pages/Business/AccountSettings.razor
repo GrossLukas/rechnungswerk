@@ -4,11 +4,19 @@
 @inject UserManager<AppUser> UserManager
 @inject SignInManager<AppUser> SignInManager
 @inject SignOutBroadcast SignOuts
+@inject NavigationManager Navigation
 
 <PageTitle>Konto – RechnungsWerk</PageTitle>
 
 <PageHeader Title="Einstellungen" />
-<SettingsNav />
+@if (mustChange)
+{
+    <Notice Kind="NoticeKind.Info">Vergib ein eigenes Passwort. Erst danach geht es weiter.</Notice>
+}
+else
+{
+    <SettingsNav />
+}
 
 <EditForm Model="Input" method="post" OnSubmit="ChangePasswordAsync" FormName="change-password" novalidate class="form">
     <ModelValidator />
@@ -53,6 +61,7 @@
     private PasswordForm Input { get; set; } = default!;
 
     private string? email;
+    private bool mustChange;
     private string? currentPasswordError;
     private string? newPasswordError;
     private bool changed;
@@ -60,7 +69,9 @@
     protected override async Task OnInitializedAsync()
     {
         Input ??= new PasswordForm();
-        email = (await UserManager.GetUserAsync(HttpContext.User))?.Email;
+        var user = await UserManager.GetUserAsync(HttpContext.User);
+        email = user?.Email;
+        mustChange = user?.MustChangePassword == true;
     }
 
     private async Task ChangePasswordAsync(EditContext context)
@@ -79,6 +90,13 @@
                 return;
             }
 
+            if (Input.NewPassword == Input.CurrentPassword)
+            {
+                // Sonst ließe sich das Einmal-Passwort einfach behalten – und der Administrator kennte es weiter.
+                newPasswordError = "Wähle ein anderes Passwort als das bisherige.";
+                return;
+            }
+
             var result = await UserManager.ChangePasswordAsync(user, Input.CurrentPassword, Input.NewPassword);
             if (!result.Succeeded)
             {
@@ -87,10 +105,24 @@
                 return;
             }
 
+            var wasForced = user.MustChangePassword;
+            if (wasForced)
+            {
+                // Jetzt kennt nur noch die Person selbst ihr Passwort.
+                user.MustChangePassword = false;
+                await UserManager.UpdateAsync(user);
+                mustChange = false;
+            }
+
             // Der Passwortwechsel hat den Sicherheitsstempel erneuert: hier neu anmelden, offene Tabs prüfen sofort nach.
             await SignInManager.RefreshSignInAsync(user);
             SignOuts.Announce();
             changed = true;
+            if (wasForced)
+            {
+                // „Erst danach geht es weiter“ – also weiter: zur Startseite der Rolle.
+                Navigation.NavigateTo("");
+            }
         }
         finally
         {

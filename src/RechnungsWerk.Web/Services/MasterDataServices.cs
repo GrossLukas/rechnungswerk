@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using RechnungsWerk.Web.Data;
+using RechnungsWerk.Web.Infrastructure;
 
 namespace RechnungsWerk.Web.Services;
 
@@ -11,9 +12,15 @@ public sealed class CompanyService(IDbContextFactory<AppDbContext> dbFactory, Ti
         return await db.CompanyProfiles.AsNoTracking().FirstOrDefaultAsync(p => p.Id == CompanyProfile.SingletonId, cancellationToken);
     }
 
-    public async Task SaveAsync(CompanyForm form, CancellationToken cancellationToken = default)
+    /// <summary>Firmendaten ändert nur ein Administrator – sie stehen auf jeder Rechnung.</summary>
+    public async Task<ServiceResult> SaveAsync(CompanyForm form, Actor actor, CancellationToken cancellationToken = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
+        if (!await ArchiveService.IsStillAdminAsync(db, actor, cancellationToken))
+        {
+            return ServiceResult.Fail(ArchiveService.NotAllowed);
+        }
+
         var profile = await db.CompanyProfiles.FirstOrDefaultAsync(p => p.Id == CompanyProfile.SingletonId, cancellationToken);
         if (profile is null)
         {
@@ -33,6 +40,7 @@ public sealed class CompanyService(IDbContextFactory<AppDbContext> dbFactory, Ti
         }
 
         await db.SaveChangesAsync(cancellationToken);
+        return ServiceResult.Ok();
     }
 }
 
@@ -51,8 +59,13 @@ public sealed class CustomerService(IDbContextFactory<AppDbContext> dbFactory, T
         return await db.Customers.AsNoTracking().FirstOrDefaultAsync(c => c.Id == id, cancellationToken);
     }
 
-    public async Task<ServiceResult> SaveAsync(int? id, CustomerForm form, CancellationToken cancellationToken = default)
+    public async Task<ServiceResult> SaveAsync(int? id, CustomerForm form, Actor actor, CancellationToken cancellationToken = default)
     {
+        if (!actor.CanWrite)
+        {
+            return ServiceResult.Fail(ArchiveService.NotAllowed);
+        }
+
         await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
         Customer? customer;
         if (id is null)
@@ -75,8 +88,13 @@ public sealed class CustomerService(IDbContextFactory<AppDbContext> dbFactory, T
     }
 
     /// <summary>Bestehende Rechnungen behalten ihre eingefrorenen Kundendaten.</summary>
-    public async Task DeleteAsync(int id, CancellationToken cancellationToken = default)
+    public async Task<ServiceResult> DeleteAsync(int id, Actor actor, CancellationToken cancellationToken = default)
     {
+        if (!actor.CanWrite)
+        {
+            return ServiceResult.Fail(ArchiveService.NotAllowed);
+        }
+
         await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
         var customer = await db.Customers.FirstOrDefaultAsync(c => c.Id == id, cancellationToken);
         if (customer is not null)
@@ -84,6 +102,8 @@ public sealed class CustomerService(IDbContextFactory<AppDbContext> dbFactory, T
             db.Customers.Remove(customer);
             await db.SaveChangesAsync(cancellationToken);
         }
+
+        return ServiceResult.Ok();
     }
 }
 
@@ -102,8 +122,13 @@ public sealed class ArticleService(IDbContextFactory<AppDbContext> dbFactory, Ti
         return await db.Articles.AsNoTracking().FirstOrDefaultAsync(a => a.Id == id, cancellationToken);
     }
 
-    public async Task<ServiceResult> SaveAsync(int? id, ArticleForm form, CancellationToken cancellationToken = default)
+    public async Task<ServiceResult> SaveAsync(int? id, ArticleForm form, Actor actor, CancellationToken cancellationToken = default)
     {
+        if (!actor.CanWrite)
+        {
+            return ServiceResult.Fail(ArchiveService.NotAllowed);
+        }
+
         await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
         Article? article;
         if (id is null)
@@ -126,8 +151,13 @@ public sealed class ArticleService(IDbContextFactory<AppDbContext> dbFactory, Ti
     }
 
     /// <summary>Rechnungspositionen sind Kopien – gelöschte Artikel ändern keine Rechnung.</summary>
-    public async Task DeleteAsync(int id, CancellationToken cancellationToken = default)
+    public async Task<ServiceResult> DeleteAsync(int id, Actor actor, CancellationToken cancellationToken = default)
     {
+        if (!actor.CanWrite)
+        {
+            return ServiceResult.Fail(ArchiveService.NotAllowed);
+        }
+
         await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
         var article = await db.Articles.FirstOrDefaultAsync(a => a.Id == id, cancellationToken);
         if (article is not null)
@@ -135,6 +165,8 @@ public sealed class ArticleService(IDbContextFactory<AppDbContext> dbFactory, Ti
             db.Articles.Remove(article);
             await db.SaveChangesAsync(cancellationToken);
         }
+
+        return ServiceResult.Ok();
     }
 }
 

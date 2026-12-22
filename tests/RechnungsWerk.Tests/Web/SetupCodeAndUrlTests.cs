@@ -38,12 +38,12 @@ public sealed class SetupCodeAndUrlTests
     [Theory]
     [InlineData("/rechnungen/5", "/rechnungen/5")]
     [InlineData("/kunden?suche=a", "/kunden?suche=a")]
-    [InlineData("https://boese.example/", "/rechnungen")]
-    [InlineData("//boese.example/", "/rechnungen")]
-    [InlineData("/\\boese.example", "/rechnungen")]
-    [InlineData("javascript:alert(1)", "/rechnungen")]
-    [InlineData("", "/rechnungen")]
-    [InlineData(null, "/rechnungen")]
+    [InlineData("https://boese.example/", "/")]
+    [InlineData("//boese.example/", "/")]
+    [InlineData("/\\boese.example", "/")]
+    [InlineData("javascript:alert(1)", "/")]
+    [InlineData("", "/")]
+    [InlineData(null, "/")]
     public void Return_url_after_login_stays_inside_the_app(string? input, string expected) =>
         Assert.Equal(expected, LocalUrl.SafeReturnUrl(input));
 }

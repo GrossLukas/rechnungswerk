@@ -1,0 +1,302 @@
+@page "/einstellungen/archiv/bestand"
+@rendermode AppRenderModes.Live
+@attribute [Authorize(Roles = AppRoles.Admin)]
+@using RechnungsWerk.Core.Archive
+@using RechnungsWerk.Web.Components.Pages.Archive
+@inject ArchiveImportService Import
+
+<DocumentTitle Text="Bestand übernehmen" />
+
+@* Von Anfang an da und leer: Nur so sagen Screenreader spätere Meldungen sicher an. *@
+<p class="visually-hidden" role="status">@announcement</p>
+
+<PageHeader Title="Einstellungen" />
+<SettingsNav />
+
+@if (progress.State == ImportState.Idle)
+{
+    <div class="form">
+        <fieldset class="section">
+            <legend>Bestand übernehmen</legend>
+            <div class="field @(folderError is null ? null : "has-error")">
+                <label>
+                    <span class="field-label">Ordner</span>
+                    <input type="text" class="mono" value="@folder" @oninput="FolderChanged" spellcheck="false" autocomplete="off" />
+                    @if (folderError is not null)
+                    {
+                        <span class="field-error">@folderError</span>
+                    }
+                </label>
+            </div>
+            @if (preview is not null)
+            {
+                @* Erst sehen, was es ist, dann bestätigen: Was im Archiv liegt, bleibt dort. *@
+                <p class="document-meta">
+                    <strong>@ArchiveDisplay.Count(preview.Files, "Datei", "Dateien")</strong> · @ArchiveDisplay.FileSize(preview.Bytes)
+                    @if (preview.Skipped > 0)
+                    {
+                        <br />
+                        <span>@SkippedText(preview)</span>
+                    }
+                </p>
+                <div class="field @(passwordError is null ? null : "has-error")">
+                    <label>
+                        <span class="field-label">Dein Passwort</span>
+                        <input type="password" @bind="password" autocomplete="current-password" />
+                        @if (passwordError is not null)
+                        {
+                            <span class="field-error">@passwordError</span>
+                        }
+                    </label>
+                </div>
+            }
+        </fieldset>
+        <FormErrors Messages="errors" />
+        <div class="form-actions">
+            @if (preview is null)
+            {
+                <button type="button" class="button button-primary" @onclick="Scan">Prüfen</button>
+            }
+            else
+            {
+                <button type="button" class="button button-plain" @onclick="Reset">Abbrechen</button>
+                <button type="button" class="button button-primary" @onclick="StartAsync" aria-disabled="@(starting ? "true" : null)">
+                    @ArchiveDisplay.Count(preview.Files, "Datei", "Dateien") archivieren
+                </button>
+            }
+        </div>
+    </div>
+}
+else
+{
+    <section class="batch" aria-label="Übernahme">
+        <p class="batch-title">@Headline</p>
+        @if (progress.IsRunning)
+        {
+            <progress class="progress" max="@progress.Total" value="@progress.Done" aria-label="Fortschritt"></progress>
+        }
+        <p class="document-meta mono">@progress.Folder</p>
+        @if (progress.Error is not null)
+        {
+            <Notice Alert="true">@progress.Error</Notice>
+        }
+        @if (progress.Rejections.Count > 0)
+        {
+            <ul class="batch-list" role="list">
+                @foreach (var rejection in progress.Rejections)
+                {
+                    <li class="is-problem">
+                        <span class="batch-name">@rejection.File</span>
+                        <span class="batch-note">@rejection.Reason</span>
+                    </li>
+                }
+            </ul>
+            @if (progress.Rejected > progress.Rejections.Count)
+            {
+                <p class="muted">und @(progress.Rejected - progress.Rejections.Count) weitere</p>
+            }
+        }
+        <div class="form-actions">
+            @if (progress.IsRunning)
+            {
+                <button type="button" class="button button-secondary" @onclick="StopAsync">Anhalten</button>
+            }
+            else
+            {
+                @if (progress.Archived > 0)
+                {
+                    <a class="button button-plain" href="archiv">Zum Archiv</a>
+                }
+                <button type="button" class="button button-secondary" @onclick="DismissAsync">Schließen</button>
+            }
+        </div>
+    </section>
+}
+
+@code {
+    private ImportProgress progress = ImportProgress.None;
+    private ImportPreview? preview;
+    private IReadOnlyList<string>? errors;
+    private string? folder;
+    private string? password;
+    private string? folderError;
+    private string? passwordError;
+    private string? announcement;
+    private bool starting;
+    private bool watching;
+    private bool disposed;
+
+    private string Headline => progress.State switch
+    {
+        ImportState.Running => $"{progress.Done} von {progress.Total}",
+        _ => Summary(progress),
+    };
+
+    protected override void OnInitialized()
+    {
+        // Die Übernahme läuft im Hintergrund weiter – wer die Seite wieder öffnet, sieht ihren Stand.
+        progress = Import.Progress;
+        if (progress.IsRunning)
+        {
+            _ = WatchAsync();
+        }
+    }
+
+    protected override void OnDispose() => disposed = true;
+
+    private void FolderChanged(ChangeEventArgs e)
+    {
+        folder = e.Value?.ToString();
+        // Ein anderer Ordner ist nicht mehr der, der geprüft wurde.
+        (preview, folderError, passwordError, errors) = (null, null, null, null);
+    }
+
+    private async Task Scan()
+    {
+        (errors, passwordError) = (null, null);
+        (preview, folderError) = Import.Scan(folder, await ActorAsync());
+        if (preview is { Files: 0 })
+        {
+            (preview, folderError) = (null, ArchiveImportService.NothingToDo);
+        }
+
+        if (preview is null)
+        {
+            FocusFirstErrorAfterRender();
+            return;
+        }
+
+        announcement = $"{ArchiveDisplay.Count(preview.Files, "Datei", "Dateien")} gefunden";
+        FocusAfterRender(".form input[type=password]");
+    }
+
+    private void Reset()
+    {
+        (preview, password, passwordError, errors) = (null, null, null, null);
+        FocusAfterRender(".form input.mono");
+    }
+
+    private async Task StartAsync()
+    {
+        // Der Knopf sperrt nur per aria-disabled, damit er den Fokus behält – ein Doppelklick käme sonst zweimal an.
+        if (starting)
+        {
+            return;
+        }
+
+        starting = true;
+        try
+        {
+            var result = await Import.StartAsync(folder, password, await ActorAsync());
+            password = null;
+            if (!result.Succeeded)
+            {
+                folderError = result.ErrorFor("folder");
+                passwordError = result.ErrorFor("password");
+                errors = result.GeneralErrors.Count > 0 ? result.GeneralErrors : null;
+                if (folderError is not null)
+                {
+                    preview = null;
+                }
+
+                FocusFirstErrorAfterRender();
+                return;
+            }
+
+            (preview, folderError, passwordError, errors) = (null, null, null, null);
+            progress = Import.Progress;
+            announcement = "Übernahme läuft";
+            FocusAfterRender(".batch .button-secondary");
+            _ = WatchAsync();
+        }
+        finally
+        {
+            starting = false;
+        }
+    }
+
+    /// <summary>Zeigt den Stand, solange die Übernahme läuft. Sie selbst hängt nicht an dieser Seite.</summary>
+    private async Task WatchAsync()
+    {
+        if (watching)
+        {
+            return;
+        }
+
+        watching = true;
+        try
+        {
+            while (!disposed && progress.IsRunning)
+            {
+                await Task.Delay(500);
+                progress = Import.Progress;
+                if (!progress.IsRunning)
+                {
+                    announcement = Summary(progress);
+                    // „Anhalten“ ist weg; an seiner Stelle steht „Schließen“.
+                    FocusAfterRender(".batch .button-secondary");
+                }
+
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+        catch (ObjectDisposedException)
+        {
+            // Die Seite ist schon zu.
+        }
+        finally
+        {
+            watching = false;
+        }
+    }
+
+    private async Task StopAsync() => Import.Stop(await ActorAsync());
+
+    private async Task DismissAsync()
+    {
+        Import.Dismiss(await ActorAsync());
+        progress = Import.Progress;
+        (folder, preview) = (null, null);
+        FocusAfterRender(".form input.mono");
+    }
+
+    private static string SkippedText(ImportPreview preview)
+    {
+        var parts = new List<string>();
+        if (preview.OtherFormat > 0)
+        {
+            parts.Add($"{preview.OtherFormat} in anderem Format");
+        }
+
+        if (preview.TooLarge > 0)
+        {
+            parts.Add($"{preview.TooLarge} größer als {ArchiveFileInspector.MaxFileBytes / (1024 * 1024)} MB");
+        }
+
+        if (preview.Empty > 0)
+        {
+            parts.Add($"{preview.Empty} leer");
+        }
+
+        return $"Nicht übernommen: {string.Join(", ", parts)}";
+    }
+
+    private static string Summary(ImportProgress progress)
+    {
+        var parts = new List<string>();
+        void Add(int count, string text)
+        {
+            if (count > 0)
+            {
+                parts.Add($"{count} {text}");
+            }
+        }
+
+        Add(progress.Archived, "archiviert");
+        Add(progress.Restored, "wieder eingesetzt");
+        Add(progress.Duplicates, "schon vorhanden");
+        Add(progress.Rejected, "abgelehnt");
+        var counts = parts.Count == 0 ? "Nichts archiviert" : string.Join(" · ", parts);
+        return progress.State == ImportState.Stopped ? $"Angehalten nach {progress.Done} von {progress.Total} · {counts}" : counts;
+    }
+}

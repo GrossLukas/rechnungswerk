@@ -16,6 +16,8 @@ internal sealed class TestDatabase : IDisposable
         Options = new DbContextOptionsBuilder<AppDbContext>().UseSqlite(connection).Options;
         using var db = Create();
         db.Database.Migrate();
+        // Wie beim Start der Anwendung: Die Sperren des Archivs gehören zu jeder Datenbank.
+        ArchiveGuards.EnsureAsync(db).GetAwaiter().GetResult();
     }
 
     public DbContextOptions<AppDbContext> Options { get; }

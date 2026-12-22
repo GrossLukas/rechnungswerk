@@ -1,0 +1,10 @@
+@* Das Zeichen von RechnungsWerk – dieselbe Form wie wwwroot/favicon.svg, ohne deren Rand. *@
+<svg class="logo" viewBox="4 2 24 28" width="@Width" height="@(Width * 28 / 24)" aria-hidden="true" focusable="false">
+    <rect x="4" y="2" width="24" height="28" rx="4" fill="#0f62fe" />
+    <path d="M10 10h12M10 15h12M10 20h7" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" />
+</svg>
+
+@code {
+    [Parameter]
+    public int Width { get; set; } = 20;
+}

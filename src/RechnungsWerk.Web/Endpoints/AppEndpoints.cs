@@ -52,7 +52,7 @@ public static class AppEndpoints
 
             context.Response.Headers[HeaderNames.CacheControl] = "no-store";
             return Results.File(file.Content, file.ContentType, file.FileName);
-        }).RequireAuthorization();
+        }).RequireAuthorization(policy => policy.RequireRole(AppRoles.Admin, AppRoles.Accountant));
 
         return endpoints;
     }

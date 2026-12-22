@@ -59,9 +59,9 @@
 
         // Passwörter nie zurück in die Seite schreiben.
         Input.Password = "";
-        error = result.IsLockedOut
-            ? "Zu viele Fehlversuche. Das Konto ist für 15 Minuten gesperrt."
-            : "E-Mail oder Passwort stimmen nicht.";
+        // Eine Meldung für alles: Wer Adressen durchprobiert, erfährt nicht, welche es gibt, welche gesperrt und welche
+        // deaktiviert sind.
+        error = "E-Mail oder Passwort stimmen nicht – oder das Konto ist nach zu vielen Fehlversuchen für 15 Minuten gesperrt.";
     }
 
     private sealed class LoginForm

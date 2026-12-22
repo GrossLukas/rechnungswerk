@@ -4,7 +4,21 @@
     <RootNamespace>RechnungsWerk.Web</RootNamespace>
     <BlazorDisableThrowNavigationException>true</BlazorDisableThrowNavigationException>
     <InvariantGlobalization>false</InvariantGlobalization>
+    <ApplicationIcon>app.ico</ApplicationIcon>
   </PropertyGroup>
+
+  <!-- Windows-Programm (build/package-windows.ps1): Daten im Benutzerprofil, erreichbar nur von diesem Rechner. Ein eigenes
+       Fenster statt der Konsole. Nicht über OutputType WinExe: Dann legt das SDK das Skript der Oberfläche
+       (_framework/blazor.web.js) nicht bei, und die Seiten bleiben leer. Beides prüft der Paketbau nach. -->
+  <PropertyGroup Condition="'$(RechnungsWerkDesktop)' == 'true'">
+    <_UseWindowsGraphicalUserInterface>true</_UseWindowsGraphicalUserInterface>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- So heißt das Programm im Task-Manager und in den Dateieigenschaften. -->
+    <AssemblyTitle>RechnungsWerk</AssemblyTitle>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(RechnungsWerkDesktop)' == 'true'">
+    <AssemblyMetadata Include="RechnungsWerk.Desktop" Value="true" />
+  </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" />

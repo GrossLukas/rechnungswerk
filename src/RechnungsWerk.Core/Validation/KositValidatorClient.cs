@@ -12,6 +12,12 @@ public sealed class ValidatorOptions
     public string? Url { get; set; }
 
     public int TimeoutSeconds { get; set; } = 60;
+
+    /// <summary>
+    /// Eigener Prüfdienst dieses Programms (Windows-Programm): startet ihn bei Bedarf und liefert seine Adresse.
+    /// Gilt nur, wenn keine <see cref="Url"/> eingestellt ist.
+    /// </summary>
+    public Func<CancellationToken, Task<Uri>>? LocalService { get; set; }
 }
 
 /// <summary>
@@ -23,13 +29,19 @@ public sealed class KositValidatorClient(HttpClient http, ValidatorOptions optio
     // Der Validator ist rechenintensiv; mehr als vier gleichzeitige Prüfungen bremsen nur alle aus.
     private static readonly SemaphoreSlim Gate = new(4, 4);
 
-    public bool IsConfigured => Uri.TryCreate(options.Url, UriKind.Absolute, out _);
+    public bool IsConfigured => options.LocalService is not null || Uri.TryCreate(options.Url, UriKind.Absolute, out _);
 
     public async Task<ValidationReport> ValidateAsync(byte[] xml, CancellationToken cancellationToken = default)
     {
         if (!Uri.TryCreate(options.Url, UriKind.Absolute, out var endpoint))
         {
-            throw new ValidatorUnavailableException("Die offizielle Prüfung ist auf diesem Server nicht eingerichtet (Einstellung Validator:Url fehlt).");
+            if (options.LocalService is null)
+            {
+                throw new ValidatorUnavailableException("Die offizielle Prüfung ist auf diesem Server nicht eingerichtet (Einstellung Validator:Url fehlt).");
+            }
+
+            // Der erste Start dauert einige Sekunden; er zählt nicht zur Wartezeit auf das Prüfergebnis.
+            endpoint = await options.LocalService(cancellationToken).ConfigureAwait(false);
         }
 
         if (!await Gate.WaitAsync(TimeSpan.FromSeconds(20), cancellationToken).ConfigureAwait(false))

@@ -1,0 +1,215 @@
+@page "/archiv/export"
+@rendermode AppRenderModes.Live
+@inject ArchiveService Archive
+@inject ArchiveExportService Exports
+@inject ExportTickets Tickets
+@inject TimeProvider Time
+@inject ILogger<ArchiveExportPage> Logger
+
+<DocumentTitle Text="Export" />
+
+@* Von Anfang an da und leer: Nur so sagen Screenreader spätere Meldungen sicher an. *@
+<p class="visually-hidden" role="status">@announcement</p>
+
+<PageHeader Title="Archiv" />
+<ArchiveNav />
+
+@if (years is null)
+{
+    return;
+}
+
+<div class="form">
+    <div class="field-row">
+        <div class="field">
+            <label>
+                <span class="field-label">Jahr</span>
+                <select @bind="yearText" @bind:after="ChangedAsync">
+                    <option value="">Alle Jahre</option>
+                    @foreach (var available in years)
+                    {
+                        <option value="@available">@available</option>
+                    }
+                </select>
+            </label>
+        </div>
+        <div class="field">
+            <label>
+                <span class="field-label">Zeitraum</span>
+                <select @bind="period" @bind:after="ChangedAsync" disabled="@(year is null)">
+                    <option value="0">Ganzes Jahr</option>
+                    @for (var quarter = 1; quarter <= 4; quarter++)
+                    {
+                        <option value="@(100 + quarter)">@quarter. Quartal</option>
+                    }
+                    @for (var month = 1; month <= 12; month++)
+                    {
+                        <option value="@month">@GermanFormat.Culture.DateTimeFormat.GetMonthName(month)</option>
+                    }
+                </select>
+            </label>
+        </div>
+    </div>
+    <div class="field">
+        <label>
+            <span class="field-label">Belege</span>
+            <select @bind="directionText" @bind:after="ChangedAsync">
+                <option value="">Eingang und Ausgang</option>
+                <option value="@ArchiveDirection.Incoming">Eingang</option>
+                <option value="@ArchiveDirection.Outgoing">Ausgang</option>
+            </select>
+        </label>
+    </div>
+
+    <FormErrors Messages="@(error is null ? null : [error])" />
+
+    <div class="form-actions">
+        @if (ticket is { } ready)
+        {
+            @* Der Export liegt bereit; er lässt sich genau einmal abholen. *@
+            <a class="button button-primary" href="@($"archiv/export/{ready}/belege.zip")" download data-enhance-nav="false" @onclick="Collected">@ArchiveDisplay.Count(exported, "Beleg", "Belege") herunterladen</a>
+        }
+        else if (count == 0)
+        {
+            <span class="muted">Keine Belege im Zeitraum.</span>
+        }
+        else
+        {
+            <button type="button" class="button button-primary" @onclick="CreateAsync" aria-disabled="@(creating ? "true" : null)">
+                @(creating ? "Wird erstellt …" : $"{ArchiveDisplay.Count(count, "Beleg", "Belege")} exportieren")
+            </button>
+        }
+    </div>
+</div>
+
+@code {
+    private IReadOnlyList<int>? years;
+    private int? year;
+    private int period;
+    private ArchiveDirection? direction;
+    private int count;
+    private int exported;
+    private Guid? ticket;
+    private string? owner;
+    private string? error;
+    private string? announcement;
+    private bool creating;
+
+    private string yearText
+    {
+        get => year?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "";
+        set => year = int.TryParse(value, out var parsed) ? parsed : null;
+    }
+
+    private string directionText
+    {
+        get => direction?.ToString() ?? "";
+        set => direction = Enum.TryParse<ArchiveDirection>(value, out var parsed) ? parsed : null;
+    }
+
+    private ExportRequest Request
+    {
+        get
+        {
+            if (year is not { } selected)
+            {
+                return new ExportRequest(Direction: direction);
+            }
+
+            var (from, to) = period switch
+            {
+                > 100 => (new DateOnly(selected, ((period - 101) * 3) + 1, 1), new DateOnly(selected, ((period - 101) * 3) + 1, 1).AddMonths(3).AddDays(-1)),
+                >= 1 and <= 12 => (new DateOnly(selected, period, 1), new DateOnly(selected, period, 1).AddMonths(1).AddDays(-1)),
+                _ => (new DateOnly(selected, 1, 1), new DateOnly(selected, 12, 31)),
+            };
+            return new ExportRequest(from, to, direction);
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        years = await Archive.YearsAsync();
+        await ChangedAsync();
+    }
+
+    private async Task ChangedAsync()
+    {
+        if (year is null)
+        {
+            period = 0;
+        }
+
+        // Eine geänderte Auswahl gilt nicht mehr für den Export, der schon bereitliegt – seine Datei geht gleich mit.
+        await DiscardAsync();
+        error = null;
+        count = await Exports.CountAsync(Request);
+    }
+
+    private async Task DiscardAsync()
+    {
+        if (ticket is { } open)
+        {
+            ticket = null;
+            Tickets.Discard(open, (await ActorAsync()).Name);
+        }
+    }
+
+    protected override void OnDispose()
+    {
+        // Seite verlassen, ohne abzuholen: Die Datei bleibt nicht liegen.
+        if (ticket is { } open && owner is not null)
+        {
+            Tickets.Discard(open, owner);
+        }
+    }
+
+    private async Task CreateAsync()
+    {
+        // Der Knopf sperrt nur per aria-disabled, damit er den Fokus behält – ein Doppelklick erstellte sonst zwei Exporte.
+        if (creating)
+        {
+            return;
+        }
+
+        creating = true;
+        error = null;
+        announcement = "Export wird erstellt";
+        try
+        {
+            var actor = await ActorAsync();
+            var file = await Exports.CreateAsync(Request, actor);
+            exported = file.Documents;
+            owner = actor.Name;
+            ticket = Tickets.Add(file, actor.Name, Time.GetUtcNow().UtcDateTime);
+            announcement = "Export bereit";
+            FocusAfterRender(".form-actions .button-primary");
+        }
+        catch (ArchiveIntegrityException ex)
+        {
+            error = ex.Message;
+        }
+        catch (IOException ex)
+        {
+            Logger.LogError(ex, "Export konnte nicht erstellt werden");
+            error = "Der Export ließ sich nicht erstellen. Ist auf dem Datenträger genug Platz?";
+        }
+        catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or Microsoft.EntityFrameworkCore.DbUpdateException or InvalidOperationException
+                                       or UnauthorizedAccessException or ArchiveClockException)
+        {
+            // Auch ein Fehler der Datenbank ergibt eine Meldung – nicht eine Seite, die einfach stehen bleibt.
+            Logger.LogError(ex, "Export konnte nicht erstellt werden");
+            error = "Der Export ließ sich nicht erstellen. Bitte versuche es noch einmal.";
+        }
+        finally
+        {
+            creating = false;
+        }
+    }
+
+    private void Collected()
+    {
+        ticket = null;
+        // Der Verweis ist abgeholt und verschwindet – der Fokus geht zum Knopf, der an seine Stelle tritt.
+        FocusAfterRender(".form-actions .button-primary");
+    }
+}

@@ -1,11 +1,14 @@
+@inject DesktopSettings Desktop
 <script type="module" src="@Assets["Components/Layout/ReconnectModal.razor.js"]"></script>
 
-<dialog id="components-reconnect-modal" data-nosnippet aria-label="Verbindung">
+<dialog id="components-reconnect-modal" data-nosnippet aria-labelledby="reconnect-title">
+    <Logo Width="36" />
+    <h2 id="reconnect-title">Keine Verbindung zu RechnungsWerk</h2>
     <p class="components-reconnect-first-attempt-visible">Verbindung wird wiederhergestellt …</p>
     <p class="components-reconnect-repeated-attempt-visible">
         Nächster Versuch in <span id="components-seconds-to-next-attempt"></span> Sekunden.
     </p>
-    <p class="components-reconnect-failed-visible">Die Verbindung ist abgebrochen.</p>
+    <p class="components-reconnect-failed-visible">@(Desktop.Enabled ? "Das Programm antwortet nicht. Ist RechnungsWerk noch geöffnet?" : "Der Server antwortet nicht.")</p>
     <button id="components-reconnect-button" class="button button-primary components-reconnect-failed-visible">Erneut verbinden</button>
     <p class="components-pause-visible">Die Sitzung ist pausiert.</p>
     <p class="components-resume-failed-visible">Die Sitzung lässt sich nicht fortsetzen.</p>

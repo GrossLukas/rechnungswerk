@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using RechnungsWerk.Core.EInvoice;
 using RechnungsWerk.Core.Invoicing;
 using RechnungsWerk.Web.Data;
+using RechnungsWerk.Web.Infrastructure;
 using RechnungsWerk.Web.Services;
 
 namespace RechnungsWerk.Tests.Web;
@@ -9,6 +10,7 @@ namespace RechnungsWerk.Tests.Web;
 public sealed class InvoiceServiceTests
 {
     private static readonly TimeProvider Time = new FixedTimeProvider(new DateTimeOffset(2026, 11, 3, 9, 0, 0, TimeSpan.Zero));
+    private static readonly Actor Staff = new("buchhaltung@example.org", UserRole.Accountant);
 
     private static async Task<int> SeedAsync(TestDatabase database, bool smallBusiness = false)
     {
@@ -67,8 +69,8 @@ public sealed class InvoiceServiceTests
         var service = Service(database);
         var ct = TestContext.Current.CancellationToken;
 
-        var first = await service.SaveAsync(Form(customerId), ct);
-        var second = await service.SaveAsync(Form(customerId), ct);
+        var first = await service.SaveAsync(Form(customerId), Staff, ct);
+        var second = await service.SaveAsync(Form(customerId), Staff, ct);
 
         Assert.True(first.Succeeded, string.Join(", ", first.Errors));
         Assert.True(second.Succeeded, string.Join(", ", second.Errors));
@@ -100,7 +102,7 @@ public sealed class InvoiceServiceTests
         var customerId = await SeedAsync(database);
         var service = Service(database);
         var ct = TestContext.Current.CancellationToken;
-        var id = (await service.SaveAsync(Form(customerId), ct)).Id!.Value;
+        var id = (await service.SaveAsync(Form(customerId), Staff, ct)).Id!.Value;
 
         await using (var db = database.Create())
         {
@@ -113,8 +115,8 @@ public sealed class InvoiceServiceTests
         edit.Id = id;
         edit.Note = "geändert";
 
-        Assert.False((await service.SaveAsync(edit, ct)).Succeeded);
-        Assert.False((await service.DeleteAsync(id, ct)).Succeeded);
+        Assert.False((await service.SaveAsync(edit, Staff, ct)).Succeeded);
+        Assert.False((await service.DeleteAsync(id, Staff, ct)).Succeeded);
         Assert.Null((await service.GetAsync(id, ct))!.Note);
     }
 
@@ -126,7 +128,7 @@ public sealed class InvoiceServiceTests
         var service = Service(database);
         var ct = TestContext.Current.CancellationToken;
 
-        var result = await service.SaveAsync(Form(customerId), ct);
+        var result = await service.SaveAsync(Form(customerId), Staff, ct);
 
         var invoice = await service.GetAsync(result.Id!.Value, ct);
         Assert.All(invoice!.Lines, line => Assert.Equal(0m, line.VatRate));
@@ -145,7 +147,7 @@ public sealed class InvoiceServiceTests
         var form = Form(customerId);
         form.Lines[1].VatRate = 0;
 
-        var result = await service.SaveAsync(form, TestContext.Current.CancellationToken);
+        var result = await service.SaveAsync(form, Staff, TestContext.Current.CancellationToken);
 
         Assert.False(result.Succeeded);
         Assert.Contains(result.Errors, e => e.Contains("Befreiungsgrund", StringComparison.Ordinal));
@@ -158,7 +160,7 @@ public sealed class InvoiceServiceTests
         var customerId = await SeedAsync(database);
         var service = Service(database);
         var ct = TestContext.Current.CancellationToken;
-        var id = (await service.SaveAsync(Form(customerId), ct)).Id!.Value;
+        var id = (await service.SaveAsync(Form(customerId), Staff, ct)).Id!.Value;
         await using (var db = database.Create())
         {
             // Ältere Daten konnten Codes enthalten, die keine E-Rechnung kennt.
@@ -181,8 +183,8 @@ public sealed class InvoiceServiceTests
         var customerId = await SeedAsync(database);
         var service = Service(database);
         var ct = TestContext.Current.CancellationToken;
-        var draftId = (await service.SaveAsync(Form(customerId), ct)).Id!.Value;
-        var sentId = (await service.SaveAsync(Form(customerId), ct)).Id!.Value;
+        var draftId = (await service.SaveAsync(Form(customerId), Staff, ct)).Id!.Value;
+        var sentId = (await service.SaveAsync(Form(customerId), Staff, ct)).Id!.Value;
         await MarkSentAsync(database, sentId, ct);
 
         await ChangeProfileAsync(database, form =>
@@ -207,7 +209,7 @@ public sealed class InvoiceServiceTests
         var customerId = await SeedAsync(database);
         var service = Service(database);
         var ct = TestContext.Current.CancellationToken;
-        var draftId = (await service.SaveAsync(Form(customerId), ct)).Id!.Value;
+        var draftId = (await service.SaveAsync(Form(customerId), Staff, ct)).Id!.Value;
 
         await ChangeProfileAsync(database, form => form.IsSmallBusiness = true, ct);
 
@@ -226,11 +228,11 @@ public sealed class InvoiceServiceTests
         var customerId = await SeedAsync(database);
         var service = Service(database);
         var ct = TestContext.Current.CancellationToken;
-        var id = (await service.SaveAsync(Form(customerId), ct)).Id!.Value;
+        var id = (await service.SaveAsync(Form(customerId), Staff, ct)).Id!.Value;
 
         var edit = InvoiceForm.From((await service.GetAsync(id, ct))!);
         edit.DueDate = new DateOnly(2026, 12, 2);
-        await service.SaveAsync(edit, ct);
+        await service.SaveAsync(edit, Staff, ct);
 
         Assert.Equal("Zahlbar ohne Abzug bis zum 02.12.2026.", (await service.GetAsync(id, ct))!.PaymentTerms);
     }
@@ -244,11 +246,11 @@ public sealed class InvoiceServiceTests
         var ct = TestContext.Current.CancellationToken;
         var form = Form(customerId);
         form.PaymentTerms = "Zahlbar innerhalb von 30 Tagen.";
-        var id = (await service.SaveAsync(form, ct)).Id!.Value;
+        var id = (await service.SaveAsync(form, Staff, ct)).Id!.Value;
 
         var edit = InvoiceForm.From((await service.GetAsync(id, ct))!);
         edit.DueDate = new DateOnly(2026, 12, 2);
-        await service.SaveAsync(edit, ct);
+        await service.SaveAsync(edit, Staff, ct);
 
         Assert.Equal("Zahlbar innerhalb von 30 Tagen.", edit.PaymentTerms);
         Assert.Equal("Zahlbar innerhalb von 30 Tagen.", (await service.GetAsync(id, ct))!.PaymentTerms);
@@ -267,7 +269,7 @@ public sealed class InvoiceServiceTests
         var companies = new CompanyService(database.Factory, Time);
         var form = CompanyForm.From((await companies.GetAsync(ct))!);
         change(form);
-        await companies.SaveAsync(form, ct);
+        Assert.True((await companies.SaveAsync(form, Actor.System, ct)).Succeeded);
     }
 
     [Fact]

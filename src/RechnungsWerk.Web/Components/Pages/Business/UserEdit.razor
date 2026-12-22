@@ -1,0 +1,130 @@
+@page "/einstellungen/benutzer/neu"
+@page "/einstellungen/benutzer/{Id}"
+@rendermode AppRenderModes.Live
+@attribute [Authorize(Roles = AppRoles.Admin)]
+@inject UserService Users
+@inject NavigationManager Navigation
+
+<DocumentTitle Text="@Title" />
+
+@if (loading)
+{
+    return;
+}
+
+@if (notFound)
+{
+    <PageHeader Title="Benutzer nicht gefunden" />
+    <EmptyState Text="Dieses Konto gibt es nicht." ActionText="Zu den Benutzern" ActionHref="einstellungen/benutzer" />
+    return;
+}
+
+<PageHeader Title="@Title" />
+
+<EditForm Model="form" OnValidSubmit="SaveAsync" novalidate class="form">
+    <ModelValidator />
+    <fieldset class="section">
+        <legend>Benutzer</legend>
+        <Field Label="Name" For="() => form.DisplayName"><InputText @bind-Value="form.DisplayName" autocomplete="off" /></Field>
+        <Field Label="E-Mail" For="() => form.Email" Error="@result?.ErrorFor(nameof(UserForm.Email))">
+            <InputText type="email" @bind-Value="form.Email" autocomplete="off" />
+        </Field>
+        <Field Label="Rolle" For="() => form.Role" Error="@result?.ErrorFor(nameof(UserForm.Role))">
+            <InputSelect @bind-Value="form.Role">
+                <option value="@UserRole.Reader">@UserRole.Reader.Label()</option>
+                <option value="@UserRole.Accountant">@UserRole.Accountant.Label()</option>
+                <option value="@UserRole.Admin">@UserRole.Admin.Label()</option>
+            </InputSelect>
+        </Field>
+        @if (Id is not null)
+        {
+            <label class="check">
+                <InputCheckbox @bind-Value="form.IsActive" />
+                <span>Aktiv</span>
+            </label>
+        }
+    </fieldset>
+
+    <fieldset class="section">
+        <legend>@(Id is null ? "Erstes Passwort" : "Neues Passwort")</legend>
+        @* Lesbar, weil der Administrator es weitergeben muss. Wer es bekommt, vergibt bei der ersten Anmeldung ein eigenes. *@
+        <Field Label="Einmal-Passwort" For="() => form.NewPassword" Error="@result?.ErrorFor(nameof(UserForm.NewPassword))">
+            <InputText @bind-Value="form.NewPassword" autocomplete="off" spellcheck="false" autocapitalize="off" class="mono" />
+        </Field>
+    </fieldset>
+
+    @if (loaded is null || form.ChangesAccess(loaded))
+    {
+        @* Wer sich anmelden kann und was er darf, bestätigt das eigene Passwort – nicht die offene Sitzung allein. *@
+        <fieldset class="section">
+            <legend>Bestätigen</legend>
+            <Field Label="Dein Passwort" For="() => form.CurrentPassword" Error="@result?.ErrorFor(nameof(UserForm.CurrentPassword))">
+                <InputText type="password" @bind-Value="form.CurrentPassword" autocomplete="current-password" />
+            </Field>
+        </fieldset>
+    }
+
+    <FormErrors Messages="result?.GeneralErrors" />
+    <div class="form-actions">
+        <button type="submit" class="button button-primary" aria-disabled="@(saving ? "true" : null)">Speichern</button>
+    </div>
+</EditForm>
+
+@code {
+    [Parameter]
+    public string? Id { get; set; }
+
+    private UserForm form = new();
+    private AppUser? loaded;
+    private ServiceResult? result;
+    private string? name;
+    private bool loading = true;
+    private bool notFound;
+    private bool saving;
+
+    private string Title => Id is null ? "Neuer Benutzer" : name ?? "Benutzer";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        loading = true;
+        if (Id is { } id)
+        {
+            var user = await Users.GetAsync(id);
+            notFound = user is null;
+            loaded = user;
+            form = user is null ? new UserForm() : UserForm.From(user);
+            name = user is null ? null : UserService.Name(user);
+        }
+        else
+        {
+            loaded = null;
+            form = new UserForm();
+        }
+
+        loading = false;
+    }
+
+    private async Task SaveAsync()
+    {
+        // Der Knopf sperrt nur per aria-disabled, damit er den Fokus behält – ein Doppelklick käme sonst zweimal an.
+        if (saving)
+        {
+            return;
+        }
+
+        saving = true;
+        var actor = await ActorAsync();
+        result = Id is null ? await Users.CreateAsync(form, actor) : await Users.UpdateAsync(Id, form, actor);
+        if (result.Succeeded)
+        {
+            // Gesperrt lassen, bis der Browser die Liste zeigt.
+            Navigation.NavigateTo("einstellungen/benutzer");
+            return;
+        }
+
+        // Das eigene Passwort bleibt nicht im Formular stehen.
+        form.CurrentPassword = null;
+        saving = false;
+        FocusFirstErrorAfterRender();
+    }
+}

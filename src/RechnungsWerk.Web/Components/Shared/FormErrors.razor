@@ -1,7 +1,7 @@
 @* Fehler ohne Feldbezug – erscheinen nur, wenn es wirklich welche gibt. *@
 @foreach (var message in Messages ?? [])
 {
-    <p class="form-error" role="alert">@message</p>
+    <Notice Kind="NoticeKind.Error" Alert="true">@message</Notice>
 }
 
 @code {

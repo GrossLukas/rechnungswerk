@@ -1,5 +1,6 @@
 @page "/einstellungen/firma"
 @rendermode AppRenderModes.Live
+@attribute [Authorize(Roles = AppRoles.Admin)]
 @inject CompanyService Companies
 
 <DocumentTitle Text="Firma" />
@@ -12,6 +13,7 @@
     <EditForm Model="form" OnValidSubmit="SaveAsync" OnInvalidSubmit="() => saved = false" novalidate class="form">
         <ModelValidator />
         <CompanyFields Model="form" />
+        <FormErrors Messages="errors" />
         <div class="form-actions">
             <span class="saved" role="status">@(saved ? "Gespeichert" : null)</span>
             <button type="submit" class="button button-primary" aria-disabled="@(saving ? "true" : null)">Speichern</button>
@@ -21,6 +23,7 @@
 
 @code {
     private CompanyForm? form;
+    private IReadOnlyList<string>? errors;
     private bool saving;
     private bool saved;
 
@@ -41,8 +44,9 @@
         saved = false;
         try
         {
-            await Companies.SaveAsync(form!);
-            saved = true;
+            var result = await Companies.SaveAsync(form!, await ActorAsync());
+            errors = result.Succeeded ? null : result.Errors;
+            saved = result.Succeeded;
         }
         finally
         {
