@@ -316,42 +316,32 @@ public sealed class ArchiveBackupTests
     }
 
     [Fact]
-    public async Task What_arrives_while_a_backup_runs_is_not_counted_as_backed_up()
+    public async Task A_backup_covers_what_its_state_contains_and_nothing_after_it()
     {
         using var host = new ArchiveTestHost();
-        var first = await host.ArchiveAsync(ArchiveSamples.PlainPdf());
+        await host.ArchiveAsync(ArchiveSamples.PlainPdf());
         await ConfigureAsync(host);
-        long covered;
+        long before;
         await using (var db = host.CreateDb())
         {
-            covered = await db.ArchiveJournal.Where(e => e.DocumentId == first).MaxAsync(e => e.Sequence, Ct);
+            before = await db.ArchiveJournal.MaxAsync(e => e.Sequence, Ct);
         }
 
-        // Der Stand der Sicherung entsteht zu Beginn des Laufs. Was danach ins Archiv kommt, trägt eine spätere Zeit.
         var started = host.Ledger.Now;
-        Assert.Equal(started, await host.Backup.CoveredUntilAsync(started, covered, Ct));
-
-        // Ein Beleg, der im Stand fehlt, aber eine Zeit vor dem Beginn trägt (gerade festgeschrieben, als der Stand
-        // entstand): Die Sicherung gilt dann nur bis kurz davor – sonst bliebe er bis zur nächsten Änderung ungesichert.
-        host.Clock.Advance(TimeSpan.FromMinutes(1));
-        var second = await host.ArchiveAsync(ArchiveSamples.Jpeg(), "scan.jpg");
-        DateTime archivedAt;
-        await using (var db = host.CreateDb())
-        {
-            archivedAt = await db.ArchiveJournal.Where(e => e.DocumentId == second).Select(e => e.At).SingleAsync(Ct);
-        }
-
-        host.Clock.Advance(TimeSpan.FromMinutes(1));
-        var coveredUntil = await host.Backup.CoveredUntilAsync(host.Ledger.Now, covered, Ct);
-
-        Assert.True(coveredUntil < archivedAt);
-        var settings = new ArchiveSettings { BackupFolder = "x", LastBackupOk = true, LastBackupAt = host.Ledger.Now, LastBackupSuccessAt = coveredUntil };
-        Assert.True(ArchiveMaintenanceService.IsBackupDue(settings, archivedAt, host.Ledger.Now));
-
-        // Ein wirklicher Lauf danach deckt alles ab – bis zu seinem Beginn, nicht bis zu seinem Ende.
-        var before = host.Ledger.Now;
         Assert.True((await host.Backup.RunAsync(Actor.System, Ct)).Ok);
-        Assert.Equal(before, (await host.Settings.GetAsync(Ct)).LastBackupSuccessAt);
+
+        var state = await host.Settings.GetAsync(Ct);
+        // Der Eintrag „Gesichert“ steht erst hinter dem Stand und gehört nicht mehr dazu.
+        Assert.Equal(before, state.LastBackupSequence);
+        Assert.Equal(before, state.LastBackupAttemptSequence);
+        Assert.Equal(started, state.LastBackupSuccessAt);
+
+        // Eine Änderung danach macht die nächste fällig – der Protokolleintrag über die Sicherung selbst nicht.
+        host.Clock.Advance(TimeSpan.FromMinutes(5));
+        Assert.False((await host.Maintenance.RunDueAsync(Ct)).Backup);
+        await host.ArchiveAsync(ArchiveSamples.Jpeg(), "scan.jpg");
+        host.Clock.Advance(TimeSpan.FromMinutes(5));
+        Assert.True((await host.Maintenance.RunDueAsync(Ct)).Backup);
     }
 
     [Fact]

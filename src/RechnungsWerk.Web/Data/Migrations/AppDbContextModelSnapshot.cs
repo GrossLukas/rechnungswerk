@@ -15,7 +15,7 @@ namespace RechnungsWerk.Web.Data.Migrations
         protected override void BuildModel(ModelBuilder modelBuilder)
         {
 #pragma warning disable 612, 618
-            modelBuilder.HasAnnotation("ProductVersion", "10.0.14");
+            modelBuilder.HasAnnotation("ProductVersion", "10.0.16");
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRole", b =>
                 {
@@ -426,7 +426,13 @@ namespace RechnungsWerk.Web.Data.Migrations
                     b.Property<DateTime?>("LastBackupAt")
                         .HasColumnType("TEXT");
 
+                    b.Property<long?>("LastBackupAttemptSequence")
+                        .HasColumnType("INTEGER");
+
                     b.Property<bool?>("LastBackupOk")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long?>("LastBackupSequence")
                         .HasColumnType("INTEGER");
 
                     b.Property<DateTime?>("LastBackupSuccessAt")

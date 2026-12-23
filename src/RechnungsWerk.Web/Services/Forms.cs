@@ -44,6 +44,17 @@ internal static partial class FormRules
 
     public static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
+    /// <summary>
+    /// Ein Ordner, so wie er gemeint war. „Als Pfad kopieren“ im Explorer liefert ihn in Anführungszeichen; <c>"E:\"</c>
+    /// kommt auf der Befehlszeile als <c>E:"</c> an, weil der Schrägstrich das Zeichen dahinter schützt; und <c>E:</c>
+    /// allein hieße „der Ordner, der auf E: gerade offen ist“.
+    /// </summary>
+    public static string? CleanFolder(string? value) => Clean(Clean(value)?.Trim('"')) switch
+    {
+        [>= 'A' and <= 'Z' or >= 'a' and <= 'z', ':'] drive => drive + '\\',
+        var folder => folder,
+    };
+
     [GeneratedRegex(@"^[0-9]{2,12}(-[0-9A-Za-z]{1,30})?-[0-9]{2}$")]
     public static partial Regex LeitwegId();
 }

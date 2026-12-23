@@ -2,6 +2,8 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using RechnungsWerk.Core.Archive;
+using RechnungsWerk.Core.Mail;
+using RechnungsWerk.Tests.Web;
 using RechnungsWerk.Web.Data;
 using RechnungsWerk.Web.Infrastructure;
 using RechnungsWerk.Web.Services;
@@ -431,12 +433,22 @@ public sealed class MaintenanceScheduleTests
     {
         var none = new ArchiveSettings();
         var never = new ArchiveSettings { BackupFolder = "D:\\Sicherung" };
-        var fresh = new ArchiveSettings { BackupFolder = "D:\\Sicherung", LastBackupAt = Now.AddHours(-1), LastBackupSuccessAt = Now.AddHours(-1), LastBackupOk = true };
+        var fresh = new ArchiveSettings
+        {
+            BackupFolder = "D:\\Sicherung",
+            LastBackupAt = Now.AddHours(-1),
+            LastBackupSuccessAt = Now.AddHours(-1),
+            LastBackupSequence = 20,
+            LastBackupAttemptSequence = 20,
+            LastBackupOk = true,
+        };
         var failed = new ArchiveSettings
         {
             BackupFolder = "D:\\Sicherung",
             LastBackupAt = Now.AddMinutes(-5),
             LastBackupSuccessAt = Now.AddHours(-3),
+            LastBackupSequence = 10,
+            LastBackupAttemptSequence = 10,
             LastBackupOk = false,
             LastBackupSummary = ArchiveBackupService.TargetMissing,
         };
@@ -445,30 +457,32 @@ public sealed class MaintenanceScheduleTests
             BackupFolder = "D:\\Sicherung",
             LastBackupAt = Now.AddMinutes(-5),
             LastBackupSuccessAt = Now.AddHours(-3),
+            LastBackupSequence = 10,
+            LastBackupAttemptSequence = 20,
             LastBackupOk = false,
             LastBackupSummary = "1 Auffälligkeiten, zuerst: Beleg 17: Die Datei fehlt im Archiv.",
         };
 
-        Assert.False(ArchiveMaintenanceService.IsBackupDue(none, Now, Now));
+        Assert.False(ArchiveMaintenanceService.IsBackupDue(none, 20, Now));
         Assert.True(ArchiveMaintenanceService.IsBackupDue(never, null, Now));
-        Assert.False(ArchiveMaintenanceService.IsBackupDue(fresh, Now.AddHours(-2), Now));
+        Assert.False(ArchiveMaintenanceService.IsBackupDue(fresh, 20, Now));
         // Seit der letzten Sicherung kam ein Beleg dazu.
-        Assert.True(ArchiveMaintenanceService.IsBackupDue(fresh, Now.AddMinutes(-10), Now));
+        Assert.True(ArchiveMaintenanceService.IsBackupDue(fresh, 21, Now));
         // Nichts Neues, aber ein Tag vergangen.
         Assert.True(ArchiveMaintenanceService.IsBackupDue(fresh, null, Now.AddHours(24)));
         // Gerade gescheitert (Platte noch nicht angeschlossen): in einer Viertelstunde wieder.
-        Assert.False(ArchiveMaintenanceService.IsBackupDue(failed, Now.AddMinutes(-30), Now));
-        Assert.True(ArchiveMaintenanceService.IsBackupDue(failed, Now.AddMinutes(-30), Now.AddMinutes(11)));
+        Assert.False(ArchiveMaintenanceService.IsBackupDue(failed, 20, Now));
+        Assert.True(ArchiveMaintenanceService.IsBackupDue(failed, 20, Now.AddMinutes(11)));
         // Genauso, wenn der Ordner da ist, aber die Kennung fehlt – das Laufwerk kann gleich eingehängt werden.
         failed.LastBackupSummary = ArchiveBackupService.MarkerMissing;
-        Assert.True(ArchiveMaintenanceService.IsBackupDue(failed, Now.AddMinutes(-30), Now.AddMinutes(11)));
+        Assert.True(ArchiveMaintenanceService.IsBackupDue(failed, 20, Now.AddMinutes(11)));
 
         // Am Ziel angekommen und etwas auszusetzen: Dasselbe alle paar Minuten neu zu kopieren hilft nicht. Erst wieder,
         // wenn im Archiv etwas geschehen oder ein Tag vergangen ist.
-        Assert.False(ArchiveMaintenanceService.IsBackupDue(refused, Now.AddMinutes(-30), Now.AddMinutes(11)));
-        Assert.False(ArchiveMaintenanceService.IsBackupDue(refused, Now.AddMinutes(-30), Now.AddHours(5)));
-        Assert.True(ArchiveMaintenanceService.IsBackupDue(refused, Now.AddHours(1), Now.AddHours(2)));
-        Assert.True(ArchiveMaintenanceService.IsBackupDue(refused, Now.AddMinutes(-30), Now.AddHours(25)));
+        Assert.False(ArchiveMaintenanceService.IsBackupDue(refused, 20, Now.AddMinutes(11)));
+        Assert.False(ArchiveMaintenanceService.IsBackupDue(refused, 20, Now.AddHours(5)));
+        Assert.True(ArchiveMaintenanceService.IsBackupDue(refused, 21, Now.AddHours(2)));
+        Assert.True(ArchiveMaintenanceService.IsBackupDue(refused, 20, Now.AddHours(25)));
     }
 
     [Fact]
@@ -527,6 +541,126 @@ public sealed class MaintenanceScheduleTests
         }
 
         Assert.Null(host.Settings.SharesDiskWithData(null));
+    }
+}
+
+/// <summary>Was im Hintergrund schiefgeht, kommt dort an, wo es jemand sieht – und wird nachgeholt.</summary>
+public sealed class ArchiveMaintenanceTests
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private static async Task ConfigureSealAsync(ArchiveTestHost host, int port, string recipient = "siegel@example.org")
+    {
+        Assert.True((await host.Get<SmtpSettingsService>().SaveAsync(new SmtpForm
+        {
+            Host = "127.0.0.1",
+            Port = port,
+            Security = SmtpSecurity.None,
+            SenderName = "Muster Software GmbH",
+            SenderEmail = "rechnung@muster.example",
+        }, ArchiveTestHost.Admin, Ct)).Succeeded);
+        var saved = await host.Settings.SaveAsync(new ArchiveSettingsForm { SealRecipient = recipient }, ArchiveTestHost.Admin, Ct);
+        Assert.True(saved.Succeeded, string.Join(" ", saved.Errors));
+    }
+
+    [Fact]
+    public async Task A_seal_that_could_not_be_sent_goes_out_the_same_day()
+    {
+        using var host = new ArchiveTestHost();
+        await host.ArchiveAsync(ArchiveSamples.PlainPdf());
+        // Der Mailserver ist gerade nicht zu erreichen.
+        var port = FakeSmtpServer.FreePort();
+        await ConfigureSealAsync(host, port);
+        Assert.True((await host.Maintenance.RunDueAsync(Ct)).Check);
+        Assert.NotNull((await host.Settings.GetAsync(Ct)).LastSealError);
+
+        // Nicht alle fünf Minuten, aber auch nicht erst morgen.
+        await using var smtp = new FakeSmtpServer(port);
+        host.Clock.Advance(TimeSpan.FromMinutes(5));
+        await host.Maintenance.RunDueAsync(Ct);
+        Assert.Empty(smtp.Messages);
+        host.Clock.Advance(ArchiveMaintenanceService.SealRetry);
+        await host.Maintenance.RunDueAsync(Ct);
+
+        Assert.Single(smtp.Messages);
+        var state = await host.Settings.GetAsync(Ct);
+        Assert.Null(state.LastSealError);
+        Assert.NotNull(state.LastSealAt);
+
+        // Eine neue Adresse bekommt es gleich – sonst bliebe ein Tippfehler bis zum nächsten Tag unbemerkt.
+        host.Clock.Advance(TimeSpan.FromMinutes(5));
+        await host.Maintenance.RunDueAsync(Ct);
+        Assert.Single(smtp.Messages);
+        Assert.True((await host.Settings.SaveAsync(new ArchiveSettingsForm { SealRecipient = "steuerbuero@example.org" }, ArchiveTestHost.Admin, Ct)).Succeeded);
+        host.Clock.Advance(TimeSpan.FromMinutes(5));
+        await host.Maintenance.RunDueAsync(Ct);
+        Assert.Equal(2, smtp.Messages.Count);
+        Assert.Contains("RCPT TO:<steuerbuero@example.org>", smtp.Messages[1].Envelope);
+    }
+
+    [Fact]
+    public async Task A_seal_goes_out_even_if_somebody_checked_the_archive_by_hand_that_day()
+    {
+        using var host = new ArchiveTestHost();
+        await host.ArchiveAsync(ArchiveSamples.PlainPdf());
+        await using var smtp = new FakeSmtpServer();
+        await ConfigureSealAsync(host, smtp.Port);
+        Assert.NotNull(await host.Integrity.CheckAsync(ArchiveTestHost.Accountant, Ct));
+
+        host.Clock.Advance(TimeSpan.FromMinutes(5));
+        Assert.False((await host.Maintenance.RunDueAsync(Ct)).Check);
+
+        Assert.Single(smtp.Messages);
+    }
+
+    [Fact]
+    public async Task A_step_that_breaks_off_is_reported_and_does_not_stop_the_others()
+    {
+        using var host = new ArchiveTestHost();
+        await host.ArchiveAsync(ArchiveSamples.PlainPdf());
+        // Es gibt etwas nachzutragen, aber ein anderes Programm hält die Datei fest.
+        host.Ledger.Defer(ArchiveTestHost.Admin, ArchiveAction.PasswordReset, new { email = ArchiveTestHost.Admin.Name });
+        await using (new FileStream(Path.Combine(host.Paths.Root, PendingEntries.FileName), FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            Assert.True((await host.Maintenance.RunDueAsync(Ct)).Check);
+        }
+
+        var notice = Assert.Single(await host.Get<ArchiveHealth>().NoticesAsync(ArchiveTestHost.Accountant, Ct));
+        Assert.StartsWith("Aufgehobene Einträge ließen sich nicht ins Protokoll schreiben", notice.Text);
+
+        // Sobald der Schritt wieder durchläuft, ist die Meldung weg.
+        host.Clock.Advance(TimeSpan.FromMinutes(5));
+        await host.Maintenance.RunDueAsync(Ct);
+        Assert.Empty(await host.Get<ArchiveHealth>().NoticesAsync(ArchiveTestHost.Accountant, Ct));
+        await using var db = host.CreateDb();
+        Assert.Single(await db.ArchiveJournal.Where(e => e.Action == ArchiveAction.PasswordReset).ToListAsync(Ct));
+    }
+
+    [Fact]
+    public async Task Checks_and_backups_that_never_happen_are_noticed()
+    {
+        using var host = new ArchiveTestHost();
+        await host.ArchiveAsync(ArchiveSamples.PlainPdf());
+        var health = host.Get<ArchiveHealth>();
+        var target = Path.Combine(host.Folder, "sicherung");
+        Assert.True((await host.Settings.SaveAsync(new ArchiveSettingsForm { BackupFolder = target, CurrentPassword = ArchiveTestHost.Password }, ArchiveTestHost.Admin, Ct)).Succeeded);
+
+        // Vor dem ersten Durchgang der Wartung ist noch nichts versäumt.
+        Assert.Empty(await health.NoticesAsync(ArchiveTestHost.Admin, Ct));
+        host.Get<MaintenanceStatus>().Finished(host.Ledger.Now);
+        Assert.Contains(await health.NoticesAsync(ArchiveTestHost.Admin, Ct), n => n.Text == ArchiveHealth.NeverBackedUp);
+
+        // Einmal gesichert, dann scheitert es: Die Meldung nennt, von wann die letzte gute Sicherung ist.
+        Assert.Equal((true, true), await host.Maintenance.RunDueAsync(Ct));
+        host.Clock.Advance(TimeSpan.FromDays(4));
+        // Das Laufwerk ist nicht angeschlossen.
+        Directory.Move(target, target + "-weg");
+        await host.Maintenance.RunDueAsync(Ct);
+        await host.Settings.UpdateStateAsync(state => state.LastIntegrityAt = host.Ledger.Now.AddDays(-4), Ct);
+
+        var texts = (await health.NoticesAsync(ArchiveTestHost.Admin, Ct)).Select(n => n.Text).ToList();
+        Assert.Contains($"Die letzte Sicherung ist fehlgeschlagen: {ArchiveBackupService.TargetMissing} Letzte vollständige Sicherung: 22.12.2026.", texts);
+        Assert.Contains("Die letzte Kontrolle des Archivs ist vom 22.12.2026.", texts);
     }
 }
 
@@ -714,5 +848,43 @@ public sealed class UserServiceTests
         using var scope = host.Services.CreateScope();
         Assert.True(await scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>().CheckPasswordAsync(user, password));
         Assert.Equal("Befehlszeile", (await check.ArchiveJournal.SingleAsync(Ct)).Actor);
+    }
+
+    [Fact]
+    public async Task A_wrong_clock_does_not_lock_out_the_only_one_who_could_confirm_it()
+    {
+        using var host = new ArchiveTestHost();
+        await host.ArchiveAsync(ArchiveSamples.PlainPdf());
+        host.Clock.Advance(TimeSpan.FromDays(-10));
+
+        var (ok, message, password) = await host.Users.ResetAdminAsync(ArchiveTestHost.Admin.Name, Ct);
+
+        Assert.True(ok, message);
+        Assert.Contains("Die Uhr dieses Rechners", message);
+        using (var scope = host.Services.CreateScope())
+        {
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
+            Assert.True(await users.CheckPasswordAsync((await users.FindByEmailAsync(ArchiveTestHost.Admin.Name))!, password!));
+        }
+
+        // Noch nicht im Protokoll, aber aufgehoben – und auch die Wartung trägt nichts nach, solange die Uhr fraglich ist.
+        await host.Maintenance.RunDueAsync(Ct);
+        await using (var db = host.CreateDb())
+        {
+            Assert.False(await db.ArchiveJournal.AnyAsync(e => e.Action == ArchiveAction.PasswordReset, Ct));
+        }
+
+        // Mit der Bestätigung des Datums steht er im Protokoll: wer, was und welche Uhrzeit damals angezeigt wurde.
+        Assert.True((await host.Ledger.ConfirmClockAsync(ArchiveTestHost.Admin, Ct)).Succeeded);
+        await using (var db = host.CreateDb())
+        {
+            var entries = await db.ArchiveJournal.OrderBy(e => e.Sequence).ToListAsync(Ct);
+            Assert.Equal([ArchiveAction.DocumentArchived, ArchiveAction.ClockConfirmed, ArchiveAction.PasswordReset], entries.Select(e => e.Action));
+            Assert.Equal("Befehlszeile", entries[^1].Actor);
+            Assert.Equal($"{ArchiveTestHost.Admin.Name} · nachgetragen, die Uhr stand auf 12.12.2026, 10:00 Uhr", JournalText.Details(entries[^1]));
+        }
+
+        Assert.False(File.Exists(Path.Combine(host.Paths.Root, PendingEntries.FileName)));
+        Assert.True((await host.Integrity.CheckAsync(Actor.System, Ct))!.Ok);
     }
 }

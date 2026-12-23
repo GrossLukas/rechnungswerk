@@ -15,11 +15,19 @@ public sealed record ArchiveNotice(string Text, string? Href = null, bool IsHint
 /// Sammelt, was im Hintergrund schiefgegangen ist: Kontrolle, Sicherung, Eingangsordner, Siegel. Sonst bemerkte es niemand,
 /// bis der Beleg gebraucht wird.
 /// </summary>
-public sealed class ArchiveHealth(ArchiveSettingsService settings, WatchFolderStatus watchFolder, IDbContextFactory<AppDbContext> dbFactory, TimeProvider time)
+public sealed class ArchiveHealth(
+    ArchiveSettingsService settings,
+    ArchiveLedger ledger,
+    WatchFolderStatus watchFolder,
+    MaintenanceStatus maintenance,
+    IDbContextFactory<AppDbContext> dbFactory,
+    TimeProvider time)
 {
     internal const string NoBackup = "Für das Archiv ist keine Sicherung eingerichtet.";
+    internal const string NeverBackedUp = "Das Archiv wurde noch nie gesichert.";
 
     internal static readonly TimeSpan BackupOverdue = TimeSpan.FromDays(3);
+    internal static readonly TimeSpan CheckOverdue = TimeSpan.FromDays(3);
 
     public async Task<IReadOnlyList<ArchiveNotice>> NoticesAsync(Actor actor, CancellationToken cancellationToken = default)
     {
@@ -35,20 +43,40 @@ public sealed class ArchiveHealth(ArchiveSettingsService settings, WatchFolderSt
             return notices;
         }
 
+        var now = time.GetUtcNow().UtcDateTime;
+        if (await ledger.ClockProblemAsync(cancellationToken) is { } clock)
+        {
+            // Solange das gilt, nimmt das Archiv nichts an, und gesichert wird auch nicht.
+            notices.Add(new ArchiveNotice(clock, "archiv/kontrolle"));
+        }
+
+        notices.AddRange(maintenance.Problems.Select(p => new ArchiveNotice(p, "archiv/kontrolle")));
+
+        var hasDocuments = await HasDocumentsAsync(cancellationToken);
+        if (hasDocuments && maintenance.LastRunAt is not null && state.LastIntegrityAt is { } lastCheck && now - lastCheck > CheckOverdue)
+        {
+            // Erst nachdem die Wartung einmal durch war: Nach zwei Wochen Urlaub holt sie die Kontrolle gerade nach.
+            notices.Add(new ArchiveNotice($"Die letzte Kontrolle des Archivs ist vom {Day(lastCheck)}.", "archiv/kontrolle"));
+        }
+
         var settingsPage = actor.IsAdmin ? "einstellungen/archiv" : null;
         if (!string.IsNullOrWhiteSpace(state.BackupFolder))
         {
-            var now = time.GetUtcNow().UtcDateTime;
             if (state.LastBackupOk == false)
             {
-                notices.Add(new ArchiveNotice($"Die letzte Sicherung ist fehlgeschlagen: {state.LastBackupSummary}", settingsPage));
+                var last = state.LastBackupSuccessAt is { } success ? $" Letzte vollständige Sicherung: {Day(success)}." : hasDocuments ? $" {NeverBackedUp}" : "";
+                notices.Add(new ArchiveNotice($"Die letzte Sicherung ist fehlgeschlagen: {Sentence(state.LastBackupSummary)}{last}", settingsPage));
             }
             else if (state.LastBackupAt is { } last && now - last > BackupOverdue)
             {
-                notices.Add(new ArchiveNotice($"Die letzte Sicherung ist vom {GermanFormat.Date(DateOnly.FromDateTime(Display.ToGermanTime(last)))}.", settingsPage));
+                notices.Add(new ArchiveNotice($"Die letzte Sicherung ist vom {Day(last)}.", settingsPage));
+            }
+            else if (state.LastBackupAt is null && hasDocuments && maintenance.LastRunAt is not null)
+            {
+                notices.Add(new ArchiveNotice(NeverBackedUp, settingsPage));
             }
         }
-        else if (actor.IsAdmin && await HasDocumentsAsync(cancellationToken))
+        else if (actor.IsAdmin && hasDocuments)
         {
             // Nur wer es ändern kann, und erst wenn etwas zu verlieren ist.
             notices.Add(new ArchiveNotice(NoBackup, settingsPage, IsHint: true));
@@ -76,6 +104,10 @@ public sealed class ArchiveHealth(ArchiveSettingsService settings, WatchFolderSt
 
         return notices;
     }
+
+    private static string Day(DateTime utc) => GermanFormat.Date(DateOnly.FromDateTime(Display.ToGermanTime(utc)));
+
+    private static string Sentence(string? text) => string.IsNullOrWhiteSpace(text) || text[^1] is '.' or '!' or '?' or '…' ? text ?? "" : text + ".";
 
     private async Task<bool> HasDocumentsAsync(CancellationToken cancellationToken)
     {

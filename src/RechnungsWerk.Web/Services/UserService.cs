@@ -316,14 +316,39 @@ public sealed class UserService(
                 : $"Dieses Konto gibt es nicht. Vorhandene Konten: {string.Join(", ", known)}", null);
         }
 
-        if (await ledger.ClockProblemAsync(cancellationToken) is { } clock)
-        {
-            return (false, clock, null);
-        }
-
         // Ohne leicht verwechselbare Zeichen; erfüllt die Passwortregeln (Länge, Ziffer, Kleinbuchstabe).
         var password = "rw-" + System.Security.Cryptography.RandomNumberGenerator.GetString("abcdefghjkmnpqrstuvwxyz23456789", 16) + "7k";
-        var result = await ledger.RunAsync<string?>(db, async journal =>
+        var actor = new Actor("Befehlszeile", UserRole.Admin);
+        var entry = new { email = user.Email, role = nameof(UserRole.Admin) };
+        var clock = await ledger.ClockProblemAsync(cancellationToken);
+        string? result;
+        if (clock is null)
+        {
+            result = await ledger.RunAsync<string?>(db, async journal =>
+            {
+                if (await ApplyAsync() is { } failed)
+                {
+                    return failed;
+                }
+
+                await journal.AppendAsync(actor, ArchiveAction.PasswordReset, entry, cancellationToken);
+                return null;
+            }, cancellationToken);
+        }
+        else
+        {
+            // Bestätigen kann das Datum nur ein Administrator – und dem fehlt gerade das Passwort. Der Eintrag wird
+            // aufgehoben und nachgetragen, sobald die Uhr wieder stimmt.
+            await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+            result = await ApplyAsync();
+            if (result is null)
+            {
+                ledger.Defer(actor, ArchiveAction.PasswordReset, entry);
+                await transaction.CommitAsync(cancellationToken);
+            }
+        }
+
+        async Task<string?> ApplyAsync()
         {
             user.PasswordHash = users.PasswordHasher.HashPassword(user, password);
             user.Role = UserRole.Admin;
@@ -333,19 +358,14 @@ public sealed class UserService(
             user.AccessFailedCount = 0;
             user.SecurityStamp = Guid.NewGuid().ToString("N");
             var updated = await users.UpdateAsync(user);
-            if (!updated.Succeeded)
-            {
-                return string.Join(" ", updated.Errors.Select(e => e.Description));
-            }
-
-            await journal.AppendAsync(new Actor("Befehlszeile", UserRole.Admin), ArchiveAction.PasswordReset, new { email = user.Email, role = nameof(UserRole.Admin) }, cancellationToken);
-            return null;
-        }, cancellationToken);
+            return updated.Succeeded ? null : string.Join(" ", updated.Errors.Select(e => e.Description));
+        }
 
         return result is not null
             ? (false, result, null)
             : (true, $"Konto {user.Email} ist Administrator und aktiv.{Environment.NewLine}Einmal-Passwort: {password}{Environment.NewLine}"
-                     + "Nach der Anmeldung muss ein eigenes Passwort vergeben werden.", password);
+                     + "Nach der Anmeldung muss ein eigenes Passwort vergeben werden."
+                     + (clock is null ? "" : $"{Environment.NewLine}{Environment.NewLine}{clock}"), password);
     }
 
     public static string Name(AppUser user) => string.IsNullOrWhiteSpace(user.DisplayName) ? user.Email ?? user.UserName ?? "" : user.DisplayName;

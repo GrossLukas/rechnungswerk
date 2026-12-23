@@ -256,10 +256,12 @@ try
     builder.Services.AddSingleton<PasswordConfirmation>();
 
     builder.Services.AddSingleton<ArchiveOptions>();
+    builder.Services.AddSingleton<PendingEntries>();
     builder.Services.AddSingleton<ArchiveLedger>();
     builder.Services.AddSingleton<ArchiveFileInspector>();
     builder.Services.AddSingleton<ArchiveStorage>();
     builder.Services.AddSingleton<WatchFolderStatus>();
+    builder.Services.AddSingleton<MaintenanceStatus>();
     builder.Services.AddSingleton<ExportTickets>();
     builder.Services.AddSingleton<ArchiveImportService>();
     builder.Services.AddScoped<ArchiveService>();

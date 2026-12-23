@@ -160,7 +160,7 @@
         form = ArchiveSettingsForm.From(state);
     }
 
-    private static string Clean(string? value) => (value ?? "").Trim();
+    private static string Clean(string? value) => FormRules.CleanFolder(value) ?? "";
 
     private async Task SaveAsync()
     {
@@ -208,9 +208,15 @@
         announcement = "Sicherung läuft";
         try
         {
+            var before = state?.LastBackupAt;
             var backup = await Backup.RunAsync(await ActorAsync());
             state = await Settings.GetAsync();
             announcement = backup.Ok ? backup.Summary : "Sicherung fehlgeschlagen";
+            if (!backup.Ok && state.LastBackupAt == before)
+            {
+                // Gar nicht erst gelaufen (die Uhr stimmt nicht): Oben steht dann noch das Ergebnis von davor.
+                backupErrors = [backup.Summary];
+            }
         }
         finally
         {

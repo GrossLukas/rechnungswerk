@@ -184,6 +184,18 @@ public enum ArchiveAction
 
     /// <summary>Eine Datei im Archivordner, die zu keinem Beleg gehört, wurde aus dem Archivordner herausgenommen.</summary>
     StraySetAside,
+
+    /// <summary>Eine Übernahme vorhandener Rechnungen hat begonnen.</summary>
+    ImportStarted,
+
+    /// <summary>Ein Administrator hat bestätigt, dass die Datei eines Belegs verloren ist – mit Grund.</summary>
+    LossConfirmed,
+
+    /// <summary>Angaben unter „Einstellungen → Firma“ wurden geändert.</summary>
+    CompanyChanged,
+
+    /// <summary>Der Zugang für den Versand wurde geändert.</summary>
+    MailSettingsChanged,
 }
 
 /// <summary>Einstellungen und letzter Zustand des Archivs. Es gibt genau einen Datensatz.</summary>
@@ -220,8 +232,18 @@ public sealed class ArchiveSettings
     public string? LastIntegritySummary { get; set; }
     public DateTime? LastBackupAt { get; set; }
 
-    /// <summary>Letzte Sicherung, die vollständig gelungen ist – daran misst sich, was noch ungesichert ist.</summary>
+    /// <summary>Beginn der letzten Sicherung, die vollständig gelungen ist.</summary>
     public DateTime? LastBackupSuccessAt { get; set; }
+
+    /// <summary>
+    /// Bis zu diesem Protokolleintrag reicht die letzte gelungene Sicherung. Was danach steht, ist noch ungesichert – das
+    /// sagt die Nummer, nicht die Uhr: Eine vorgegangene Uhr ließe Neues sonst für alt halten oder Altes für neu.
+    /// </summary>
+    public long? LastBackupSequence { get; set; }
+
+    /// <summary>Bis zu diesem Protokolleintrag reichte der letzte Lauf, der am Ziel ankam – auch ein misslungener.</summary>
+    public long? LastBackupAttemptSequence { get; set; }
+
     public bool? LastBackupOk { get; set; }
     public string? LastBackupSummary { get; set; }
     public DateTime? LastSealAt { get; set; }

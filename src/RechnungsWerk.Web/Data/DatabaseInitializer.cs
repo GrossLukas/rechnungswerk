@@ -13,6 +13,12 @@ public static class DatabaseInitializer
 {
     public const string PreUpdateFolder = "vor-update";
 
+    /// <summary>
+    /// Liegt im Datenordner, solange ein Update die Sperren des Archivs entfernt hat. Fällt der Strom aus, bevor sie wieder
+    /// stehen, sagt der nächste Start daran, dass es das Update war – und nicht jemand, der sie entfernt hat.
+    /// </summary>
+    internal const string UpdateRunningFile = "update-laeuft.txt";
+
     /// <summary>Bringt die Datenbank auf den neuesten Stand und legt bei offener Ersteinrichtung den Einrichtungscode an.</summary>
     /// <exception cref="DatabaseTooNewException">wenn die Datenbank Stände enthält, die dieses Programm nicht kennt.</exception>
     public static async Task InitializeAsync(IServiceProvider services, CancellationToken cancellationToken = default)
@@ -37,6 +43,8 @@ public static class DatabaseInitializer
         // stammt also immer von einem abgebrochenen Lauf.
         await ClearStaleMigrationLockAsync(db, cancellationToken);
 
+        var updateRunning = Path.Combine(paths.Root, UpdateRunningFile);
+        var interruptedUpdate = File.Exists(updateRunning);
         var pending = known.Except(applied, StringComparer.Ordinal).Any();
         if (pending)
         {
@@ -46,6 +54,7 @@ public static class DatabaseInitializer
 
                 // Die Sperren des Archivs vor der Migration entfernen: Baut sie eine Tabelle neu auf, scheitert SQLite
                 // sonst an einem Trigger, der auf die gerade fehlende Tabelle zeigt.
+                await File.WriteAllTextAsync(updateRunning, $"Update begonnen {DateTime.UtcNow:yyyy-MM-dd HH:mm} UTC", cancellationToken);
                 await ArchiveGuards.DropAllAsync(db, cancellationToken);
             }
         }
@@ -62,13 +71,13 @@ public static class DatabaseInitializer
         {
             var guards = string.Join(", ", restored);
             logger.LogError("Sperren des Archivs fehlten oder waren verändert und wurden wiederhergestellt: {Guards}", guards);
-            if (await ledger.ClockProblemAsync(cancellationToken) is null)
-            {
-                await ledger.AppendAsync(Actor.System, ArchiveAction.GuardsRestored, new { guards }, cancellationToken);
-            }
+            await ledger.AppendOrDeferAsync(Actor.System, ArchiveAction.GuardsRestored, new { guards, afterUpdate = interruptedUpdate ? true : (bool?)null },
+                cancellationToken);
         }
 
+        File.Delete(updateRunning);
         await NoteRestoreAsync(db, paths, ledger, logger, cancellationToken);
+        await ledger.WritePendingAsync(cancellationToken);
 
         if (!await db.Users.AnyAsync(cancellationToken))
         {
@@ -137,11 +146,7 @@ public static class DatabaseInitializer
         }
 
         await db.Database.ExecuteSqlRawAsync("UPDATE sqlite_sequence SET seq = seq + 1000 WHERE name = 'ArchiveDocuments'", cancellationToken);
-        if (await ledger.ClockProblemAsync(cancellationToken) is null)
-        {
-            await ledger.AppendAsync(Actor.System, ArchiveAction.DataRestored, new { snapshot = restored?.Snapshot, seal = restored?.Seal }, cancellationToken);
-        }
-
+        await ledger.AppendOrDeferAsync(Actor.System, ArchiveAction.DataRestored, new { snapshot = restored?.Snapshot, seal = restored?.Seal }, cancellationToken);
         File.Delete(note);
         logger.LogWarning("Der Datenbestand wurde aus der Sicherung {Snapshot} wiederhergestellt", restored?.Snapshot);
     }

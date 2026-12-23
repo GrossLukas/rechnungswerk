@@ -17,7 +17,16 @@ public sealed record BackupResult(bool Ok, string Summary);
 /// <param name="Complete">Alle Belegdateien dieses Stands liegen geprüft in der Sicherung.</param>
 /// <param name="CreatedAt">Zeitpunkt in UTC.</param>
 /// <param name="Version">Programmversion, die gesichert hat.</param>
-public sealed record BackupStamp(string? Seal, int Documents, bool Complete, DateTime CreatedAt, string Version);
+/// <param name="VerifiedOn">Tag, an dem zuletzt ein Teil der vorhandenen Kopien nachgerechnet wurde.</param>
+/// <param name="VerifiedPart">Welcher Teil das war – der nächste Tag nimmt den nächsten.</param>
+public sealed record BackupStamp(string? Seal, int Documents, bool Complete, DateTime CreatedAt, string Version, DateOnly? VerifiedOn = null,
+    int? VerifiedPart = null);
+
+/// <summary>Ein Datenbankstand in der Sicherung.</summary>
+/// <param name="Path">Die Datei.</param>
+/// <param name="Stamp">Seine Begleitdatei, wenn sie da und lesbar ist.</param>
+/// <param name="Sequence">Letzter Protokolleintrag darin; -1, wenn sich das nicht feststellen lässt.</param>
+public sealed record BackupState(string Path, BackupStamp? Stamp, long Sequence);
 
 /// <summary>Kennung im Sicherungsordner: Daran erkennt RechnungsWerk sein Ziel wieder.</summary>
 public sealed record BackupMarker(string Id);
@@ -66,13 +75,46 @@ public static class BackupLayout
         }
     }
 
-    /// <summary>Datenbankstände, der jüngste zuerst.</summary>
-    public static List<string> Snapshots(string target)
+    /// <summary>
+    /// Datenbankstände, der jüngste zuerst. Welcher das ist, sagt das Protokoll darin: Es wächst mit jeder Sicherung. Das
+    /// Datum im Namen entscheidet nur bei Gleichstand – war die Uhr einmal vorgegangen, trüge sonst ein alter Stand für
+    /// Monate den neuesten Namen, und zurückgespielt oder beim Ausdünnen behalten würde der falsche.
+    /// </summary>
+    public static List<BackupState> States(string target)
     {
         var folder = Path.Combine(target, DatabaseFolder);
         return Directory.Exists(folder)
-            ? Directory.EnumerateFiles(folder, SnapshotPattern).OrderByDescending(Path.GetFileName, StringComparer.Ordinal).ToList()
+            ? Directory.EnumerateFiles(folder, SnapshotPattern).Select(Describe)
+                .OrderByDescending(s => s.Sequence).ThenByDescending(s => Path.GetFileName(s.Path), StringComparer.Ordinal).ToList()
             : [];
+    }
+
+    /// <summary>Dasselbe, nur die Dateien.</summary>
+    public static List<string> Snapshots(string target) => States(target).Select(s => s.Path).ToList();
+
+    private static BackupState Describe(string snapshot)
+    {
+        var stamp = ReadStamp(snapshot);
+        return stamp switch
+        {
+            // Ohne Begleitdatei (abgebrochener Lauf) steht die Nummer immer noch im Stand selbst.
+            null => new BackupState(snapshot, null, LastSequence(snapshot)),
+            { Seal: null } => new BackupState(snapshot, stamp, 0),
+            _ => new BackupState(snapshot, stamp, ArchiveSeal.TryParse(stamp.Seal, out var seal) ? seal.Sequence : LastSequence(snapshot)),
+        };
+    }
+
+    private static long LastSequence(string snapshot)
+    {
+        try
+        {
+            using var connection = Open(snapshot, SqliteOpenMode.ReadOnly);
+            return HasTable(connection, "ArchiveJournal") ? long.Parse(Scalar(connection, "SELECT COALESCE(MAX(Sequence), 0) FROM ArchiveJournal") ?? "0", CultureInfo.InvariantCulture) : 0;
+        }
+        catch (Exception ex) when (ex is SqliteException or IOException or UnauthorizedAccessException or FormatException)
+        {
+            return -1;
+        }
     }
 
     /// <summary>Lässt sich der Stand öffnen, ist er unbeschädigt und enthält er die Tabellen von RechnungsWerk?</summary>
@@ -141,7 +183,11 @@ public sealed class ArchiveBackupService(
     /// </summary>
     public const int KeptDaysWithFindings = 90;
 
-    /// <summary>Jede vorhandene Kopie wird innerhalb so vieler Läufe einmal nachgerechnet.</summary>
+    /// <summary>
+    /// Jede vorhandene Kopie wird innerhalb so vieler Tage, an denen gesichert wird, einmal nachgerechnet: jeden Tag ein
+    /// Teil, beim ersten Lauf. Nicht bei jedem – gesichert wird nach jeder Änderung, und jedes Mal ein Dreißigstel des
+    /// Archivs über das Netz zu lesen, bremste Rechner und Laufwerk.
+    /// </summary>
     public const int VerifyCycle = 30;
 
     internal const string TargetMissing = "Das Sicherungsziel wurde nicht gefunden. Ist das Laufwerk angeschlossen?";
@@ -171,10 +217,20 @@ public sealed class ArchiveBackupService(
         await Running.WaitAsync(cancellationToken);
         BackupResult result;
         var started = ledger.Now;
-        long? coveredSequence = null;
+        long seen = 0;
+        long? covered = null;
         try
         {
-            (result, coveredSequence) = await CopyAsync(current, started, cancellationToken);
+            // Stimmt die Uhr nicht, bekäme der Stand einen falschen Namen, und das Ausdünnen verlöre den Überblick über die
+            // Tage. Es ist auch kein Fehlschlag der Sicherung: Festgehalten wird nichts, die Meldung zur Uhr steht im Archiv oben.
+            if (await ledger.ClockProblemAsync(cancellationToken) is { } clock)
+            {
+                return new BackupResult(false, clock);
+            }
+
+            started = ledger.Now;
+            seen = await LastSequenceAsync(cancellationToken);
+            (result, covered) = await CopyAsync(current, started, cancellationToken);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SqliteException or NotSupportedException or InvalidOperationException
                                        or FormatException or InvalidCastException)
@@ -210,33 +266,32 @@ public sealed class ArchiveBackupService(
                 new { ok = result.Ok, target = current.BackupFolder, result = result.Summary }, cancellationToken);
         }
 
-        // Gesichert ist der Stand vom Beginn des Laufs, nicht der vom Ende: Was währenddessen ins Archiv kam, fehlt in
-        // dieser Sicherung und muss die nächste auslösen.
-        var coveredUntil = result.Ok ? await CoveredUntilAsync(started, coveredSequence, cancellationToken) : (DateTime?)null;
+        // Gesichert ist, was der Stand enthält, nicht was es am Ende des Laufs gibt: Was währenddessen ins Archiv kam, fehlt
+        // in dieser Sicherung und muss die nächste auslösen – auch wenn diese misslungen ist.
+        var reachedTarget = result.Summary is not (TargetMissing or MarkerMissing);
         await settings.UpdateStateAsync(state =>
         {
             state.LastBackupAt = ledger.Now;
             state.LastBackupOk = result.Ok;
             state.LastBackupSummary = result.Summary;
-            if (coveredUntil is not null)
+            if (reachedTarget)
             {
-                state.LastBackupSuccessAt = coveredUntil;
+                state.LastBackupAttemptSequence = covered ?? seen;
+            }
+
+            if (result.Ok)
+            {
+                state.LastBackupSuccessAt = started;
+                state.LastBackupSequence = covered ?? seen;
             }
         }, cancellationToken);
         return result;
     }
 
-    /// <summary>
-    /// Bis zu welchem Zeitpunkt deckt ein Stand das Archiv ab? Sein Beginn – es sei denn, ein Beleg-Eintrag, der im Stand
-    /// noch fehlt, trägt eine frühere Zeit (er wurde gerade festgeschrieben, als der Stand entstand): dann knapp davor.
-    /// </summary>
-    internal async Task<DateTime> CoveredUntilAsync(DateTime started, long? coveredSequence, CancellationToken cancellationToken)
+    private async Task<long> LastSequenceAsync(CancellationToken cancellationToken)
     {
         await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
-        var sequence = coveredSequence ?? 0;
-        var firstMissing = await db.ArchiveJournal.AsNoTracking().Where(e => e.Sequence > sequence && e.DocumentId != null)
-            .OrderBy(e => e.Sequence).Select(e => (DateTime?)e.At).FirstOrDefaultAsync(cancellationToken);
-        return firstMissing is { } at && at <= started ? at.AddMilliseconds(-1) : started;
+        return await db.ArchiveJournal.AsNoTracking().MaxAsync(e => (long?)e.Sequence, cancellationToken) ?? 0;
     }
 
     /// <summary>
@@ -255,27 +310,36 @@ public sealed class ArchiveBackupService(
             return ServiceResult.Fail(clock);
         }
 
-        var current = await settings.GetAsync(cancellationToken);
-        if (FindTarget(current, out var missing) is not { } target)
+        // Nicht neben einem laufenden Lauf: Ihm würde der Ordner weggezogen, in den er gerade schreibt.
+        await Running.WaitAsync(cancellationToken);
+        try
         {
-            return ServiceResult.Fail(missing);
-        }
+            var current = await settings.GetAsync(cancellationToken);
+            if (FindTarget(current, out var missing) is not { } target)
+            {
+                return ServiceResult.Fail(missing);
+            }
 
-        var folder = Path.Combine(target, BackupLayout.DatabaseFolder);
-        if (Directory.Exists(folder))
+            var folder = Path.Combine(target, BackupLayout.DatabaseFolder);
+            if (Directory.Exists(folder))
+            {
+                try
+                {
+                    Directory.Move(folder, Path.Combine(target, $"{BackupLayout.DatabaseFolder}-bis-{ledger.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture)}"));
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    return ServiceResult.Fail($"Die bisherigen Stände ließen sich nicht beiseitelegen: {Shorten(ex.Message)}");
+                }
+            }
+
+            await ledger.AppendAsync(actor, ArchiveAction.BackupRestarted, new { target }, cancellationToken);
+            return ServiceResult.Ok();
+        }
+        finally
         {
-            try
-            {
-                Directory.Move(folder, Path.Combine(target, $"{BackupLayout.DatabaseFolder}-bis-{ledger.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture)}"));
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                return ServiceResult.Fail($"Die bisherigen Stände ließen sich nicht beiseitelegen: {Shorten(ex.Message)}");
-            }
+            Running.Release();
         }
-
-        await ledger.AppendAsync(actor, ArchiveAction.BackupRestarted, new { target }, cancellationToken);
-        return ServiceResult.Ok();
     }
 
     /// <summary>
@@ -332,7 +396,8 @@ public sealed class ArchiveBackupService(
 
         // Der letzte Stand der Sicherung ist ein Zeuge außerhalb des Datenordners: Kennt das Protokoll sein Siegel
         // nicht mehr, wurde eine ältere Datenbank zurückgespielt oder das Protokoll verändert.
-        var lastSeal = BackupLayout.Snapshots(target).Select(BackupLayout.ReadStamp).FirstOrDefault(s => s?.Seal is not null)?.Seal;
+        var earlier = BackupLayout.States(target).Where(s => s.Stamp is not null).Select(s => s.Stamp!).ToList();
+        var lastSeal = earlier.FirstOrDefault(s => s.Seal is not null)?.Seal;
         if (lastSeal is not null && (!ArchiveSeal.TryParse(lastSeal, out var known) || !await integrity.MatchesAsync(known, cancellationToken)))
         {
             return (new BackupResult(false, JournalMismatch), null);
@@ -347,10 +412,14 @@ public sealed class ArchiveBackupService(
         }
 
         // Passt der Stand überhaupt noch auf das Ziel? Ein Datenträger, der beim Schreiben vollläuft, nähme auch den
-        // nächsten Belegen ihre Kopie.
-        if (FreeBytes(target) is { } free && DatabaseBytes() is { } needed && free < needed + TargetReserveBytes)
+        // nächsten Belegen ihre Kopie. Ist er nur mit alten und abgebrochenen Ständen voll, machen die zuerst Platz.
+        if (!HasRoom(target, out _))
         {
-            return (new BackupResult(false, $"Auf dem Sicherungsziel ist zu wenig Platz: frei sind {free / (1024 * 1024)} MB. Es wurde nichts gesichert."), null);
+            Rotate(target, withFindings: current.LastIntegrityOk == false);
+            if (!HasRoom(target, out var free))
+            {
+                return (new BackupResult(false, $"Auf dem Sicherungsziel ist zu wenig Platz: frei sind {free / (1024 * 1024)} MB. Es wurde nichts gesichert."), null);
+            }
         }
 
         var temp = snapshot + ".tmp";
@@ -380,6 +449,8 @@ public sealed class ArchiveBackupService(
             sequence = last?.Sequence ?? 0;
         }
 
+        // VACUUM INTO überlässt es dem Betriebssystem, wann die Bytes wirklich auf dem Laufwerk sind.
+        FlushToDisk(temp);
         File.Move(temp, snapshot);
 
         // 2. Belege: nur was fehlt. Die Schlüssel aus „keys“ kommen bewusst nicht mit: Mit ihnen und der Datenbank ließe
@@ -389,7 +460,10 @@ public sealed class ArchiveBackupService(
         var copied = 0;
         var problems = new List<string>();
         var list = new StringBuilder().Append(ArchiveCsv.DocumentHeader).Append("\r\n");
-        var turn = Display.ToGermanTime(now).DayOfYear % VerifyCycle;
+        var today = DateOnly.FromDateTime(Display.ToGermanTime(now));
+        var lastVerified = earlier.FirstOrDefault(s => s.VerifiedOn is not null);
+        var part = ((lastVerified?.VerifiedPart ?? -1) + 1) % VerifyCycle;
+        int? verify = lastVerified?.VerifiedOn == today ? null : part;
         foreach (var document in documents)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -415,7 +489,7 @@ public sealed class ArchiveBackupService(
             list.Append(ArchiveCsv.DocumentRow(document, $"{BackupLayout.ArchiveFolder}/{document.StoragePath}")).Append("\r\n");
             try
             {
-                var (problem, isNew) = await CopyDocumentAsync(document, copyPath, turn, cancellationToken);
+                var (problem, isNew) = await CopyDocumentAsync(document, copyPath, verify: document.Id % VerifyCycle == verify, cancellationToken);
                 if (problem is not null)
                 {
                     problems.Add($"Beleg {document.Id}: {problem}");
@@ -437,7 +511,7 @@ public sealed class ArchiveBackupService(
 
         // 3. Erst jetzt gilt der Stand als vollständig: Seine Begleitdatei sagt, dass alle seine Belege daliegen.
         var live = documents.Count(d => !d.IsDisposed);
-        var stamp = new BackupStamp(seal, live, problems.Count == 0, now, DesktopShell.Version);
+        var stamp = new BackupStamp(seal, live, problems.Count == 0, now, DesktopShell.Version, today, verify ?? lastVerified?.VerifiedPart);
         await File.WriteAllTextAsync(BackupLayout.StampPath(snapshot), JsonSerializer.Serialize(stamp, JournalWriter.Json), cancellationToken);
 
         // 4. Ohne RechnungsWerk lesbar: Liste aller Belege und eine Anleitung.
@@ -466,13 +540,13 @@ public sealed class ArchiveBackupService(
 
     /// <summary>Sorgt dafür, dass die Kopie eines Belegs in der Sicherung liegt und stimmt.</summary>
     /// <returns>Was aufgefallen ist (sonst nichts) und ob die Kopie in diesem Lauf neu entstanden ist.</returns>
-    private async Task<(string? Problem, bool IsNew)> CopyDocumentAsync(ArchiveDocument document, string copyPath, int turn, CancellationToken cancellationToken)
+    private async Task<(string? Problem, bool IsNew)> CopyDocumentAsync(ArchiveDocument document, string copyPath, bool verify, CancellationToken cancellationToken)
     {
         if (File.Exists(copyPath))
         {
             // Reihum nachrechnen, damit auch eine alte Kopie nicht unbemerkt verdirbt.
             var intact = new FileInfo(copyPath).Length == document.Size
-                         && (document.Id % VerifyCycle != turn || await HashAsync(copyPath, cancellationToken) == document.Sha256);
+                         && (!verify || await HashAsync(copyPath, cancellationToken) == document.Sha256);
             if (intact)
             {
                 return (null, false);
@@ -501,9 +575,29 @@ public sealed class ArchiveBackupService(
             return ("Die Datei im Archiv wurde verändert und nicht gesichert.", false);
         }
 
+        FlushToDisk(partial);
         MakeReadable(partial);
         File.Move(partial, copyPath);
         return (null, true);
+    }
+
+    /// <summary>
+    /// Wartet, bis die Datei wirklich auf dem Laufwerk ist: Die Begleitdatei verspricht, dass alles daliegt – auch wenn
+    /// gleich danach der Strom ausfällt oder jemand den Stick abzieht.
+    /// </summary>
+    private static void FlushToDisk(string path)
+    {
+        try
+        {
+            // Die Kopie erbt den Schreibschutz ihrer Quelle; ohne Schreibrecht lässt sich nichts hinausschreiben.
+            ArchiveStorage.Unprotect(path);
+            using var handle = File.OpenHandle(path, FileMode.Open, FileAccess.ReadWrite);
+            RandomAccess.FlushToDisk(handle);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            // Nicht jedes Netzlaufwerk kann das. Dann gilt, was das Betriebssystem ohnehin tut.
+        }
     }
 
     /// <summary>
@@ -519,9 +613,10 @@ public sealed class ArchiveBackupService(
         var days = new HashSet<string>(StringComparer.Ordinal);
         var months = new HashSet<string>(StringComparer.Ordinal);
         var hasComplete = false;
-        foreach (var snapshot in BackupLayout.Snapshots(target))
+        var states = BackupLayout.States(target);
+        foreach (var (snapshot, stamp, _) in states)
         {
-            if (BackupLayout.ReadStamp(snapshot) is not { } stamp)
+            if (stamp is null)
             {
                 // Nur wer wirklich keine (ganze) Begleitdatei hat, stammt von einem abgebrochenen Lauf. Lässt sie sich bloß
                 // gerade nicht lesen, bleibt der Stand.
@@ -558,7 +653,7 @@ public sealed class ArchiveBackupService(
             return;
         }
 
-        foreach (var snapshot in BackupLayout.Snapshots(target).Where(s => !keep.Contains(s)))
+        foreach (var snapshot in states.Select(s => s.Path).Where(s => !keep.Contains(s)))
         {
             DeleteQuietly(snapshot);
             DeleteQuietly(BackupLayout.StampPath(snapshot));
@@ -579,6 +674,16 @@ public sealed class ArchiveBackupService(
         {
             return false;
         }
+    }
+
+    /// <summary>Wie viel Platz das Ziel noch hat – im Test von Hand zu setzen.</summary>
+    internal Func<string, long?> FreeSpace { get; set; } = FreeBytes;
+
+    /// <summary>Hat das Ziel Platz für einen weiteren Stand? Lässt es sich nicht ermitteln, zeigt es der Versuch.</summary>
+    private bool HasRoom(string target, out long free)
+    {
+        free = FreeSpace(target) ?? long.MaxValue;
+        return DatabaseBytes() is not { } needed || free >= needed + TargetReserveBytes;
     }
 
     /// <summary>Freier Platz am Ziel; <c>null</c>, wenn er sich nicht ermitteln lässt (etwa bei einer Netzwerkfreigabe).</summary>
@@ -654,7 +759,8 @@ public sealed class ArchiveBackupService(
         text.Append("    docker compose run --rm -v \"/pfad/zu/dieser/sicherung:/sicherung:ro\" web --wiederherstellen /sicherung\r\n");
         text.Append("    docker compose start web\r\n\r\n");
         text.Append("Wiederhergestellt wird nur in einen leeren Datenordner – vorhandene Daten überschreibt der Befehl nie.\r\n");
-        text.Append("Er nimmt den neuesten Stand, rechnet am Ende jede Datei nach und sagt, ob alles da ist. Einen älteren\r\n");
+        text.Append("Steht RechnungsWerk auf diesem Rechner schon mit Daten, benenne vorher seinen Datenordner um.\r\n");
+        text.Append("Der Befehl nimmt den neuesten Stand, rechnet am Ende jede Datei nach und sagt, ob alles da ist. Einen älteren\r\n");
         text.Append($"Stand aus dem Ordner „{BackupLayout.DatabaseFolder}“ wählst du mit {StartCommandNames.Snapshot} <Dateiname> hinter dem Befehl.\r\n");
         text.Append("Danach: anmelden wie bisher und unter „Einstellungen“ das SMTP-Passwort, den Sicherungsordner, den\r\n");
         text.Append("Eingangsordner und die Adresse für das Siegel neu eintragen – sie werden aus Sicherheitsgründen nicht mit\r\n");
@@ -740,13 +846,18 @@ public static class ArchiveRestore
     public const string Applied = "Wiederhergestellt aus ";
 
     /// <summary>Vermerk für den nächsten Start: Der Datenbestand stammt aus einer Sicherung.</summary>
-    public sealed record Restored(string Snapshot, string? Seal, DateTime At);
+    /// <param name="Snapshot">Dateiname des Stands.</param>
+    /// <param name="Seal">Siegel des Protokolls darin.</param>
+    /// <param name="At">Zeitpunkt in UTC.</param>
+    /// <param name="Problems">Wie viele Dateien fehlten oder sich nicht lesen ließen. Dann darf der Befehl noch einmal kommen.</param>
+    public sealed record Restored(string Snapshot, string? Seal, DateTime At, int Problems = 0);
 
     /// <param name="source">Ordner der Sicherung.</param>
     /// <param name="paths">Der Datenordner, in den zurückgespielt wird.</param>
     /// <param name="snapshotName">Dateiname eines bestimmten Stands aus dem Ordner „datenbank“; sonst der jüngste lesbare.</param>
     public static (bool Ok, string Message) Run(string? source, DataPaths paths, string? snapshotName = null)
     {
+        source = FormRules.CleanFolder(source);
         if (string.IsNullOrWhiteSpace(source) || !Directory.Exists(source))
         {
             return (false, $"Bitte gib den Ordner der Sicherung an: {StartCommandNames.Restore} <Ordner>");
@@ -784,12 +895,13 @@ public static class ArchiveRestore
 
         // Ein abgebrochener Lauf darf fortgesetzt werden – der normale Start ist währenddessen gesperrt, gearbeitet hat
         // hier also niemand. Dann liegen schon Belegdateien da, und die Datenbank fehlt (sie kommt zuletzt) oder ist,
-        // wenn der Vermerk „wiederhergestellt“ schon liegt, der unberührte Stand aus der Sicherung. In jedem anderen
-        // Fall heißen Konten, Rechnungen oder Belege in der Datenbank: Hier wird gearbeitet.
+        // wenn der Vermerk „wiederhergestellt“ schon liegt, der unberührte Stand aus der Sicherung. Dasselbe gilt, wenn beim
+        // letzten Mal Dateien fehlten: Der erste Start räumt diesen Vermerk weg – liegt er noch, hat hier niemand gearbeitet.
+        // In jedem anderen Fall heißen Konten, Rechnungen oder Belege in der Datenbank: Hier wird gearbeitet.
         var running = Path.Combine(paths.Root, RunningFile);
         var done = Path.Combine(paths.Root, DoneFile);
         var resumed = File.Exists(running);
-        if (!(resumed && File.Exists(done)) && !IsFresh(paths, allowArchiveFiles: resumed))
+        if (!(File.Exists(done) && (resumed || ReadRestored(done) is { Problems: > 0 })) && !IsFresh(paths, allowArchiveFiles: resumed))
         {
             return (false, $"Der Datenordner {paths.Root} enthält bereits Daten. Wiederhergestellt wird nur in einen leeren Datenordner – so wird nie etwas überschrieben.");
         }
@@ -823,7 +935,7 @@ public static class ArchiveRestore
                         continue;
                     }
 
-                    if (!known.Contains(relative))
+                    if (!known.TryGetValue(relative, out var sha256))
                     {
                         later++;
                         continue;
@@ -832,7 +944,9 @@ public static class ArchiveRestore
                     var target = ArchiveStorage.Combine(paths.Archive, relative);
                     try
                     {
-                        if (File.Exists(target) && new FileInfo(target).Length == new FileInfo(file).Length)
+                        // Von einem früheren Versuch schon da? Die Länge allein sagt es nicht: Nach einem Stromausfall kann
+                        // eine Datei so groß sein wie das Original und trotzdem leer.
+                        if (File.Exists(target) && Sha256(target) == sha256)
                         {
                             continue;
                         }
@@ -867,7 +981,7 @@ public static class ArchiveRestore
 
             // Erst der Vermerk „wiederhergestellt“, dann die Datenbank, zuletzt der Vermerk „läuft“ weg: Liegt eine
             // Datenbank neben beiden Vermerken, ist sie immer die aus der Sicherung – der Start räumt dann nur noch auf.
-            File.WriteAllText(done, JsonSerializer.Serialize(new Restored(Path.GetFileName(snapshot), seal, DateTime.UtcNow), JournalWriter.Json));
+            File.WriteAllText(done, JsonSerializer.Serialize(new Restored(Path.GetFileName(snapshot), seal, DateTime.UtcNow, failures), JournalWriter.Json));
             File.Move(temp, paths.Database, overwrite: true);
             File.Delete(running);
 
@@ -898,6 +1012,12 @@ public static class ArchiveRestore
                 ? $"Nachgerechnet: {checkedFiles} Belege, alle Dateien vorhanden und unverändert."
                 : $"Nachgerechnet: {checkedFiles} Belege, {failures} Auffälligkeiten:");
             summary.Append(report);
+            if (failures > 0)
+            {
+                summary.AppendLine("Ließen sich Dateien nicht lesen (Kabel, Laufwerk, Netz), gib denselben Befehl noch einmal, bevor du RechnungsWerk "
+                                   + "startest: Was schon da ist, bleibt, nur das Fehlende wird noch einmal geholt.");
+            }
+
             summary.AppendLine("Starte RechnungsWerk und melde dich an wie bisher. SMTP-Passwort, Sicherungsordner, Eingangsordner und die Adresse für "
                                + "das Siegel trägst du unter „Einstellungen“ neu ein.");
             summary.AppendLine("Was nach diesem Stand geschah, fehlt. Hast du seither Rechnungen geschrieben, prüfe vor der nächsten die Nummer unter "
@@ -911,10 +1031,28 @@ public static class ArchiveRestore
         }
     }
 
-    /// <summary>Ablageorte aller Belege, die der Stand kennt und die noch nicht nach Fristende gelöscht sind.</summary>
-    private static HashSet<string> KnownFiles(string snapshot)
+    internal static Restored? ReadRestored(string file)
     {
-        var known = new HashSet<string>(StringComparer.Ordinal);
+        try
+        {
+            return JsonSerializer.Deserialize<Restored>(File.ReadAllText(file), JournalWriter.Json);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static string Sha256(string file)
+    {
+        using var stream = File.OpenRead(file);
+        return Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(stream));
+    }
+
+    /// <summary>Ablageorte aller Belege, die der Stand kennt und die noch nicht nach Fristende gelöscht sind, mit ihrer Prüfsumme.</summary>
+    private static Dictionary<string, string> KnownFiles(string snapshot)
+    {
+        var known = new Dictionary<string, string>(StringComparer.Ordinal);
         using var connection = BackupLayout.Open(snapshot, SqliteOpenMode.ReadOnly);
         if (!BackupLayout.HasTable(connection, "ArchiveDocuments"))
         {
@@ -922,11 +1060,11 @@ public static class ArchiveRestore
         }
 
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT StoragePath FROM ArchiveDocuments WHERE DisposedAt IS NULL";
+        command.CommandText = "SELECT StoragePath, Sha256 FROM ArchiveDocuments WHERE DisposedAt IS NULL";
         using var reader = command.ExecuteReader();
         while (reader.Read())
         {
-            known.Add(reader.GetString(0));
+            known[reader.GetString(0)] = reader.GetString(1);
         }
 
         return known;
@@ -974,8 +1112,7 @@ public static class ArchiveRestore
                     continue;
                 }
 
-                using var stream = File.OpenRead(file);
-                if (Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(stream)) != reader.GetString(2))
+                if (Sha256(file) != reader.GetString(2))
                 {
                     broken.Add($"Beleg {id}: Die Datei stimmt nicht mit ihrer Prüfsumme überein.");
                 }

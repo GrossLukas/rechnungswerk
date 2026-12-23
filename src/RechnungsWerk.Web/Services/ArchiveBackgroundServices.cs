@@ -7,18 +7,71 @@ using RechnungsWerk.Web.Infrastructure;
 namespace RechnungsWerk.Web.Services;
 
 /// <summary>
+/// Was in der Wartung zuletzt unerwartet gescheitert ist. Ohne das stünde es nur im Protokoll des Programms – und dass
+/// die tägliche Kontrolle seit Wochen abbricht, bemerkte niemand.
+/// </summary>
+public sealed class MaintenanceStatus
+{
+    private readonly Lock gate = new();
+    private readonly SortedDictionary<string, string> problems = new(StringComparer.Ordinal);
+
+    /// <summary>Wann die Wartung zuletzt durch war; vorher weiß niemand, was liegen geblieben ist.</summary>
+    public DateTime? LastRunAt { get; private set; }
+
+    public IReadOnlyList<string> Problems
+    {
+        get
+        {
+            lock (gate)
+            {
+                return problems.Values.ToList();
+            }
+        }
+    }
+
+    internal void Report(string step, string? problem)
+    {
+        lock (gate)
+        {
+            if (problem is null)
+            {
+                problems.Remove(step);
+            }
+            else
+            {
+                problems[step] = problem;
+            }
+        }
+    }
+
+    internal void Finished(DateTime at)
+    {
+        lock (gate)
+        {
+            LastRunAt = at;
+        }
+    }
+}
+
+/// <summary>
 /// Wartung des Archivs im Hintergrund. Gesichert wird, sobald etwas Neues da ist – nicht erst in der Nacht: Das
 /// Windows-Programm läuft oft nur, solange jemand daran arbeitet. Kontrolliert wird einmal am Tag, danach geht das Siegel
 /// raus. Jeder Schritt steht für sich; scheitert die Sicherung, weil die Platte noch nicht angeschlossen ist, kommt der
 /// nächste Versuch wenige Minuten später.
 /// </summary>
-public sealed class ArchiveMaintenanceService(IServiceScopeFactory scopes, TimeProvider time, ILogger<ArchiveMaintenanceService> logger) : BackgroundService
+public sealed class ArchiveMaintenanceService(IServiceScopeFactory scopes, MaintenanceStatus status, TimeProvider time, ILogger<ArchiveMaintenanceService> logger)
+    : BackgroundService
 {
     internal static readonly TimeSpan StartDelay = TimeSpan.FromMinutes(2);
     internal static readonly TimeSpan Interval = TimeSpan.FromMinutes(5);
 
     /// <summary>Nach einer gescheiterten Sicherung frühestens so viel später der nächste Versuch.</summary>
     internal static readonly TimeSpan BackupRetry = TimeSpan.FromMinutes(15);
+
+    /// <summary>Ließ sich das Siegel nicht versenden, kommt der nächste Versuch so viel später – nicht erst morgen.</summary>
+    internal static readonly TimeSpan SealRetry = TimeSpan.FromHours(1);
+
+    private DateTime? lastSealAttempt;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -45,66 +98,96 @@ public sealed class ArchiveMaintenanceService(IServiceScopeFactory scopes, TimeP
         }
     }
 
-    /// <summary>Führt aus, was fällig ist: erst sichern, dann kontrollieren.</summary>
+    /// <summary>Führt aus, was fällig ist: erst sichern, dann kontrollieren, dann das Siegel.</summary>
     /// <returns>Was gelaufen ist – für die Tests.</returns>
     internal async Task<(bool Backup, bool Check)> RunDueAsync(CancellationToken cancellationToken)
     {
         await using var scope = scopes.CreateAsyncScope();
         var services = scope.ServiceProvider;
         var settingsService = services.GetRequiredService<ArchiveSettingsService>();
-        var settings = await settingsService.GetAsync(cancellationToken);
+        var integrity = services.GetRequiredService<ArchiveIntegrityService>();
         var now = time.GetUtcNow().UtcDateTime;
 
+        await StepAsync("Protokoll", "Aufgehobene Einträge ließen sich nicht ins Protokoll schreiben", async () =>
+            await services.GetRequiredService<ArchiveLedger>().WritePendingAsync(cancellationToken));
+
+        await StepAsync("Aufräumen", "Zwischendateien des Archivs ließen sich nicht aufräumen", () =>
+        {
+            services.GetRequiredService<ArchiveStorage>().RemoveStaleTempFiles(now);
+            services.GetRequiredService<ArchiveExportService>().RemoveStaleFiles();
+            services.GetRequiredService<ExportTickets>().Forget(now - ArchiveExportService.StaleAfter);
+            return Task.CompletedTask;
+        });
+
+        var settings = await settingsService.GetAsync(cancellationToken);
         bool hasDocuments;
-        DateTime? lastChange;
+        long? lastChange;
         var dbFactory = services.GetRequiredService<IDbContextFactory<AppDbContext>>();
         await using (var db = await dbFactory.CreateDbContextAsync(cancellationToken))
         {
             hasDocuments = await db.ArchiveDocuments.AnyAsync(cancellationToken);
-            lastChange = await db.ArchiveJournal.AsNoTracking().Where(e => e.DocumentId != null).MaxAsync(e => (DateTime?)e.At, cancellationToken);
+            lastChange = await db.ArchiveJournal.AsNoTracking().Where(e => e.DocumentId != null).MaxAsync(e => (long?)e.Sequence, cancellationToken);
         }
-
-        services.GetRequiredService<ArchiveStorage>().RemoveStaleTempFiles(now);
-        services.GetRequiredService<ArchiveExportService>().RemoveStaleFiles();
-        services.GetRequiredService<ExportTickets>().Forget(now - ArchiveExportService.StaleAfter);
 
         // Jeder Schritt steht für sich: Scheitert die Sicherung an etwas Unerwartetem, läuft die Kontrolle trotzdem –
         // sie ist es, die sagt, was mit dem Archiv nicht stimmt.
-        var backedUp = false;
-        if (IsBackupDue(settings, lastChange, now))
-        {
-            try
-            {
-                await services.GetRequiredService<ArchiveBackupService>().RunAsync(Actor.System, cancellationToken);
-                backedUp = true;
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                logger.LogError(ex, "Die Sicherung des Archivs ist fehlgeschlagen");
-            }
-        }
+        var backedUp = IsBackupDue(settings, lastChange, now)
+            && await StepAsync("Sicherung", "Die Sicherung des Archivs ist abgebrochen", async () =>
+                await services.GetRequiredService<ArchiveBackupService>().RunAsync(Actor.System, cancellationToken));
 
         // Wer das Archiv nicht nutzt, bekommt auch keine täglichen Einträge ins Protokoll.
-        var checkedNow = false;
-        if (hasDocuments && IsDue(settings.LastIntegrityAt, now))
-        {
-            await services.GetRequiredService<ArchiveService>().RemoveDisposedFilesAsync(cancellationToken);
-            var report = (await services.GetRequiredService<ArchiveIntegrityService>().CheckAsync(Actor.System, cancellationToken))!;
-            checkedNow = true;
-            if (!string.IsNullOrWhiteSpace(settings.SealRecipient))
+        var checkedNow = hasDocuments && IsDue(settings.LastIntegrityAt, now)
+            && await StepAsync("Kontrolle", "Die tägliche Kontrolle des Archivs ist abgebrochen", async () =>
             {
-                await services.GetRequiredService<ArchiveSealMailer>().SendAsync(settings.SealRecipient, report, cancellationToken);
-            }
+                await services.GetRequiredService<ArchiveService>().RemoveDisposedFilesAsync(cancellationToken);
+                await integrity.CheckAsync(Actor.System, cancellationToken);
+            });
+
+        // Eigener Termin statt „gleich nach der Kontrolle“: Lief sie heute schon von Hand, oder war der Mailserver gerade
+        // nicht zu erreichen, geht das Siegel trotzdem noch raus.
+        settings = await settingsService.GetAsync(cancellationToken);
+        if (!string.IsNullOrWhiteSpace(settings.SealRecipient) && IsSealDue(settings, lastSealAttempt, now))
+        {
+            await StepAsync("Siegel", "Das Siegel ließ sich nicht versenden", async () =>
+            {
+                if (await integrity.LastAsync(cancellationToken) is { Seal: not null } report)
+                {
+                    lastSealAttempt = now;
+                    await services.GetRequiredService<ArchiveSealMailer>().SendAsync(settings.SealRecipient, report, cancellationToken);
+                }
+            });
         }
 
+        status.Finished(now);
         return (backedUp, checkedNow);
+    }
+
+    /// <summary>Führt einen Schritt aus und hält fest, wenn er unerwartet scheitert – die übrigen laufen trotzdem.</summary>
+    /// <returns>Ob er durchgelaufen ist.</returns>
+    private async Task<bool> StepAsync(string step, string failure, Func<Task> work)
+    {
+        try
+        {
+            await work();
+            status.Report(step, null);
+            return true;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogError(ex, "Wartung des Archivs, Schritt {Step}", step);
+            status.Report(step, $"{failure}: {ex.Message.ReplaceLineEndings(" ").Trim()}");
+            return false;
+        }
     }
 
     /// <summary>
     /// Sicherung fällig, wenn ein Ordner eingestellt ist und seit der letzten gelungenen etwas am Archiv geschah oder ein
     /// Tag vergangen ist. Nach einem Fehlschlag wird nicht sofort, aber bald wieder versucht.
     /// </summary>
-    internal static bool IsBackupDue(ArchiveSettings settings, DateTime? lastChangeUtc, DateTime nowUtc)
+    /// <param name="settings">Stand der letzten Läufe.</param>
+    /// <param name="lastChange">Nummer des letzten Protokolleintrags, der einen Beleg betrifft.</param>
+    /// <param name="nowUtc">Jetzt.</param>
+    internal static bool IsBackupDue(ArchiveSettings settings, long? lastChange, DateTime nowUtc)
     {
         if (string.IsNullOrWhiteSpace(settings.BackupFolder))
         {
@@ -123,15 +206,20 @@ public sealed class ArchiveMaintenanceService(IServiceScopeFactory scopes, TimeP
             // kopieren: erst wieder, wenn im Archiv etwas geschehen oder ein Tag vergangen ist.
             if (settings.LastBackupSummary is not (ArchiveBackupService.TargetMissing or ArchiveBackupService.MarkerMissing))
             {
-                return lastChangeUtc > failedAt || nowUtc - failedAt > TimeSpan.FromHours(24);
+                return lastChange > (settings.LastBackupAttemptSequence ?? 0) || nowUtc - failedAt > TimeSpan.FromHours(24);
             }
         }
 
         return settings.LastBackupSuccessAt is not { } success
-               || lastChangeUtc > success
+               || lastChange > (settings.LastBackupSequence ?? 0)
                || nowUtc - success > TimeSpan.FromHours(24)
                || nowUtc < success;
     }
+
+    /// <summary>Einmal am Tag wie die Kontrolle; nach einem Fehlschlag stündlich, bis es klappt.</summary>
+    internal static bool IsSealDue(ArchiveSettings settings, DateTime? lastAttemptUtc, DateTime nowUtc) =>
+        IsDue(settings.LastSealAt, nowUtc)
+        && (settings.LastSealError is null || lastAttemptUtc is not { } attempt || nowUtc - attempt >= SealRetry || nowUtc < attempt);
 
     /// <summary>Fällig, wenn heute (deutsche Zeit) ab zwei Uhr noch nicht gelaufen – oder seit mehr als 26 Stunden nicht.</summary>
     internal static bool IsDue(DateTime? lastUtc, DateTime nowUtc)
@@ -218,11 +306,7 @@ public sealed class ArchiveSealMailer(
             return ServiceResult.Fail(ex.Message);
         }
 
-        if (await ledger.ClockProblemAsync(cancellationToken) is null)
-        {
-            await ledger.AppendAsync(Actor.System, ArchiveAction.SealSent, new { recipient = recipient.Trim(), seal = report.Seal }, cancellationToken);
-        }
-
+        await ledger.AppendOrDeferAsync(Actor.System, ArchiveAction.SealSent, new { recipient = recipient.Trim(), seal = report.Seal }, cancellationToken);
         return ServiceResult.Ok();
     }
 }

@@ -91,8 +91,8 @@ public sealed class ArchiveSettingsService(IDbContextFactory<AppDbContext> dbFac
 
         var problems = ModelCheck.Validate(form);
         var current = await GetAsync(cancellationToken);
-        var backupFolder = FormRules.Clean(form.BackupFolder);
-        var watchFolder = FormRules.Clean(form.WatchFolder);
+        var backupFolder = FormRules.CleanFolder(form.BackupFolder);
+        var watchFolder = FormRules.CleanFolder(form.WatchFolder);
         var backupChanges = !SamePath(current.BackupFolder, backupFolder);
 
         // Derselbe Pfad, aber ein anderer Datenträger (Ersatzplatte, neu formatiert): Hat die letzte Sicherung genau das
@@ -183,13 +183,21 @@ public sealed class ArchiveSettingsService(IDbContextFactory<AppDbContext> dbFac
             Change("backupFolder", settings.BackupFolder, backupFolder, () => settings.BackupFolder = backupFolder);
             Change("watchFolderEnabled", settings.WatchFolderEnabled, form.WatchFolderEnabled, () => settings.WatchFolderEnabled = form.WatchFolderEnabled);
             Change("watchFolder", settings.WatchFolder, watchFolder, () => settings.WatchFolder = watchFolder);
-            Change("sealRecipient", settings.SealRecipient, sealRecipient, () => settings.SealRecipient = sealRecipient);
+            Change("sealRecipient", settings.SealRecipient, sealRecipient, () =>
+            {
+                settings.SealRecipient = sealRecipient;
+                // Neue Adresse: Sie bekommt das Siegel bald – so zeigt sich auch gleich, ob sie stimmt.
+                settings.LastSealAt = null;
+                settings.LastSealError = null;
+            });
             if (backupChanges || targetReplaced)
             {
                 settings.BackupMarker = marker;
                 // Neues Ziel: Die Angaben zur letzten Sicherung gehören zum alten.
                 settings.LastBackupAt = null;
                 settings.LastBackupSuccessAt = null;
+                settings.LastBackupSequence = null;
+                settings.LastBackupAttemptSequence = null;
                 settings.LastBackupOk = null;
                 settings.LastBackupSummary = null;
             }
@@ -197,11 +205,6 @@ public sealed class ArchiveSettingsService(IDbContextFactory<AppDbContext> dbFac
             if (targetReplaced)
             {
                 changes["backupTarget"] = ["anderer Datenträger", backupFolder];
-            }
-
-            if (sealRecipient is null)
-            {
-                settings.LastSealError = null;
             }
 
             if (changes.Count > 0)

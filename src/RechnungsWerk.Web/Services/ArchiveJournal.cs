@@ -40,7 +40,7 @@ public sealed class ArchiveClockException(string message) : Exception(message);
 /// Protokolleintrag. Ein Prozess, eine SQLite-Datei – das Tor hält die Kette des Protokolls lückenlos; die Datenbank
 /// lehnt außerdem jeden Eintrag ab, der nicht genau an den letzten anschließt.
 /// </summary>
-public sealed class ArchiveLedger(IDbContextFactory<AppDbContext> dbFactory, TimeProvider time, ArchiveOptions options)
+public sealed class ArchiveLedger(IDbContextFactory<AppDbContext> dbFactory, TimeProvider time, ArchiveOptions options, PendingEntries pending)
 {
     private static readonly SemaphoreSlim Gate = new(1, 1);
 
@@ -94,6 +94,57 @@ public sealed class ArchiveLedger(IDbContextFactory<AppDbContext> dbFactory, Tim
         }, cancellationToken);
 
     /// <summary>
+    /// Für etwas, das schon geschehen ist oder jetzt geschehen muss: Traut das Protokoll der Uhr gerade nicht, wird der
+    /// Eintrag aufgehoben und nachgetragen, sobald sie wieder stimmt (<see cref="WritePendingAsync"/>).
+    /// </summary>
+    public async Task AppendOrDeferAsync(Actor actor, ArchiveAction action, object data, CancellationToken cancellationToken = default)
+    {
+        if (await ClockProblemAsync(cancellationToken) is null)
+        {
+            await AppendAsync(actor, action, data, cancellationToken);
+        }
+        else
+        {
+            Defer(actor, action, data);
+        }
+    }
+
+    /// <summary>Hebt einen Eintrag auf, bis das Protokoll der Uhr wieder traut.</summary>
+    public void Defer(Actor actor, ArchiveAction action, object data) => pending.Add(actor, action, data, Now);
+
+    /// <summary>
+    /// Trägt aufgehobene Einträge nach – nie, solange die Uhr fraglich ist: Ein nachgetragener Eintrag soll kein falsches
+    /// Datum bestätigen. Jeder nennt, was die Uhr zeigte, als es geschah.
+    /// </summary>
+    public async Task WritePendingAsync(CancellationToken cancellationToken = default)
+    {
+        if (!pending.Any || await ClockProblemAsync(cancellationToken) is not null)
+        {
+            return;
+        }
+
+        var entries = pending.Read();
+        await RunAsync(async (db, journal) =>
+        {
+            foreach (var entry in entries)
+            {
+                // Endete der letzte Versuch zwischen dem Festschreiben und dem Entfernen aus der Datei, steht er schon da.
+                if (await db.ArchiveJournal.AnyAsync(e => e.Action == entry.Action && e.DataJson != null && e.DataJson.Contains(entry.Id), cancellationToken))
+                {
+                    continue;
+                }
+
+                entry.Data[PendingEntries.ClockProperty] = entry.Clock.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
+                entry.Data[PendingEntries.IdProperty] = entry.Id;
+                await journal.AppendAsync(new Actor(entry.Actor, UserRole.Admin), entry.Action, entry.Data, cancellationToken);
+            }
+
+            return true;
+        }, cancellationToken);
+        pending.Remove(entries.Select(e => e.Id).ToList());
+    }
+
+    /// <summary>
     /// Sagt, warum das Archiv der Uhr gerade nicht traut – oder <c>null</c>, wenn alles passt. Dienste fragen vorher,
     /// damit aus einer falschen Uhr eine verständliche Meldung wird und kein Abbruch mitten in der Arbeit.
     /// </summary>
@@ -120,7 +171,7 @@ public sealed class ArchiveLedger(IDbContextFactory<AppDbContext> dbFactory, Tim
             return ServiceResult.Fail(ArchiveClock.Problem(Now, null, options)!);
         }
 
-        return await RunAsync(async (db, journal) =>
+        var result = await RunAsync(async (db, journal) =>
         {
             if (!await ArchiveService.IsStillAdminAsync(db, actor, cancellationToken))
             {
@@ -131,6 +182,12 @@ public sealed class ArchiveLedger(IDbContextFactory<AppDbContext> dbFactory, Tim
                 new { previous = journal.LastAt?.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) }, cancellationToken);
             return ServiceResult.Ok();
         }, cancellationToken);
+        if (result.Succeeded)
+        {
+            await WritePendingAsync(cancellationToken);
+        }
+
+        return result;
     }
 }
 
@@ -360,6 +417,10 @@ public static class JournalText
         ArchiveAction.ImportFinished => "Bestand übernommen",
         ArchiveAction.BackupFailed => "Sicherung fehlgeschlagen",
         ArchiveAction.StraySetAside => "Datei ohne Beleg aussortiert",
+        ArchiveAction.ImportStarted => "Übernahme des Bestands begonnen",
+        ArchiveAction.LossConfirmed => "Verlust der Datei bestätigt",
+        ArchiveAction.CompanyChanged => "Firmendaten geändert",
+        ArchiveAction.MailSettingsChanged => "Versand geändert",
         _ => action.ToString(),
     };
 
@@ -369,7 +430,8 @@ public static class JournalText
     /// </summary>
     public static bool IsAdministrative(ArchiveAction action) => action is ArchiveAction.SettingsChanged or ArchiveAction.UserCreated
         or ArchiveAction.UserChanged or ArchiveAction.PasswordReset or ArchiveAction.BackupCreated or ArchiveAction.BackupRestarted
-        or ArchiveAction.SealSent or ArchiveAction.DataRestored or ArchiveAction.ImportFinished or ArchiveAction.BackupFailed;
+        or ArchiveAction.SealSent or ArchiveAction.DataRestored or ArchiveAction.ImportStarted or ArchiveAction.ImportFinished or ArchiveAction.BackupFailed
+        or ArchiveAction.MailSettingsChanged;
 
     /// <summary>Einzelheiten des Eintrags in einer Zeile; leer, wenn der Titel alles sagt.</summary>
     public static string Details(ArchiveJournalEntry entry)
@@ -383,39 +445,51 @@ public static class JournalText
         {
             using var document = JsonDocument.Parse(entry.DataJson);
             var data = document.RootElement;
-            return entry.Action switch
-            {
-                ArchiveAction.DocumentArchived => Join(Text(data, "file"), KindLabel(Text(data, "kind")), SourceLabel(Text(data, "source")),
-                    Text(data, "retainUntil") is { } until ? $"Aufbewahrung bis {German(until)}" : null),
-                ArchiveAction.DetailsChanged or ArchiveAction.SettingsChanged or ArchiveAction.UserChanged => Changes(data),
-                ArchiveAction.Voided => Text(data, "reason") ?? "",
-                ArchiveAction.RetentionExtended => Join($"{German(Text(data, "from"))} → {German(Text(data, "to"))}", Text(data, "reason")),
-                ArchiveAction.Validated => data.TryGetProperty("acceptable", out var ok) && ok.ValueKind == JsonValueKind.True
-                    ? Join("gültig", Count(data, "warnings", "Warnung", "Warnungen"))
-                    : Join("nicht gültig", Count(data, "errors", "Fehler", "Fehler"), Count(data, "warnings", "Warnung", "Warnungen")),
-                ArchiveAction.Exported => Join(Period(Text(data, "from"), Text(data, "to")), Count(data, "documents", "Beleg", "Belege")),
-                ArchiveAction.IntegrityChecked => Join(Count(data, "documents", "Beleg", "Belege"),
-                    Number(data, "problems") is > 0 and var problems ? (problems == 1 ? "1 Auffälligkeit" : $"{problems} Auffälligkeiten") : "in Ordnung"),
-                ArchiveAction.BackupCreated or ArchiveAction.BackupFailed => Join(Text(data, "target"), Text(data, "result")),
-                ArchiveAction.SealSent => Text(data, "recipient") ?? "",
-                ArchiveAction.GuardsRestored => Text(data, "guards") ?? "",
-                ArchiveAction.DataRestored => Join(Text(data, "snapshot"), Text(data, "seal") is { } restoredSeal ? $"Siegel {restoredSeal}" : null),
-                ArchiveAction.BackupRestarted => Text(data, "target") ?? "",
-                ArchiveAction.FileRestored => Text(data, "from") ?? "",
-                ArchiveAction.StraySetAside => Join(Text(data, "path"), Text(data, "sha256") is { } strayHash ? $"SHA-256 {strayHash}" : null),
-                ArchiveAction.UserCreated => Join(Text(data, "email"), RoleLabel(Text(data, "role"))),
-                ArchiveAction.PasswordReset => Text(data, "email") ?? "",
-                ArchiveAction.ImportFinished => Join(Text(data, "folder"), Count(data, "archived", "archiviert", "archiviert"),
-                    Count(data, "duplicates", "schon vorhanden", "schon vorhanden"), Count(data, "rejected", "abgelehnt", "abgelehnt"),
-                    data.TryGetProperty("complete", out var complete) && complete.ValueKind == JsonValueKind.False ? "nicht zu Ende gelaufen" : null),
-                _ => "",
-            };
+            return Join(Describe(entry.Action, data), Deferred(data));
         }
         catch (JsonException)
         {
             return "";
         }
     }
+
+    /// <summary>Nachgetragen, weil das Protokoll der Uhr damals nicht traute – dann zeigt der Eintrag, wo sie stand.</summary>
+    private static string? Deferred(JsonElement data) =>
+        DateTime.TryParseExact(Text(data, PendingEntries.ClockProperty), "yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture,
+            DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var clock)
+            ? $"nachgetragen, die Uhr stand auf {Display.Timestamp(clock)}"
+            : null;
+
+    private static string Describe(ArchiveAction action, JsonElement data) => action switch
+    {
+        ArchiveAction.DocumentArchived => Join(Text(data, "file"), KindLabel(Text(data, "kind")), SourceLabel(Text(data, "source")),
+            Text(data, "retainUntil") is { } until ? $"Aufbewahrung bis {German(until)}" : null),
+        ArchiveAction.DetailsChanged or ArchiveAction.SettingsChanged or ArchiveAction.UserChanged or ArchiveAction.CompanyChanged
+            or ArchiveAction.MailSettingsChanged => Changes(data),
+        ArchiveAction.Voided or ArchiveAction.LossConfirmed => Text(data, "reason") ?? "",
+        ArchiveAction.RetentionExtended => Join($"{German(Text(data, "from"))} → {German(Text(data, "to"))}", Text(data, "reason")),
+        ArchiveAction.Validated => Flag(data, "acceptable") == true
+            ? Join("gültig", Count(data, "warnings", "Warnung", "Warnungen"))
+            : Join("nicht gültig", Count(data, "errors", "Fehler", "Fehler"), Count(data, "warnings", "Warnung", "Warnungen")),
+        ArchiveAction.Exported => Join(Period(Text(data, "from"), Text(data, "to")), Count(data, "documents", "Beleg", "Belege"),
+            Count(data, "missing", "Datei fehlte oder war verändert", "Dateien fehlten oder waren verändert")),
+        ArchiveAction.IntegrityChecked => Join(Count(data, "documents", "Beleg", "Belege"),
+            Number(data, "problems") is > 0 and var problems ? (problems == 1 ? "1 Auffälligkeit" : $"{problems} Auffälligkeiten") : "in Ordnung"),
+        ArchiveAction.BackupCreated or ArchiveAction.BackupFailed => Join(Text(data, "target"), Text(data, "result")),
+        ArchiveAction.SealSent => Text(data, "recipient") ?? "",
+        ArchiveAction.GuardsRestored => Join(Text(data, "guards"), Flag(data, "afterUpdate") == true ? "nach einem unterbrochenen Update" : null),
+        ArchiveAction.DataRestored => Join(Text(data, "snapshot"), Text(data, "seal") is { } restoredSeal ? $"Siegel {restoredSeal}" : null),
+        ArchiveAction.BackupRestarted => Text(data, "target") ?? "",
+        ArchiveAction.FileRestored => Text(data, "from") ?? "",
+        ArchiveAction.StraySetAside => Join(Text(data, "path"), Text(data, "sha256") is { } strayHash ? $"SHA-256 {strayHash}" : null),
+        ArchiveAction.UserCreated => Join(Text(data, "email"), RoleLabel(Text(data, "role"))),
+        ArchiveAction.PasswordReset => Text(data, "email") ?? "",
+        ArchiveAction.ImportStarted => Join(Text(data, "folder"), Count(data, "files", "Datei", "Dateien")),
+        ArchiveAction.ImportFinished => Join(Text(data, "folder"), Count(data, "archived", "archiviert", "archiviert"),
+            Count(data, "duplicates", "schon vorhanden", "schon vorhanden"), Count(data, "rejected", "abgelehnt", "abgelehnt"),
+            Count(data, "skipped", "übergangen", "übergangen"), Flag(data, "complete") == false ? "nicht zu Ende gelaufen" : null),
+        _ => "",
+    };
 
     private static string Changes(JsonElement data)
     {
@@ -509,6 +583,10 @@ public static class JournalText
     };
 
     private static string? RoleLabel(string? role) => Enum.TryParse<UserRole>(role, out var parsed) ? parsed.Label() : role;
+
+    private static bool? Flag(JsonElement data, string name) => data.TryGetProperty(name, out var value)
+        ? value.ValueKind switch { JsonValueKind.True => true, JsonValueKind.False => false, _ => null }
+        : null;
 
     private static string? Text(JsonElement data, string name) =>
         data.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;

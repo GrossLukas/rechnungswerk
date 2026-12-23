@@ -55,10 +55,30 @@ internal sealed class ArchiveTestHost : IDisposable
     private readonly IServiceScope scope;
 
     public ArchiveTestHost(DateTimeOffset? now = null, ArchiveOptions? options = null, bool seedUsers = true)
-    {
         // Neben den Testprogrammen statt im Temp-Ordner: Dort lehnt die Anwendung Sicherungsordner zu Recht ab.
-        Folder = Path.Combine(AppContext.BaseDirectory, "testdaten", Guid.NewGuid().ToString("N"));
-        Paths = new DataPaths(Path.Combine(Folder, "daten"));
+        : this(Path.Combine(AppContext.BaseDirectory, "testdaten", Guid.NewGuid().ToString("N")), "daten", now, options)
+    {
+        using (var db = CreateDb())
+        {
+            db.Database.Migrate();
+            ArchiveGuards.EnsureAsync(db).GetAwaiter().GetResult();
+        }
+
+        if (seedUsers)
+        {
+            AddUser(Admin);
+            AddUser(Accountant);
+            AddUser(Reader);
+        }
+    }
+
+    /// <summary>Ein vorhandener Datenordner – etwa einer, in den gerade eine Sicherung zurückgespielt wurde.</summary>
+    public static ArchiveTestHost Open(string dataFolder, DateTimeOffset now) => new(dataFolder, "", now, null);
+
+    private ArchiveTestHost(string folder, string data, DateTimeOffset? now, ArchiveOptions? options)
+    {
+        Folder = folder;
+        Paths = new DataPaths(Path.Combine(Folder, data));
         Clock = new TestClock(now ?? new DateTimeOffset(2026, 12, 22, 9, 0, 0, TimeSpan.Zero));
 
         var services = new ServiceCollection();
@@ -88,10 +108,12 @@ internal sealed class ArchiveTestHost : IDisposable
         services.AddSingleton<SmtpMailSender>();
         services.AddSingleton(Validator);
         services.AddSingleton(sp => new KositValidatorClient(new HttpClient(), sp.GetRequiredService<ValidatorOptions>(), NullLogger<KositValidatorClient>.Instance));
+        services.AddSingleton<PendingEntries>();
         services.AddSingleton<ArchiveLedger>();
         services.AddSingleton<ArchiveFileInspector>();
         services.AddSingleton<ArchiveStorage>();
         services.AddSingleton<WatchFolderStatus>();
+        services.AddSingleton<MaintenanceStatus>();
         services.AddSingleton<ExportTickets>();
         services.AddScoped<InvoiceService>();
         services.AddScoped<SmtpSettingsService>();
@@ -111,19 +133,6 @@ internal sealed class ArchiveTestHost : IDisposable
         services.AddSingleton<ArchiveImportService>();
         provider = services.BuildServiceProvider();
         scope = provider.CreateScope();
-
-        using (var db = CreateDb())
-        {
-            db.Database.Migrate();
-            ArchiveGuards.EnsureAsync(db).GetAwaiter().GetResult();
-        }
-
-        if (seedUsers)
-        {
-            AddUser(Admin);
-            AddUser(Accountant);
-            AddUser(Reader);
-        }
     }
 
     public string Folder { get; }
