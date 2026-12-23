@@ -147,6 +147,14 @@ jobs:
             return 1
           }
           setup_code() { docker compose exec -T web cat /data/setup-code.txt; }
+          # Der HTTPS-Proxy braucht Port 443. Auf dem CI-Rechner war er schon einmal für einen Moment belegt: nachsehen, wovon,
+          # und es noch einmal versuchen.
+          up_with_proxy() {
+            docker compose up -d && return 0
+            sudo ss -ltnp 'sport = :443'
+            sleep 10
+            docker compose up -d
+          }
           in_browser() {
             RECHNUNGSWERK_APP_URL=${2:-http://localhost:8080/} dotnet test tests/RechnungsWerk.Tests --configuration Release --no-build \
               --filter "FullyQualifiedName~FirstDayTests.$1" -- RunConfiguration.TreatNoTestsAsError=true
@@ -224,14 +232,14 @@ jobs:
           sed -n '/^### HTTPS$/,/^### /{/^```yaml$/,/^```$/{/^```/!p}}' README.md > docker-compose.override.yml
           grep -F -- '--from rechnungen.example.org ' docker-compose.override.yml
           sed -i 's/--from rechnungen.example.org /--from localhost /' docker-compose.override.yml
-          docker compose up -d
+          up_with_proxy
           wait_for_web
           curl -fsSk --retry 10 --retry-all-errors -o /dev/null https://localhost/anmelden
           in_browser Everything_is_still_there https://localhost/
 
           # Neuer Rechner, Passwort vergessen: Die Befehle stehen in der LIESMICH.txt der Sicherung und in der Anleitung.
           docker compose down --volumes
-          docker compose up -d
+          up_with_proxy
           wait_for_web
           docker compose stop web
           restore_archive=$(grep -F 'docker compose run' "$backup_folder/LIESMICH.txt" | tr -d '\r')
