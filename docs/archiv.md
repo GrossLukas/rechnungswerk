@@ -38,10 +38,13 @@ Du hast schon Rechnungen aus den letzten Jahren in einem Ordner liegen? Ein Admi
 Zug: **Einstellungen → Archiv → Vorhandene Rechnungen übernehmen**.
 
 1. Trag den Ordner ein, zum Beispiel `C:\Buchhaltung\Rechnungen`. Unterordner gehören dazu.
-2. **Prüfen** zählt, was dort liegt: wie viele Dateien übernommen würden und wie viele nicht – weil sie ein anderes
-   Format haben, größer als 25 MB oder leer sind. Dabei ändert sich noch nichts.
+2. **Prüfen** zählt, was dort liegt: wie viele Dateien übernommen würden und welche nicht – weil sie ein anderes
+   Format haben, größer als 25 MB oder leer sind. Dabei ändert sich noch nichts. Auch Verknüpfungen, Ordner, die sich
+   nicht lesen lassen, und zu wenig Speicherplatz stehen schon hier.
 3. Passt die Zahl, bestätige mit deinem Passwort. Die Übernahme läuft im Hintergrund weiter, auch wenn du die Seite
    schließt; den Stand siehst du, wenn du sie wieder öffnest.
+4. **Liste speichern** gibt dir zu jeder Datei, die nicht oder nur mit Vorbehalt übernommen wurde, Name und Grund. Heb
+   die Liste zu deinen Unterlagen auf: Was darin steht, liegt nicht im Archiv.
 
 Was du dazu wissen solltest:
 
@@ -54,8 +57,8 @@ Was du dazu wissen solltest:
   vorkommen.
 - **Der Bestand gilt als erledigt.** Er steht nicht unter „Angaben fehlen“ und „Nicht gebucht“, sondern trägt den
   Zustand **Bestand**. Angaben kannst du trotzdem jederzeit nachtragen.
-- **Nichts kommt doppelt.** Bricht die Übernahme ab oder kommen später Dateien dazu, startest du sie einfach noch
-  einmal: Was schon im Archiv liegt, erkennt RechnungsWerk an der Prüfsumme.
+- **Nichts kommt doppelt.** Bricht die Übernahme ab – die Seite sagt dir das – oder kommen später Dateien dazu,
+  startest du sie einfach noch einmal: Was schon im Archiv liegt, erkennt RechnungsWerk an der Prüfsumme.
 - **Die Frist beginnt mit dem Archivieren**, nicht mit dem Rechnungsdatum. Eine Rechnung von 2021 bleibt also länger
   im Archiv, als das Gesetz verlangt. Kürzer als verlangt wird es so nie.
 - **Was übernommen ist, bleibt.** Sieh dir die Zahl beim Prüfen an, bevor du bestätigst. Ein ganzes Laufwerk nimmt
@@ -72,13 +75,16 @@ Datei im Archiv landet. Einschalten kann das ein Administrator unter **Einstellu
 - Was sich nicht archivieren lässt, bleibt liegen oder kommt nach `fehler`: ein Format, das kein Beleg sein kann, oder
   eine Datei, deren Ende fehlt (abgebrochene Übertragung). Im Archiv steht dann oben ein Hinweis, und unter
   **Archiv → Kontrolle** steht, welche Datei es war und warum. Ändert sich die Datei, sieht RechnungsWerk sie neu an.
+- Eine Datei, die du im Archiv als irrtümlich markiert hast, kommt auch dann nicht zurück, wenn sie noch einmal im
+  Ordner landet.
 - Gelesen werden nur Dateien direkt im Ordner, keine Unterordner. Sind `archiviert` oder `fehler` Verknüpfungen an
   einen anderen Ort, übernimmt RechnungsWerk nichts, bis dort wieder gewöhnliche Ordner liegen.
 
 ## Wiederfinden
 
 Die Suche über der Liste findet Lieferant oder Kunde, Rechnungsnummer, Betrag, Dateiname und Notiz – bei übernommenen
-Belegen auch den Unterordner, aus dem sie stammen. Daneben wählst du aus: alle, Angaben fehlen, nicht gebucht, gebucht,
+Belegen auch den Unterordner, aus dem sie stammen. Groß oder klein und die Schreibweise der Umlaute sind egal: „Müller“
+findest du auch mit „mueller“ und „muller“. Daneben wählst du aus: alle, Angaben fehlen, nicht gebucht, gebucht,
 irrtümlich – und das Jahr.
 
 Am Beleg siehst du die Datei selbst: PDF, JPG und PNG neben den Angaben (auf schmalen Bildschirmen über **Vorschau
@@ -120,16 +126,23 @@ Wie lange du was aufbewahren musst, klärst du mit deiner Steuerberatung. Für R
 ## Protokoll, Kontrolle und Siegel
 
 **Protokoll:** Unter **Archiv → Protokoll** steht lückenlos, was geschehen ist: archiviert, geändert, gebucht,
-exportiert, kontrolliert, gesichert, Einstellungen und Benutzer geändert. Jeder Eintrag trägt die Prüfsumme seines
-Vorgängers. Fehlt ein Eintrag oder wurde einer verändert, passt die Kette nicht mehr.
+exportiert, kontrolliert, gesichert, Firmendaten, Versand, Einstellungen und Benutzer geändert – mit altem und neuem
+Wert. Von Passwörtern steht dort nur, dass sie neu gesetzt wurden. Jeder Eintrag trägt die Prüfsumme seines Vorgängers.
+Fehlt ein Eintrag oder wurde einer verändert, passt die Kette nicht mehr.
 
 **Kontrolle:** RechnungsWerk rechnet einmal am Tag alles nach, solange es läuft – jede Datei gegen ihre Prüfsumme,
 jeden Beleg gegen das Protokoll, das Protokoll gegen sich selbst. Unter **Archiv → Kontrolle** siehst du das Ergebnis
 und startest die Kontrolle von Hand. Findet sie etwas, steht es im Archiv ganz oben. Von Hand geht es alle zehn
 Minuten neu – nach einer Kontrolle mit Auffälligkeiten oder einer Änderung im Archiv schon früher.
 
-Fehlt eine Datei oder ist sie beschädigt, leg sie aus der Sicherung noch einmal ins Archiv: Stimmt ihre Prüfsumme,
-setzt RechnungsWerk sie wieder ein. Liegt im Archivordner eine Datei, zu der es keinen Beleg gibt – etwa nach einem
+**Fehlt eine Datei oder ist sie beschädigt?** Öffne den Beleg. Liegt im Sicherungsordner eine Kopie, setzt **Aus der
+Sicherung einsetzen** sie zurück. Hast du die Datei noch woanders, leg sie einfach noch einmal ins Archiv. In beiden
+Fällen zählt die Prüfsumme: Nur wenn sie stimmt, kommt die Datei wieder an ihren Platz. Ist sie nirgends mehr
+aufzutreiben, bestätigt ein Administrator den Verlust am Beleg unter **Weitere Aktionen** und nennt den Grund. Der Beleg
+bleibt mit seinen Angaben stehen; Kontrolle, Sicherung und Export nennen ihn dann nur noch, statt jedes Mal daran zu
+scheitern.
+
+Liegt im Archivordner eine Datei, zu der es keinen Beleg gibt – etwa nach einem
 Absturz mitten im Archivieren –, kann ein Administrator sie auf der Seite **Kontrolle** als Beleg übernehmen. Was kein
 Beleg sein kann, sortiert er dort aus: Die Datei wandert aus dem Archivordner in den Ordner `aussortiert` im
 Datenordner, und im Protokoll steht, was es war. Gelöscht wird dabei nichts.
@@ -146,6 +159,10 @@ Unter **Archiv → Export** wählst du Jahr, Zeitraum und Richtung und bekommst 
 Originalformat, eine Belegliste und das Protokoll als CSV (öffnen sich in Excel und LibreOffice), die Prüfsummen und
 eine Erklärung. Das ist das Paket für die Steuerberatung oder eine Betriebsprüfung. Je Konto liegt immer nur ein
 Export zum Herunterladen bereit; ein neuer ersetzt den vorigen.
+
+Fehlt die Datei eines Belegs oder wurde sie verändert, hält der Export an und nennt den Beleg. Du entscheidest, ob du ihn
+erst in Ordnung bringst oder ohne diese Datei exportierst. Dann steht der Beleg trotzdem in der Liste, und die Erklärung
+im Export sagt, dass seine Datei fehlt.
 
 ## Sicherung
 
@@ -182,6 +199,8 @@ nimmt (Rolle, E-Mail-Adresse, Passwort, aktiv), bestätigt der Administrator mit
 | Protokoll und Kontrolle ansehen | ✓ | ✓ | ✓ |
 | Belege archivieren, Angaben pflegen, buchen, Kontrolle starten | | ✓ | ✓ |
 | Rechnungen schreiben und versenden | | ✓ | ✓ |
+| Datei aus der Sicherung wieder einsetzen | | ✓ | ✓ |
+| Verlust einer Datei bestätigen | | | ✓ |
 | Frist verlängern, nach Fristablauf löschen | | | ✓ |
 | Vorhandene Rechnungen aus einem Ordner übernehmen | | | ✓ |
 | Einstellungen, Benutzer, Sicherung | | | ✓ |

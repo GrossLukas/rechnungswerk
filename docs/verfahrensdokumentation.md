@@ -72,9 +72,9 @@ sie festgeschrieben; die versendete Datei wird automatisch archiviert. `[Andere 
 
 **2.6 Altbestand.** Rechnungen aus der Zeit vor der Einführung (`[Zeitraum, bisheriger Ablageort]`) wurden am
 `[Datum]` von `[Wer]` über „Vorhandene Rechnungen übernehmen“ aus `[Ordner]` ins Archiv kopiert: `[Anzahl]` Dateien,
-`[Anzahl]` nicht übernommen (`[Gründe, Verbleib]`). Die Übernahme steht im Protokoll; die Belege tragen den Zustand
-„Bestand“ und den ursprünglichen Unterordner als Herkunft. Der bisherige Ablageort wurde `[aufbewahrt bis … /
-gelöscht am …]`.
+`[Anzahl]` nicht übernommen (`[Gründe, Verbleib; gespeicherte Liste als Anlage]`). Die Übernahme steht im Protokoll;
+die Belege tragen den Zustand „Bestand“ und den ursprünglichen Unterordner als Herkunft. Der bisherige Ablageort wurde
+`[aufbewahrt bis … / gelöscht am …]`.
 
 **2.7 Korrekturen.** Eine archivierte Datei wird nie ersetzt. Irrtümlich Archiviertes wird mit Grund als irrtümlich
 markiert und bleibt im Archiv. Geänderte Angaben stehen mit altem und neuem Wert, Zeitpunkt und Namen im Verlauf des
@@ -102,7 +102,8 @@ SQLite-Datenbank im selben Ordner.
 - Die Oberfläche bietet für archivierte Dateien weder Ändern noch Löschen an.
 - Die Datenbank weist Änderungen an den festen Angaben eines Belegs und jedes Löschen ab (Sperren in der Datenbank
   selbst, nicht nur im Programm).
-- Jeder Vorgang steht im Protokoll. Jeder Eintrag enthält die Prüfsumme seines Vorgängers; ein entfernter oder
+- Jeder Vorgang steht im Protokoll, auch Änderungen an Firmendaten, Rechnungsnummer, Versand, Einstellungen und
+  Benutzern mit altem und neuem Wert. Jeder Eintrag enthält die Prüfsumme seines Vorgängers; ein entfernter oder
   veränderter Eintrag fällt bei der Kontrolle auf.
 - Die tägliche Kontrolle rechnet jede Datei gegen ihre Prüfsumme und jeden Beleg gegen das Protokoll nach.
 - Das Siegel (Stand des Protokolls) wird `[täglich an <Adresse außerhalb des Betriebs> gesendet / monatlich von <Wer>
@@ -132,7 +133,10 @@ wo]`. Die Sicherung ist nicht verschlüsselt und wird `[wie]` geschützt.
 **4.3 Überwachung.** `[Wer]` sieht `[täglich / wöchentlich]` im Archiv nach Hinweisen (fehlgeschlagene Sicherung,
 Auffälligkeiten der Kontrolle, nicht archivierte Dateien im Eingangsordner) und behebt die Ursache.
 
-**4.4 Wiederherstellung.** Das Zurückspielen ist in der Datei `LIESMICH.txt` im Sicherungsordner beschrieben. Es wurde
+**4.4 Wiederherstellung.** Fehlt eine einzelne Datei, setzt `[Wer]` sie am Beleg aus der Sicherung wieder ein;
+RechnungsWerk nimmt sie nur mit der richtigen Prüfsumme an. Ist eine Datei endgültig verloren, bestätigt ein
+Administrator das am Beleg mit Grund; der Beleg selbst bleibt.
+Das Zurückspielen der ganzen Sicherung ist in der Datei `LIESMICH.txt` im Sicherungsordner beschrieben. Es wurde
 zuletzt am `[Datum]` von `[Wer]` erprobt; Ergebnis: `[…]`. Die Probe wird `[jährlich]` wiederholt. Nach einem
 Zurückspielen prüft `[Wer]` die nächste Rechnungsnummer, bevor wieder Rechnungen geschrieben werden: Was nach dem Stand
 der Sicherung entstand, fehlt, und keine Nummer darf doppelt vergeben werden.

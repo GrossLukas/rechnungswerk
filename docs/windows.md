@@ -135,6 +135,12 @@ Zurückgespielt wird nur in einen leeren Datenordner. Vorhandene Daten überschr
 abgezogen, Platte voll), gibst du ihn einfach noch einmal; bis dahin startet RechnungsWerk nicht. Einen älteren Stand
 wählst du mit `--stand <Dateiname>` hinter dem Befehl – die Stände liegen in der Sicherung im Ordner `datenbank`.
 
+**Auf demselben Rechner zurückspielen:** Beende RechnungsWerk und benenne den Ordner `%LOCALAPPDATA%\RechnungsWerk` um,
+zum Beispiel in `RechnungsWerk-alt`. Dann weiter ab Punkt 2. Lösch den alten Ordner erst, wenn du geprüft hast, dass
+alles da ist.
+
+**Eine einzelne Datei** holst du ohne diesen Weg zurück: Öffne den Beleg und klick auf **Aus der Sicherung einsetzen**.
+
 ## Entfernen
 
 1. Öffne die Einstellungen von Windows, dort **Apps**, such **RechnungsWerk** und wähle **Deinstallieren**.
