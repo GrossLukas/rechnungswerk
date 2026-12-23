@@ -144,12 +144,15 @@ Du willst E-Rechnungen nur ansehen oder prüfen? Dafür brauchst du kein Konto �
 Das war's. Ab jetzt öffnest du einfach <http://localhost:8080> und meldest dich an.
 
 **Wichtig:** Heb dein Passwort gut auf, am besten in einem Passwort-Manager. Eine Funktion „Passwort vergessen“ gibt es
-nicht – ohne Passwort kommst du nicht mehr an deine Rechnungen. Firmenangaben änderst du später unter **Einstellungen →
-Firma**, das Passwort unter **Einstellungen → Konto**.
+nicht. Was hilft, wenn es doch passiert, steht unter [Häufige Probleme](#häufige-probleme). Firmenangaben änderst du
+später unter **Einstellungen → Firma**, das Passwort unter **Einstellungen → Konto**.
 
 Klappt etwas nicht? Schau unter [Häufige Probleme](#häufige-probleme).
 
 ## Im Alltag
+
+Wie du Rechnungen schreibst und stellst, steht in [Rechnungen schreiben](rechnungen.md). Wie du Belege ablegst,
+wiederfindest und für die Steuerberatung exportierst, steht in [Das Archiv](archiv.md).
 
 RechnungsWerk läuft im Hintergrund, solange Docker läuft – auch nach einem Neustart. Das Terminal kannst du zumachen.
 
@@ -321,6 +324,17 @@ Brauchst du RechnungsWerk gerade nicht, beende es mit `docker compose stop`. Am 
 **<http://localhost:8080> lädt nicht:** Läuft Docker Desktop? Starte es sonst und warte eine Minute. Direkt nach dem
 Start braucht auch RechnungsWerk ein paar Sekunden. `docker compose ps` zeigt, ob `web` und `validator` laufen;
 `docker compose logs web` zeigt, woran es hakt.
+
+**Passwort vergessen:** Gib im RechnungsWerk-Ordner diese Befehle mit deiner E-Mail-Adresse ein:
+
+```
+docker compose stop web
+docker compose run --rm web --admin-passwort deine@adresse.de
+docker compose start web
+```
+
+Der zweite Befehl zeigt dir ein Einmal-Passwort. Melde dich damit an und vergib ein neues. Der Vorgang steht im Protokoll
+des Archivs.
 
 **Nach dem Aktualisieren ist RechnungsWerk leer:** Keine Sorge, deine Daten sind noch da. Frühere Versionen haben den
 Daten-Speicher nach dem Ordner benannt, in dem RechnungsWerk lag; heute heißt er immer `rechnungswerk_rechnungswerk-data`.

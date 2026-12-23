@@ -26,14 +26,15 @@ Rechnungen unveränderbar archivieren, E-Rechnungen wie eingescannte Belege.
   und der offiziellen [XRechnung-Konfiguration](https://github.com/itplr-kosit/validator-configuration-xrechnung).
   Du siehst, ob die Rechnung gültig ist, und jeden Fehler bzw. jede Warnung mit Regel-ID, Fundstelle und einer
   kurzen deutschen Erklärung.
-- **Rechnungen schreiben** – mit Anmeldung: Firmenprofil (auch für Kleinunternehmer nach § 19 UStG), Kunden mit
-  E-Mail und optionaler Leitweg-ID für Behörden, Artikel mit Einheit nach UN/ECE Rec. 20 und Umsatzsteuersatz
-  (19 %, 7 % oder 0 %), fortlaufender Nummernkreis, Leistungsdatum oder -zeitraum, Fälligkeit, Steuerberechnung je
-  Satz mit kaufmännischer Rundung. Download als **XRechnung 3.0 UBL** (Standard für Behörden), **XRechnung CII** oder
-  **ZUGFeRD/Factur-X EN 16931** (PDF/A-3 mit eingebettetem XML).
-- **Versand per E-Mail** – über dein eigenes Postfach (SMTP) mit Betreff- und Textvorlage, Platzhaltern
-  (`{Rechnungsnummer}`, `{Kunde}`, `{Betrag}`, `{Fälligkeit}`, `{Firma}`), Testmail und Versandstatus je Rechnung.
-  Versendete Rechnungen sind festgeschrieben und lassen sich nicht mehr ändern.
+- **Rechnungen schreiben** – mit Anmeldung: Rechnung, Abschlags- und Schlussrechnung, Gutschrift und Storno mit
+  fortlaufenden Nummern. Dazu Kunden, Artikel, Logo, Rabatte, Skonto, Anhänge, Leistungsdatum oder -zeitraum,
+  Überweisung oder SEPA-Lastschrift. Die Umsatzsteuer kennt neben 19 % und 7 % auch Kleinunternehmer (§ 19 UStG),
+  steuerfreie Leistungen, § 13b, Photovoltaik mit 0 %, Lieferungen in die EU und Ausfuhren.
+- **Rechnungen stellen** – in einem Schritt: RechnungsWerk prüft die Pflichtangaben und die Datei mit dem
+  KoSIT-Validator, archiviert sie und schreibt die Rechnung fest. Heraus kommt **ZUGFeRD/Factur-X EN 16931** (PDF/A-3
+  mit eingebettetem XML), **XRechnung 3.0 UBL** (Standard für Behörden) oder **XRechnung CII**. Verschicken kannst du
+  sie direkt per E-Mail über dein eigenes Postfach oder selbst, zum Beispiel über ein Rechnungsportal. Danach siehst
+  du, was offen, überfällig und bezahlt ist. Einzelheiten: [Rechnungen schreiben](docs/rechnungen.md).
 - **Archivieren** – mit Anmeldung: Eingangs- und Ausgangsrechnungen an einem Ort, E-Rechnungen (XML, ZUGFeRD-PDF)
   ebenso wie PDF, JPG, PNG und TIFF. Jede Datei bleibt im Originalformat, lässt sich nicht ändern und vor Ablauf der
   Aufbewahrungsfrist (8 bis 30 Jahre, voreingestellt 10) nicht löschen. Dazu: Suche, Vorschau, Bearbeitungsstand
@@ -43,6 +44,7 @@ Rechnungen unveränderbar archivieren, E-Rechnungen wie eingescannte Belege.
   Administrator). Einzelheiten und Grenzen: [Das Archiv](docs/archiv.md).
 
 Die erzeugten Dateien werden in den automatischen Tests mit dem KoSIT-Validator geprüft (siehe [Entwicklung](#entwicklung)).
+Angebote, Mahnungen, wiederkehrende Rechnungen und eine DATEV-Schnittstelle gibt es nicht.
 
 <table>
   <tr>
@@ -145,11 +147,18 @@ Den SMTP-Zugang trägst du nach der Anmeldung unter **Einstellungen → Versand*
 ASP.NET Core DataProtection verschlüsselt gespeichert und nie wieder angezeigt. Mit „Testmail senden“ prüfst du die
 Angaben, bevor die erste Rechnung rausgeht.
 
-- **Gmail** verlangt für SMTP ein App-Passwort; dafür muss die Bestätigung in zwei Schritten aktiv sein.
-- **Outlook.com und Microsoft 365** setzen je nach Konto OAuth voraus. RechnungsWerk unterstützt derzeit nur die
-  Anmeldung mit Benutzername und Passwort (bzw. App-Passwort).
-- **Microsoft 365:** „SMTP AUTH“ ist für Postfächer oft deaktiviert und muss von der Administration freigeschaltet
-  werden.
+RechnungsWerk meldet sich mit Benutzername und Passwort an. Das erlauben nicht mehr alle Anbieter:
+
+- **Gmail** verlangt ein [App-Passwort](https://support.google.com/accounts/answer/185833); dafür muss die Bestätigung
+  in zwei Schritten aktiv sein. In Firmen- und Schulkonten fehlt die Möglichkeit teils.
+- **Microsoft 365** schaltet die Anmeldung mit Passwort ab Ende Januar 2027 nach und nach ab. Die Administration kann
+  bis zu 50 Postfächer
+  [bis zum 31. März 2027 davon ausnehmen](https://techcommunity.microsoft.com/blog/exchange/reminder-smtp-auth-basic-authentication-will-be-disabled-by-default-soon/4583078).
+  Schon heute ist „Authentifiziertes SMTP“ für viele Postfächer aus und muss dort erst freigeschaltet werden.
+- **Outlook.com, Hotmail und Live** nehmen seit September 2024
+  [keine Anmeldung mit Passwort](https://support.microsoft.com/en-us/topic/c5d65390-9676-4763-b41f-d7986499a90d) mehr an.
+- Geht es bei deinem Anbieter nicht, stell die Rechnung trotzdem in RechnungsWerk, lade sie herunter und verschick sie
+  aus deinem Mailprogramm. Festgeschrieben und archiviert ist sie schon beim Stellen.
 - Übliche Ports: 587 mit STARTTLS oder 465 mit SSL/TLS. „Keine Verschlüsselung“ ist nur für Mailserver im eigenen
   Netz gedacht.
 
@@ -289,8 +298,9 @@ Verwendete Komponenten (jeweils unter eigener Lizenz):
 
 RechnungsWerk is a free, self-hosted web app for German e-invoices (XRechnung and ZUGFeRD/Factur-X), built for fun
 and for everyone, private individuals included. It can display and print incoming e-invoices, validate them with the
-official KoSIT validator (running as a separate internal service), create invoices as XRechnung 3.0 UBL/CII or
-ZUGFeRD EN 16931 PDF/A-3, and send them through your own SMTP server with a per-invoice dispatch status. It also
+official KoSIT validator (running as a separate internal service), and create invoices, partial and final invoices,
+credit notes and cancellations as ZUGFeRD EN 16931 PDF/A-3 or XRechnung 3.0 UBL/CII. Issuing an invoice validates,
+archives and locks it in one step; you can send it through your own SMTP server or download it. RechnungsWerk also
 archives incoming and outgoing invoices – e-invoices as well as PDFs and scans – in their original format: files cannot
 be changed or deleted before their retention period ends, every action is recorded in a hash-chained journal, a daily
 check verifies every file, and the archive is backed up automatically to a second drive.

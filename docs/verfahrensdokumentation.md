@@ -39,6 +39,7 @@ erstellten Ausgangsrechnungen]`
 | --- | --- | --- |
 | Posteingang, Scannen | `[…]` | `[…]` |
 | Sachliche und rechnerische Prüfung | `[…]` | `[…]` |
+| Rechnungen schreiben und stellen (Rolle „Buchhaltung“) | `[…]` | `[…]` |
 | Archivieren und Angaben pflegen (Rolle „Buchhaltung“) | `[…]` | `[…]` |
 | Buchen | `[…]` / Steuerberatung `[…]` | `[…]` |
 | Verwaltung, Sicherung, Kontrolle (Rolle „Administrator“) | `[…]` | `[…]` |
@@ -67,8 +68,18 @@ Auswahl „Angaben fehlen“; sie wird `[täglich / wöchentlich]` abgearbeitet.
 **2.4 Buchen.** `[Wer]` bucht in `[Buchhaltungsprogramm / bei der Steuerberatung]`. Danach wird der Beleg in
 RechnungsWerk als „gebucht“ markiert. `[Übergabe an die Steuerberatung: Export je Monat/Quartal über Archiv → Export]`
 
-**2.5 Ausgangsrechnungen.** Rechnungen werden in RechnungsWerk erstellt und per E-Mail versendet. Mit dem Versand sind
-sie festgeschrieben; die versendete Datei wird automatisch archiviert. `[Andere Wege für Ausgangsrechnungen]`
+**2.5 Ausgangsrechnungen.** `[Wer]` schreibt Rechnungen, Gutschriften und Stornos in RechnungsWerk. Ein Entwurf bekommt
+sofort seine Nummer aus dem fortlaufenden Nummernkreis und lässt sich bis zum Stellen ändern. Beim Stellen prüft
+RechnungsWerk die Pflichtangaben und die Datei mit dem KoSIT-Validator, legt die fertige Datei ins Archiv und schreibt die
+Rechnung fest. Ist der Prüfdienst nicht erreichbar, steht der Beleg als „nicht geprüft“ im Archiv; `[Wer]` holt die
+Prüfung nach.
+
+An den Kunden geht immer genau die archivierte Datei: `[per E-Mail aus RechnungsWerk / heruntergeladen und verschickt über
+<Rechnungsportal, Mailprogramm, Post>]`. Der Versand aus RechnungsWerk steht mit Empfänger im Protokoll.
+
+Gestellte Rechnungen lassen sich weder ändern noch löschen. Berichtigt wird mit einer Gutschrift oder einem Storno; beide
+haben eine eigene Nummer und nennen die ursprüngliche Rechnung. Wird ein Entwurf gelöscht, entsteht eine Lücke im
+Nummernkreis; Nummer, Kunde und Betrag stehen im Protokoll. `[Andere Wege für Ausgangsrechnungen]`
 
 **2.6 Altbestand.** Rechnungen aus der Zeit vor der Einführung (`[Zeitraum, bisheriger Ablageort]`) wurden am
 `[Datum]` von `[Wer]` über „Vorhandene Rechnungen übernehmen“ aus `[Ordner]` ins Archiv kopiert: `[Anzahl]` Dateien,
@@ -90,7 +101,7 @@ Prüfsummen.
 
 ### 3. Technik (Systemdokumentation)
 
-**3.1 Programm.** RechnungsWerk, Version `[z. B. 1.1.0]`, betrieben als `[Windows-Programm auf <Rechner> / Docker auf
+**3.1 Programm.** RechnungsWerk, Version `[z. B. 1.2.0]`, betrieben als `[Windows-Programm auf <Rechner> / Docker auf
 <Server>]`. Quellcode und Beschreibung: <https://github.com/GrossLukas/rechnungswerk>.
 
 **3.2 Ablage.** Jede Datei wird unverändert im Datenordner `[Pfad]` abgelegt. Ihr Dateiname ist ihre

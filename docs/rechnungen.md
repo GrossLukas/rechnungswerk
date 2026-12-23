@@ -1,0 +1,147 @@
+# Rechnungen schreiben
+
+RechnungsWerk schreibt Rechnungen, Abschlags- und Schlussrechnungen, Gutschriften und Stornos – als E-Rechnung, die dein
+Kunde ansehen, drucken und einlesen kann. Diese Seite erklärt den Weg vom Entwurf bis zur bezahlten Rechnung.
+
+RechnungsWerk ist **kein Steuerrat**. Ob du den richtigen Steuersatz gewählt hast, weiß nur du oder deine
+Steuerberatung.
+
+## Bevor du anfängst
+
+Unter **Einstellungen → Firma** steht, was auf jede Rechnung kommt:
+
+- **Name, Anschrift, Ansprechperson, Telefon, E-Mail** – ohne sie lehnen viele Empfänger eine E-Rechnung ab.
+- **USt-IdNr. oder Steuernummer** – eine davon muss auf jede Rechnung. Trag am besten beide ein.
+- **Kleinunternehmer (§ 19 UStG)** – mit diesem Haken weist RechnungsWerk keine Umsatzsteuer aus und schreibt den Grund
+  dazu.
+- **Eingetragene Firma** – Registergericht, Registernummer, Geschäftsführung und Sitz. Bei GmbH, UG, OHG, KG und e. K.
+  gehören sie auf den Geschäftsbrief, also auch auf die Rechnung.
+- **Bank** – IBAN für Überweisungen, Gläubiger-ID nur für Lastschriften.
+- **Nummer, Zahlungsziel, Format** – die Vorgaben für neue Rechnungen.
+- **Logo** – PNG oder JPEG, höchstens 1 MB.
+
+Willst du Rechnungen direkt aus RechnungsWerk mailen, richte unter **Einstellungen → Versand** dein Postfach ein. Welche
+Anbieter das zulassen, steht im [README](../README.md#e-mail-versand-smtp).
+
+## Eine Rechnung stellen
+
+1. Leg unter **Rechnungen → Kunden** den Kunden an. Was du oft verkaufst, kannst du unter **Artikel** speichern.
+2. Klick auf **Neue Rechnung**, wähl den Kunden und trag die Positionen ein. Unter **Weitere Angaben** stehen
+   Zahlungsart, Skonto, Bestellnummer, eine andere Lieferanschrift, Hinweis und Anhänge.
+3. **Entwurf speichern.** Die Rechnung bekommt ihre Nummer. Sie lässt sich noch ändern, als PDF ansehen (mit dem Vermerk
+   „Entwurf“) und löschen.
+4. Fehlt etwas, steht es oben auf der Seite – mit dem Weg dorthin, wo du es ergänzt. Mit **Prüfen** läuft die amtliche
+   Prüfung schon vorab.
+5. Klick auf **Rechnung stellen**, wähl das Format und wie sie zum Kunden kommt: per E-Mail von hier, oder du
+   verschickst sie selbst.
+
+Beim Stellen prüft RechnungsWerk die Rechnung noch einmal, legt die fertige Datei ins [Archiv](archiv.md) und schreibt
+die Rechnung fest. Ab da gibt es genau eine Datei, und nur sie geht an den Kunden. Ändern oder löschen lässt sie sich
+nicht mehr – ein Fehler wird mit Gutschrift oder Storno berichtigt.
+
+Läuft der Prüfdienst gerade nicht, kannst du die Rechnung trotzdem stellen. RechnungsWerk sagt dir dann, dass sie nicht
+amtlich geprüft ist; am Beleg im Archiv holst du die Prüfung nach.
+
+### Welches Format?
+
+| Dein Kunde | Format |
+| --- | --- |
+| Firma, Verein, Privatperson | **ZUGFeRD / Factur-X (PDF)** – sieht aus wie eine normale PDF-Rechnung und enthält die Daten für die Buchhaltung |
+| Behörde | **XRechnung (UBL)** – reines XML, mit der Leitweg-ID des Kunden |
+| verlangt ausdrücklich „CII“ | **XRechnung (CII)** |
+
+Bei neuen Installationen ist ZUGFeRD voreingestellt. Hat ein Kunde eine Leitweg-ID, nimmt RechnungsWerk von selbst die
+XRechnung. Am Kunden kannst du ein Format fest einstellen, beim Stellen jedes Mal ein anderes wählen.
+
+Eine XRechnung lässt sich ohne Programm nicht lesen. Für dich selbst oder zum Ausdrucken gibt es **PDF ansehen**; die
+Rechnung im Sinn des Gesetzes ist aber die XML-Datei.
+
+## Abschlag und Schlussrechnung
+
+Bei größeren Aufträgen stellst du zwischendurch Abschläge und rechnest am Ende ab:
+
+1. **Abschlag:** Neue Rechnung mit der Art **Abschlagsrechnung**. Das Leistungsdatum kann leer bleiben, solange die
+   Leistung noch aussteht.
+2. **Schlussrechnung:** Neue Rechnung mit der Art **Schlussrechnung**. Trag die **ganze** Leistung ein, nicht nur den
+   Rest. RechnungsWerk bietet dir die gestellten Abschläge des Kunden an und zieht die ausgewählten samt ihrer Steuer ab.
+
+Ist ein Abschlag noch nicht bezahlt, bleibt er daneben offen: Der Kunde zahlt ihn zusätzlich zum Rest. Vergisst du die
+Schlussrechnung, erinnert dich ein Hinweis, sobald du dem Kunden eine gewöhnliche Rechnung schreibst.
+
+## Gutschrift und Storno
+
+| | Wann | Was geschieht |
+| --- | --- | --- |
+| **Gutschreiben** | ein Teil fällt weg: Ware zurück, Preis falsch, Nachlass | Du änderst Mengen und Preise, speicherst den Entwurf und stellst ihn. Auf dem Beleg steht „Rechnungskorrektur“ |
+| **Stornieren** | die Rechnung war ganz falsch | Entsteht in einem Schritt, hebt die Rechnung vollständig auf und lässt sich nicht zurücknehmen |
+
+Beide bekommen eine eigene Nummer, nennen die ursprüngliche Rechnung und kommen ins Archiv. Danach schreibst du bei
+Bedarf eine neue Rechnung; **Kopieren** übernimmt die Angaben der alten.
+
+„Rechnungskorrektur“ heißt der Beleg, weil das Umsatzsteuerrecht mit „Gutschrift“ etwas anderes meint: eine Abrechnung,
+die der Kunde schreibt.
+
+- Mehr, als von der Rechnung übrig ist, lässt sich nicht gutschreiben.
+- Gibt es schon eine Gutschrift, geht kein Storno mehr. Schreib über den Rest eine weitere Gutschrift.
+- Hat eine Schlussrechnung einen Abschlag schon abgezogen, storniere zuerst die Schlussrechnung.
+
+## Umsatzsteuer
+
+Den Steuersatz wählst du je Position:
+
+| Auswahl | Wofür | Was du dafür brauchst |
+| --- | --- | --- |
+| **19 %**, **7 %** | der Regelfall | |
+| **Steuerfrei (§ 4 UStG)** | zum Beispiel bestimmte Schulungen oder Vermietung | den Grund; er kommt auf die Rechnung |
+| **0 % Photovoltaik** | Solaranlagen samt Montage, wenn § 12 Abs. 3 UStG erfüllt ist | |
+| **§ 13b oder EU-Dienstleistung** | Bauleistungen für Bauunternehmen und andere Fälle des § 13b; Dienstleistungen für Firmen in anderen EU-Ländern | USt-IdNr. des Kunden, im Inland geht auch seine Registernummer |
+| **EU-Lieferung von Waren** | Waren an Firmen in anderen EU-Ländern | deine USt-IdNr. und die des Kunden |
+| **Ausfuhr von Waren** | Waren in Länder außerhalb der EU | deine USt-IdNr. |
+| **Nicht steuerbar** | zum Beispiel Dienstleistungen für Firmen außerhalb der EU | deine Steuer- oder Registernummer; darf nicht mit anderen Positionen gemischt werden |
+
+Die vorgeschriebenen Sätze, etwa „Steuerschuldnerschaft des Leistungsempfängers“, schreibt RechnungsWerk selbst auf die
+Rechnung. Unter den Positionen siehst du vorher, welcher Satz es wird.
+
+Weist du zu viel Steuer aus, schuldest du sie dem Finanzamt trotzdem (§ 14c UStG). Sieh bei Sonderfällen deshalb lieber
+zweimal hin.
+
+## Rabatt, Skonto, Zahlungsart
+
+- **Rabatt:** **+ Rabatt** blendet eine Spalte je Position und ein Feld für alles zusammen ein, jeweils in Prozent.
+- **Skonto:** bis zu drei Stufen, zum Beispiel 2 % bei Zahlung in 10 Tagen. Das Datum rechnet RechnungsWerk aus.
+- **Überweisung** mit Fälligkeit ist voreingestellt.
+- **SEPA-Lastschrift** braucht deine Gläubiger-ID unter **Einstellungen → Firma** und beim Kunden IBAN und
+  Mandatsreferenz. Den Einzug selbst machst du in deinem Bankprogramm.
+- **Bar, Karte, online bezahlt:** Die Rechnung gilt sofort als bezahlt und fragt nicht nach einer Fälligkeit.
+
+## Anhänge
+
+Unter **Weitere Angaben** legst du Dateien bei, zum Beispiel ein Aufmaß oder einen Stundenzettel: PDF, PNG, JPEG, CSV,
+XLSX und ODS, bis zu 20 Dateien und zusammen höchstens 10 MB. Sie stecken in der Rechnung selbst – im ZUGFeRD-PDF wie in
+der XRechnung. Umlaute und Leerzeichen im Dateinamen ersetzt RechnungsWerk, weil manche Portale daran scheitern.
+
+## Wer hat bezahlt?
+
+Die Liste zeigt, wo jede Rechnung steht: Entwurf, offen, überfällig, bezahlt, storniert. Darüber steht, wie viel insgesamt
+offen ist. Ist das Geld da, öffne die Rechnung und klick auf **Als bezahlt markieren**. Mit deinem Bankkonto ist
+RechnungsWerk nicht verbunden.
+
+## Nummern
+
+Die Nummer besteht aus einem Vorsatz und einem Zähler; beides stellst du unter **Einstellungen → Firma** ein. `{Jahr}` im
+Vorsatz wird zum Jahr der Rechnung, aus `RE-{Jahr}-` und 12 wird also `RE-2027-0012`.
+
+- **Schon Rechnungen mit einem anderen Programm geschrieben?** Stell die nächste Nummer so ein, dass keine doppelt
+  vorkommt.
+- **Jahreswechsel:** Der Zähler läuft weiter. Willst du im neuen Jahr bei 1 beginnen, stell ihn im Januar selbst zurück –
+  das geht nur, wenn `{Jahr}` im Vorsatz steht.
+- **Lücken:** Löschst du einen Entwurf, fehlt seine Nummer. Im Protokoll des Archivs steht, welche es war. Eine Lücke ist
+  erlaubt; eine doppelte Nummer nicht, und die vergibt RechnungsWerk auch nicht.
+
+## Was RechnungsWerk nicht macht
+
+- Angebote, Lieferscheine, Mahnungen und Rechnungen, die sich von selbst wiederholen
+- Preise einschließlich Umsatzsteuer eingeben – alle Preise sind netto
+- andere Währungen als Euro
+- Buchführung, Umsatzsteuer-Voranmeldung und eine Schnittstelle zu DATEV; für die Steuerberatung gibt es den
+  [Export aus dem Archiv](archiv.md#export)

@@ -29,8 +29,8 @@ Ob eine E-Rechnung bei dir ein- oder ausgegangen ist, steht nicht darin. Rechnun
 du die Rechnung selbst geschrieben. Stimmt das einmal nicht, stell am Beleg die **Richtung** um – Lieferant oder Kunde
 wechselt dann mit.
 
-Rechnungen, die du mit RechnungsWerk schreibst und versendest, kommen von selbst ins Archiv – genau die Datei, die an
-den Kunden ging.
+Rechnungen, die du mit RechnungsWerk stellst, kommen von selbst ins Archiv – genau die Datei, die der Kunde bekommt. Wie
+das geht, steht unter [Rechnungen schreiben](rechnungen.md).
 
 ### Vorhandene Rechnungen übernehmen
 
@@ -142,10 +142,10 @@ aufzutreiben, bestätigt ein Administrator den Verlust am Beleg unter **Weitere 
 bleibt mit seinen Angaben stehen; Kontrolle, Sicherung und Export nennen ihn dann nur noch, statt jedes Mal daran zu
 scheitern.
 
-Liegt im Archivordner eine Datei, zu der es keinen Beleg gibt – etwa nach einem
-Absturz mitten im Archivieren –, kann ein Administrator sie auf der Seite **Kontrolle** als Beleg übernehmen. Was kein
-Beleg sein kann, sortiert er dort aus: Die Datei wandert aus dem Archivordner in den Ordner `aussortiert` im
-Datenordner, und im Protokoll steht, was es war. Gelöscht wird dabei nichts.
+Liegt im Archivordner eine Datei, zu der es keinen Beleg gibt – etwa nach einem Absturz mitten im Archivieren –, kann ein
+Administrator sie auf der Seite **Kontrolle** als Beleg übernehmen. Was kein Beleg sein kann, sortiert er dort aus: Die
+Datei wandert aus dem Archivordner in den Ordner `aussortiert` im Datenordner, und im Protokoll steht, was es war.
+Gelöscht wird dabei nichts.
 
 **Siegel:** Das Siegel ist der Stand des Protokolls in einer Zeile, zum Beispiel
 `1234:9f2c…`. Wer es außerhalb von RechnungsWerk aufbewahrt, kann später beweisen, dass das Protokoll bis zu diesem
@@ -198,7 +198,7 @@ nimmt (Rolle, E-Mail-Adresse, Passwort, aktiv), bestätigt der Administrator mit
 | Belege ansehen, herunterladen, exportieren | ✓ | ✓ | ✓ |
 | Protokoll und Kontrolle ansehen | ✓ | ✓ | ✓ |
 | Belege archivieren, Angaben pflegen, buchen, Kontrolle starten | | ✓ | ✓ |
-| Rechnungen schreiben und versenden | | ✓ | ✓ |
+| Rechnungen schreiben, stellen und versenden | | ✓ | ✓ |
 | Datei aus der Sicherung wieder einsetzen | | ✓ | ✓ |
 | Verlust einer Datei bestätigen | | | ✓ |
 | Frist verlängern, nach Fristablauf löschen | | | ✓ |
