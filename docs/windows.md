@@ -72,10 +72,15 @@ Liegen schon Rechnungen aus den letzten Jahren in einem Ordner? Dann hol sie jet
 1. Öffne **Einstellungen → Archiv** und klick unten auf **Vorhandene Rechnungen übernehmen**.
 2. Trag den Ordner ein, zum Beispiel `C:\Buchhaltung\Rechnungen`, und klick auf **Prüfen**. RechnungsWerk zählt, was
    dort liegt – Unterordner eingeschlossen.
-3. Stimmt die Zahl, trag dein Passwort ein und klick auf **… Dateien archivieren**.
+3. Stimmt die Zahl, wähl die **Richtung**: Eingang für Rechnungen an dich, Ausgang für Rechnungen von dir. Liegt beides
+   in einem Ordner, übernimm die Unterordner einzeln.
+4. Trag dein Passwort ein und klick auf **… Dateien archivieren**.
 
 Deine Dateien bleiben dabei, wo sie sind; ins Archiv kommt eine Kopie. Mehr dazu steht in
 [Das Archiv](archiv.md#vorhandene-rechnungen-übernehmen).
+
+Hast du schon eigene Rechnungen geschrieben, trag unter **Einstellungen → Firma** bei **Nächste Nummer** ein, womit es
+weitergeht. Keine Rechnungsnummer darf es zweimal geben.
 
 ## Im Alltag
 

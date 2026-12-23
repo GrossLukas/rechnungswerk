@@ -85,7 +85,8 @@ Nummernkreis; Nummer, Kunde und Betrag stehen im Protokoll. `[Andere Wege für A
 `[Datum]` von `[Wer]` über „Vorhandene Rechnungen übernehmen“ aus `[Ordner]` ins Archiv kopiert: `[Anzahl]` Dateien,
 `[Anzahl]` nicht übernommen (`[Gründe, Verbleib; gespeicherte Liste als Anlage]`). Die Übernahme steht im Protokoll;
 die Belege tragen den Zustand „Bestand“ und den ursprünglichen Unterordner als Herkunft. Der bisherige Ablageort wurde
-`[aufbewahrt bis … / gelöscht am …]`.
+`[aufbewahrt bis … / gelöscht am …]`. Die letzte Ausgangsrechnung aus `[bisheriges Programm]` hat die Nummer `[…]`; in
+RechnungsWerk geht es mit `[…]` weiter.
 
 **2.7 Korrekturen.** Eine archivierte Datei wird nie ersetzt. Irrtümlich Archiviertes wird mit Grund als irrtümlich
 markiert und bleibt im Archiv. Geänderte Angaben stehen mit altem und neuem Wert, Zeitpunkt und Namen im Verlauf des
