@@ -28,6 +28,8 @@
     --color-danger-fill: #d70015;
     --color-warning: #c93400;
     --color-success: #1d7a34;
+    /* Pfeil der Auswahlfelder in der Farbe von --color-text-secondary; in einem Bild gelten Variablen nicht. */
+    --icon-select: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='none' stroke='%236e6e73' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m2 4 4 4 4-4'/%3E%3C/svg%3E");
 
     --space-1: 4px;
     --space-2: 8px;
@@ -67,6 +69,7 @@
         --color-danger: #ff6961;
         --color-warning: #ffb340;
         --color-success: #30d158;
+        --icon-select: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='none' stroke='%23a1a1a6' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m2 4 4 4 4-4'/%3E%3C/svg%3E");
     }
 }
 
@@ -672,16 +675,23 @@ textarea {
 }
 
 /* Einzeilige Felder sind genau so hoch wie Knöpfe: Nebeneinander stehen sie auf einer Linie. Ohne feste Höhe fiele je
-   nach Art des Felds (Text, Auswahl, Datum) jedes ein paar Pixel anders aus. */
+   nach Art des Felds (Text, Auswahl, Datum) jedes ein paar Pixel anders aus. Was nicht hineinpasst, endet mit „…“ – eine
+   abgeschnittene Zahl läse sich sonst wie eine andere. */
 input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
 select {
     height: var(--control-height);
     padding-block: 0;
+    text-overflow: ellipsis;
 }
 
-/* Eine zu lange Auswahl endet mit „…“ statt mitten im Buchstaben. */
+/* Mit eigenem Pfeil: Sonst rückt jeder Browser den Text anders ein (Chrome 4px, Safari 5px), und er steht nicht bündig mit
+   den Feldern darüber und darunter. */
 select {
-    text-overflow: ellipsis;
+    appearance: none;
+    padding-right: 34px;
+    background-image: var(--icon-select);
+    background-repeat: no-repeat;
+    background-position: right var(--space-3) center;
 }
 
 /* Das Feld wächst mit seinem Text, statt ihn zu verstecken. */
@@ -696,7 +706,7 @@ input:focus,
 select:focus,
 textarea:focus {
     border-color: var(--color-accent);
-    background: var(--color-bg);
+    background-color: var(--color-bg);
 }
 
 input[readonly] {
@@ -1184,24 +1194,24 @@ input[type="radio"] {
 .lines-head,
 .line {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 80px 144px 112px 120px minmax(104px, auto) 36px;
+    grid-template-columns: minmax(0, 1fr) 80px 152px 104px 120px minmax(104px, auto) 36px;
     gap: var(--space-2);
     align-items: start;
 }
 
 .lines.no-vat .lines-head,
 .lines.no-vat .line {
-    grid-template-columns: minmax(0, 1fr) 88px 144px 128px minmax(120px, auto) 36px;
+    grid-template-columns: minmax(0, 1fr) 88px 152px 128px minmax(120px, auto) 36px;
 }
 
 .lines.has-discount .lines-head,
 .lines.has-discount .line {
-    grid-template-columns: minmax(0, 1fr) 72px 136px 104px 76px 108px minmax(100px, auto) 36px;
+    grid-template-columns: minmax(0, 1fr) 80px 144px 96px 72px 120px minmax(100px, auto) 36px;
 }
 
 .lines.has-discount.no-vat .lines-head,
 .lines.has-discount.no-vat .line {
-    grid-template-columns: minmax(0, 1fr) 80px 144px 112px 80px minmax(112px, auto) 36px;
+    grid-template-columns: minmax(0, 1fr) 80px 152px 112px 80px minmax(112px, auto) 36px;
 }
 
 .lines-head {
@@ -1234,9 +1244,15 @@ input[type="radio"] {
     gap: 2px;
 }
 
-/* Schmale Auswahlfelder: weniger Rand, damit „Quadratmeter“ und „Steuerfrei“ ganz zu lesen sind. */
+/* Schmale Auswahlfelder: Der Pfeil sitzt dichter am Rand, damit „Quadratmeter“ und „Steuerfrei“ ganz zu lesen sind. */
 .line select {
-    padding-inline: 8px 4px;
+    padding-right: 24px;
+    background-position-x: right var(--space-2);
+}
+
+/* Zahlen stehen rechts: Links genügt wenig Rand, damit auch „1.250,75“ und „123.456,78“ ganz zu lesen sind. */
+.line .line-cell input.num {
+    padding-left: var(--space-1);
 }
 
 .line-texts {
@@ -1489,6 +1505,7 @@ input[type="radio"] {
 .detail-list div,
 .totals-list div {
     display: flex;
+    align-items: baseline;
     justify-content: space-between;
     gap: var(--space-4);
 }
@@ -2097,6 +2114,7 @@ input[type="radio"] {
 .log-head {
     display: flex;
     flex-wrap: wrap;
+    align-items: baseline;
     justify-content: space-between;
     gap: var(--space-1) var(--space-4);
 }
