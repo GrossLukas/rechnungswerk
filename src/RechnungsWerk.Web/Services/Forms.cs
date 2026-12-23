@@ -133,6 +133,9 @@ public sealed class CompanyForm : IValidatableObject
 
     [Display(Name = "Registergericht"), StringLength(100, ErrorMessage = FormRules.TooLong)]
     public string? RegisterCourt { get; set; }
+    [Display(Name = "Kontoinhaber"), StringLength(70, ErrorMessage = FormRules.TooLong)]
+    public string? AccountHolder { get; set; }
+
 
     [Display(Name = "Registernummer"), StringLength(50, ErrorMessage = FormRules.TooLong)]
     public string? RegisterNumber { get; set; }
@@ -215,6 +218,7 @@ public sealed class CompanyForm : IValidatableObject
         Management = profile.Management,
         CreditorId = profile.CreditorId,
         UsesCashAccounting = profile.UsesCashAccounting,
+        AccountHolder = profile.AccountHolder,
         InvoiceNumberPrefix = profile.InvoiceNumberPrefix,
         NextInvoiceNumber = profile.NextInvoiceNumber,
         DefaultPaymentDays = profile.DefaultPaymentDays,
@@ -245,6 +249,7 @@ public sealed class CompanyForm : IValidatableObject
         profile.Management = FormRules.Clean(Management);
         profile.CreditorId = FormRules.Clean(CreditorId) is { } creditorId ? Core.Invoicing.CreditorId.Normalize(creditorId) : null;
         profile.UsesCashAccounting = UsesCashAccounting;
+        profile.AccountHolder = FormRules.Clean(AccountHolder);
         profile.InvoiceNumberPrefix = InvoiceNumberPrefix?.Trim() ?? "";
         // Jede neue Rechnung zählt weiter. Nur wer die Nummer hier geändert hat, setzt sie neu – sonst drehte ein Fenster,
         // das schon länger offen ist, den Zähler zurück.

@@ -16,7 +16,8 @@ Unter **Einstellungen → Firma** steht, was auf jede Rechnung kommt:
   dazu.
 - **Eingetragene Firma** – Registergericht, Registernummer, Geschäftsführung und Sitz. Bei GmbH, UG, OHG, KG und e. K.
   gehören sie auf den Geschäftsbrief, also auch auf die Rechnung.
-- **Bank** – IBAN für Überweisungen, Gläubiger-ID nur für Lastschriften.
+- **Bank** – IBAN für Überweisungen, Gläubiger-ID nur für Lastschriften. Läuft das Konto auf einen anderen Namen als die
+  Firma, trag den Kontoinhaber ein: Banken vergleichen ihn bei jeder Überweisung und warnen deinen Kunden sonst.
 - **Nummer, Zahlungsziel, Format** – die Vorgaben für neue Rechnungen.
 - **Logo** – PNG oder JPEG, höchstens 1 MB.
 

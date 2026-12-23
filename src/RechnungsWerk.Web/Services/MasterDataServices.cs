@@ -155,6 +155,7 @@ public sealed class CompanyService(IDbContextFactory<AppDbContext> dbFactory, Ar
         ["iban"] = profile.Iban,
         ["bic"] = profile.Bic,
         ["bankName"] = profile.BankName,
+        ["accountHolder"] = profile.AccountHolder,
         ["isSmallBusiness"] = profile.IsSmallBusiness,
         ["legalSeat"] = profile.LegalSeat,
         ["registerCourt"] = profile.RegisterCourt,

@@ -582,7 +582,7 @@ public sealed class InvoicePdfRenderer
         private List<(string Label, string Value)> BankAccount()
         {
             (string Label, string? Value)[] rows = InvoiceFields.Payment(doc).CreditorIban is { } iban
-                ? [("Kontoinhaber", doc.Seller.Name), ("IBAN", GermanFormat.Iban(iban)), ("BIC", doc.Seller.Bic), ("Bank", doc.Seller.BankName)]
+                ? [("Kontoinhaber", InvoiceFields.AccountHolder(doc.Seller)), ("IBAN", GermanFormat.Iban(iban)), ("BIC", doc.Seller.Bic), ("Bank", doc.Seller.BankName)]
                 : [];
             return rows.Where(r => !string.IsNullOrWhiteSpace(r.Value)).Select(r => (r.Label, r.Value!)).ToList();
         }

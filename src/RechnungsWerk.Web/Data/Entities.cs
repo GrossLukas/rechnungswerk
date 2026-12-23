@@ -57,6 +57,10 @@ public sealed class CompanyProfile
     public string? Iban { get; set; }
     public string? Bic { get; set; }
     public string? BankName { get; set; }
+
+    /// <summary>Name, auf den das Konto läuft, wenn er vom Firmennamen abweicht.</summary>
+    public string? AccountHolder { get; set; }
+
     public bool IsSmallBusiness { get; set; }
 
     /// <summary>Vorsatz des Nummernkreises; {Jahr} wird durch das Jahr des Rechnungsdatums ersetzt.</summary>
@@ -100,6 +104,7 @@ public sealed class CompanyProfile
         Iban = Blank(Iban),
         Bic = Blank(Bic),
         BankName = Blank(BankName),
+        AccountHolder = Blank(AccountHolder),
         IsSmallBusiness = IsSmallBusiness,
         LegalSeat = Blank(LegalSeat),
         RegisterCourt = Blank(RegisterCourt),

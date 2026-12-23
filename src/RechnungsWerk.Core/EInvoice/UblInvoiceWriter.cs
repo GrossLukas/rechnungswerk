@@ -146,7 +146,7 @@ internal static class UblInvoiceWriter
                 ? null
                 : new XElement(Cac + "PayeeFinancialAccount",
                     new XElement(Cbc + "ID", payment.CreditorIban),
-                    Line(Cbc + "Name", document.Seller.Name),
+                    Line(Cbc + "Name", InvoiceFields.AccountHolder(document.Seller)),
                     Group(Cac + "FinancialInstitutionBranch", Line(Cbc + "ID", Compact(document.Seller.Bic)))),
             payment.DebitorIban is null
                 ? null

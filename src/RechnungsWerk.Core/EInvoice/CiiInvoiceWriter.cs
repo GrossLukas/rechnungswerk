@@ -131,7 +131,7 @@ internal static class CiiInvoiceWriter
                     ? null
                     : new XElement(Ram + "PayeePartyCreditorFinancialAccount",
                         new XElement(Ram + "IBANID", payment.CreditorIban),
-                        Line(Ram + "AccountName", document.Seller.Name)),
+                        Line(Ram + "AccountName", InvoiceFields.AccountHolder(document.Seller))),
                 payment.CreditorIban is null
                     ? null
                     : Group(Ram + "PayeeSpecifiedCreditorFinancialInstitution", Line(Ram + "BICID", Compact(document.Seller.Bic)))),

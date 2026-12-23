@@ -538,6 +538,9 @@ namespace RechnungsWerk.Web.Data.Migrations
                     b.Property<int>("Id")
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("AccountHolder")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("BankName")
                         .HasColumnType("TEXT");
 

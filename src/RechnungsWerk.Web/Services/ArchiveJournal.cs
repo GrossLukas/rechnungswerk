@@ -617,6 +617,7 @@ public static class JournalText
         "iban" => "IBAN",
         "bic" => "BIC",
         "bankName" => "Bank",
+        "accountHolder" => "Kontoinhaber",
         "isSmallBusiness" => "Kleinunternehmer",
         "legalSeat" => "Sitz",
         "registerCourt" => "Registergericht",

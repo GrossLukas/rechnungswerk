@@ -23,6 +23,12 @@ internal static class InvoiceFields
         _ => new PaymentMeans("1", null),
     };
 
+    /// <summary>
+    /// Name des Kontoinhabers (BT-85), meist die Firma selbst. Banken vergleichen ihn bei jeder Überweisung mit dem Konto
+    /// (Verordnung (EU) 2024/886) und warnen den Kunden, wenn er nicht passt.
+    /// </summary>
+    public static string AccountHolder(SellerInfo seller) => string.IsNullOrWhiteSpace(seller.AccountHolder) ? seller.Name : seller.AccountHolder.Trim();
+
     /// <summary>Verwendungszweck (BT-83) – nur, wo noch Geld fließt.</summary>
     public static string? PaymentReference(InvoiceDocument document) =>
         document.Kind.IsCorrection() || document.PaymentMethod.IsAlreadyPaid() ? null : document.Number;

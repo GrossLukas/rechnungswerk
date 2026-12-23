@@ -17,6 +17,9 @@ public sealed record SellerInfo
     public string? Bic { get; init; }
     public string? BankName { get; init; }
 
+    /// <summary>Name, auf den das Konto läuft, wenn er vom Firmennamen abweicht – etwa bei Einzelunternehmen.</summary>
+    public string? AccountHolder { get; init; }
+
     /// <summary>Kleinunternehmer nach § 19 UStG: keine Umsatzsteuer, Steuerkategorie E.</summary>
     public bool IsSmallBusiness { get; init; }
 

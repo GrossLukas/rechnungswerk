@@ -1,6 +1,8 @@
 using Microsoft.EntityFrameworkCore;
 using RechnungsWerk.Core.Archive;
+using RechnungsWerk.Core.EInvoice;
 using RechnungsWerk.Core.Formatting;
+using RechnungsWerk.Core.Invoicing;
 using RechnungsWerk.Web.Data;
 using RechnungsWerk.Web.Infrastructure;
 using RechnungsWerk.Web.Services;
@@ -196,6 +198,38 @@ public sealed class SettingsJournalTests
         await using var db = host.CreateDb();
         Assert.All(await db.ArchiveJournal.Where(e => e.Action == ArchiveAction.CompanyChanged).ToListAsync(Ct), e => Assert.Equal(ArchiveTestHost.Admin.Name, e.Actor));
         Assert.True((await host.Integrity.CheckAsync(Actor.System, Ct))!.Ok);
+    }
+
+    /// <summary>Ein Feld der Firma hat viele Stellen: Formular, Datenbank, Rechnung, Protokoll. Hier fällt auf, wenn eine fehlt.</summary>
+    [Fact]
+    public async Task Every_company_detail_is_stored_put_on_the_invoice_and_logged_by_name()
+    {
+        using var host = new ArchiveTestHost();
+        var companies = host.Get<CompanyService>();
+        var filled = new CompanyForm
+        {
+            Name = "Beispiel e. K.", Street = "Hafenstraße 1", PostalCode = "5020", City = "Salzburg", CountryCode = "AT", VatId = "ATU12345675",
+            TaxNumber = "12/345/67890", ContactName = "Erika Muster", Phone = "0662 123", Email = "info@muster.example",
+            Iban = "DE89370400440532013000", Bic = "COBADEFFXXX", BankName = "Commerzbank", AccountHolder = "Erika Muster", IsSmallBusiness = true,
+            LegalSeat = "Wien", RegisterCourt = "Handelsgericht Wien", RegisterNumber = "FN 123456a", Management = "Erika Muster",
+            CreditorId = "DE98ZZZ09999999999", UsesCashAccounting = true, InvoiceNumberPrefix = "R-", NextInvoiceNumber = 7, DefaultPaymentDays = 30,
+            DefaultFormat = EInvoiceFormat.XRechnungCii,
+        };
+        var fields = typeof(CompanyForm).GetProperties().Where(p => p.Name != nameof(CompanyForm.LoadedVersion)).ToList();
+        Assert.All(fields, field => Assert.NotEqual(field.GetValue(new CompanyForm()), field.GetValue(filled)));
+
+        Assert.True((await companies.SaveAsync(filled, ArchiveTestHost.Admin, Ct)).Succeeded);
+
+        var profile = (await companies.GetAsync(Ct))!;
+        var stored = CompanyForm.From(profile);
+        Assert.All(fields, field => Assert.Equal(field.GetValue(filled), field.GetValue(stored)));
+        Assert.All(typeof(SellerInfo).GetProperties(), detail =>
+            Assert.Equal(typeof(CompanyForm).GetProperty(detail.Name)!.GetValue(filled), detail.GetValue(profile.ToSellerInfo())));
+
+        // Fehlt der Name eines Felds, stünde im Protokoll sein Kürzel aus dem Programmtext.
+        var logged = Assert.Single(await EntriesAsync(host, ArchiveAction.CompanyChanged)).Split(" · ");
+        Assert.Equal(fields.Count, logged.Length);
+        Assert.All(logged, change => Assert.Matches("^[A-ZÄÖÜ]", change));
     }
 
     [Fact]

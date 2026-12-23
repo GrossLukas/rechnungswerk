@@ -52,6 +52,7 @@
     <Field Label="IBAN" For="() => Model.Iban"><InputText @bind-Value="Model.Iban" autocomplete="off" spellcheck="false" /></Field>
     <Field Label="BIC" For="() => Model.Bic"><InputText @bind-Value="Model.Bic" autocomplete="off" spellcheck="false" /></Field>
     <Field Label="Bank" For="() => Model.BankName"><InputText @bind-Value="Model.BankName" /></Field>
+    <Field Label="Kontoinhaber, wenn er anders heißt als die Firma" For="() => Model.AccountHolder"><InputText @bind-Value="Model.AccountHolder" /></Field>
     <Field Label="Gläubiger-ID (nur für Lastschriften)" For="() => Model.CreditorId"><InputText @bind-Value="Model.CreditorId" autocomplete="off" spellcheck="false" /></Field>
 </fieldset>
 

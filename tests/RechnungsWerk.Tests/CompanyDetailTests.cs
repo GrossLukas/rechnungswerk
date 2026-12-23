@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using RechnungsWerk.Core.EInvoice;
 using RechnungsWerk.Core.Invoicing;
 using RechnungsWerk.Core.Pdf;
 
@@ -31,6 +32,23 @@ public sealed class CompanyDetailTests
         Assert.Equal($"Sitz: Stuttgart; Amtsgericht Stuttgart; {expected}", InvoiceTexts.LegalInformation(seller));
         Assert.Equal($"Sitz: Stuttgart · Amtsgericht Stuttgart · HRB 12345 · {expected}", InvoiceTexts.LegalLine(seller));
         Assert.Null(InvoiceTexts.LegalInformation(TestInvoices.Seller()));
+    }
+
+    /// <summary>Banken vergleichen bei jeder Überweisung den Namen mit dem Konto; steht der falsche da, warnen sie den Kunden.</summary>
+    [Theory]
+    [InlineData(null, "Muster Software GmbH")]
+    [InlineData("Erika Mustermann", "Erika Mustermann")]
+    public void The_invoice_names_the_person_the_account_belongs_to(string? entered, string expected)
+    {
+        var document = TestInvoices.BusinessCases["Skonto"] with { Seller = TestInvoices.Seller() with { AccountHolder = entered } };
+
+        Assert.All(Enum.GetValues<EInvoiceFormat>(), format =>
+        {
+            var view = new EInvoiceReader().Read(new EInvoiceWriter().Write(document, format)).View;
+            Assert.Equal(expected, Assert.Single(view.Payment.Accounts).AccountName);
+        });
+        var printed = PdfText.Of(new InvoicePdfRenderer().Render(document, InvoiceCalculator.Calculate(document)));
+        Assert.Equal(expected, printed[printed.IndexOf("Kontoinhaber") + 1]);
     }
 
     [Fact]
