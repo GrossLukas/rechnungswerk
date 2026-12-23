@@ -1519,6 +1519,25 @@ input[type="radio"] {
     white-space: nowrap;
 }
 
+/* Unter dem Seitenkopf beginnen die Angaben links, also auch ihre Werte: Am rechten Rand ausgerichtet spränge jeder,
+   sobald ein anderer länger ist. Auf schmalen Bildschirmen und im Druck enden sie am rechten Rand. */
+@media screen {
+    @container (min-width: 481px) {
+        .title-print-only .meta-list {
+            grid-template-columns: auto auto;
+            column-gap: var(--space-4);
+        }
+
+        .title-print-only .meta-list div {
+            display: contents;
+        }
+
+        .title-print-only .meta-list dd {
+            text-align: left;
+        }
+    }
+}
+
 .detail-list.compact {
     margin-top: var(--space-2);
     font-size: 14px;
