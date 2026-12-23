@@ -46,28 +46,28 @@ internal static class SmtpErrorTranslator
 
     private static string AuthenticationHint(string serverMessage)
     {
-        if (serverMessage.Contains("5.7.139", StringComparison.Ordinal)
-            || serverMessage.Contains("SmtpClientAuthentication is disabled", StringComparison.OrdinalIgnoreCase))
+        bool Says(string part) => serverMessage.Contains(part, StringComparison.OrdinalIgnoreCase);
+
+        // Microsoft meldet alle diese Fälle mit „5.7.139“ – erst der Text dahinter sagt, woran es liegt.
+        if (Says("basic authentication is disabled") || Says("basic authentication is not supported"))
         {
-            return "Microsoft 365 hat SMTP AUTH für dieses Postfach oder den ganzen Mandanten abgeschaltet. Eine Administratorin oder ein " +
-                   "Administrator muss „Authentifiziertes SMTP“ für das Postfach im Microsoft-365-Admin-Center freischalten.";
+            return "Dieser Anbieter nimmt keine Anmeldung mit Passwort mehr an (z. B. Outlook.com). Trag einen anderen Anbieter ein – oder lade " +
+                   "die Rechnung herunter und verschick sie aus deinem Mailprogramm.";
         }
 
-        if (serverMessage.Contains("Application-specific password", StringComparison.OrdinalIgnoreCase)
-            || serverMessage.Contains("5.7.9", StringComparison.Ordinal))
+        if (Says("SmtpClientAuthentication is disabled") || Says("security defaults"))
+        {
+            return "Microsoft 365 lässt die Anmeldung mit Passwort für dieses Postfach nicht zu. Ein Administrator kann „Authentifiziertes SMTP“ " +
+                   "im Microsoft-365-Admin-Center noch freischalten; ab 2027 schaltet Microsoft diesen Weg nach und nach ab.";
+        }
+
+        if (Says("Application-specific password") || Says("5.7.9"))
         {
             return "Der Anbieter verlangt ein App-Passwort statt deines normalen Passworts. Bei Google: Bestätigung in zwei Schritten " +
                    "aktivieren und unter „App-Passwörter“ ein Passwort für RechnungsWerk erstellen.";
         }
 
-        if (serverMessage.Contains("basic authentication is disabled", StringComparison.OrdinalIgnoreCase)
-            || serverMessage.Contains("5.7.3", StringComparison.Ordinal))
-        {
-            return "Der Anbieter lässt die Anmeldung mit Benutzername und Passwort nicht zu (z. B. Outlook.com). Nötig ist dort ein " +
-                   "App-Passwort oder ein Postfach, das SMTP mit Passwort erlaubt.";
-        }
-
-        return "Anmeldung abgelehnt: Benutzername oder Passwort stimmen nicht. Viele Anbieter (z. B. Gmail, Outlook, GMX und web.de mit " +
+        return "Anmeldung abgelehnt: Benutzername oder Passwort stimmen nicht. Manche Anbieter (z. B. Gmail, GMX und web.de mit " +
                "Zwei-Faktor-Anmeldung) verlangen ein App-Passwort statt des normalen Passworts.";
     }
 

@@ -18,6 +18,12 @@
         <fieldset class="section">
             <legend>SMTP-Server</legend>
             <Field Label="Server" For="() => form.Host"><InputText @bind-Value="form.Host" autocomplete="off" spellcheck="false" /></Field>
+            <div role="status">
+                @if (MailProviderHints.For(form.Host) is { } hint)
+                {
+                    <Notice Kind="NoticeKind.Info">@hint</Notice>
+                }
+            </div>
             <div class="field-row">
                 <Field Label="Verschlüsselung" For="() => form.Security">
                     <InputSelect Value="form.Security" ValueChanged="(SmtpSecurity value) => ChangeSecurity(value)" ValueExpression="() => form.Security">
