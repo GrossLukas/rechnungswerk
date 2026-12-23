@@ -17,14 +17,15 @@ public sealed record NumberCheck(string Next, string? Highest);
 internal static class InvoiceNumbers
 {
     /// <param name="ArchivedAt">Bei Rechnungen aus einem anderen Programm: seit wann sie im Archiv liegen.</param>
-    private sealed record Used(string Number, int Counter, DateTime? ArchivedAt);
+    /// <param name="IsCertain">Die Nummer steht in der Rechnung oder ist eingetragen; sonst nur im Dateinamen.</param>
+    private sealed record Used(string Number, int Counter, DateTime? ArchivedAt, bool IsCertain);
 
     /// <summary>Gibt es die nächste Nummer schon? Dann kommt zurück, ab welchem Zähler wieder alle frei sind.</summary>
     public static async Task<int?> FreeInsteadAsync(AppDbContext db, CompanyProfile profile, int year, CancellationToken cancellationToken)
     {
         var next = Next(profile, year);
         var used = await UsedAsync(db, profile.InvoiceNumberPrefix, year, cancellationToken);
-        return used.Any(u => u.Number == next) ? used.Max(u => u.Counter) + 1 : null;
+        return used.Any(u => u.IsCertain && u.Number == next) ? used.Max(u => u.Counter) + 1 : null;
     }
 
     /// <summary>Warum sich gerade keine neue Rechnung anlegen lässt, oder <c>null</c>.</summary>
@@ -43,8 +44,9 @@ internal static class InvoiceNumbers
     {
         var next = Next(profile, year);
         var used = await UsedAsync(db, profile.InvoiceNumberPrefix, year, cancellationToken);
-        var later = used.Where(u => u.ArchivedAt is not null && u.Counter >= profile.NextInvoiceNumber).ToList();
-        if (used.Any(u => u.Number == next) || (later.Count > 0 && !await IsSettledAsync(db, profile, later.Max(u => u.ArchivedAt!.Value), cancellationToken)))
+        var laterSince = used.Where(u => u.Counter >= profile.NextInvoiceNumber).Max(u => u.ArchivedAt);
+        if (used.Any(u => u.IsCertain && u.Number == next)
+            || (laterSince is { } since && !await IsSettledAsync(db, profile, since, cancellationToken)))
         {
             return new NumberCheck(next, used.MaxBy(u => u.Counter)!.Number);
         }
@@ -64,18 +66,50 @@ internal static class InvoiceNumbers
     private static async Task<List<Used>> UsedAsync(AppDbContext db, string? prefix, int year, CancellationToken cancellationToken)
     {
         var start = InvoiceService.FormatPrefix(prefix, year);
-        var written = await db.Invoices.AsNoTracking().Where(i => i.Number.StartsWith(start)).Select(i => i.Number).ToListAsync(cancellationToken);
+        var used = new List<Used>();
+        void Add(string number, DateTime? archivedAt, bool isCertain)
+        {
+            if (number.StartsWith(start, StringComparison.Ordinal)
+                && int.TryParse(number.AsSpan(start.Length), NumberStyles.None, CultureInfo.InvariantCulture, out var counter)
+                && counter <= CompanyForm.MaxInvoiceNumber)
+            {
+                used.Add(new Used(number, counter, archivedAt, isCertain));
+            }
+        }
+
+        foreach (var number in await db.Invoices.AsNoTracking().Where(i => i.Number.StartsWith(start)).Select(i => i.Number).ToListAsync(cancellationToken))
+        {
+            Add(number, archivedAt: null, isCertain: true);
+        }
+
         var archived = await db.ArchiveDocuments.AsNoTracking()
             .Where(d => d.Direction == ArchiveDirection.Outgoing && d.Source != ArchiveSource.Dispatch && d.VoidedAt == null
-                && d.InvoiceNumber != null && d.InvoiceNumber.StartsWith(start))
-            .Select(d => new { Number = d.InvoiceNumber!, d.ArchivedAt }).ToListAsync(cancellationToken);
-        return
-        [
-            .. written.Select(n => (Number: n, ArchivedAt: (DateTime?)null)).Concat(archived.Select(d => (d.Number, ArchivedAt: (DateTime?)d.ArchivedAt)))
-                .Where(n => n.Number.StartsWith(start, StringComparison.Ordinal))
-                .Select(n => int.TryParse(n.Number.AsSpan(start.Length), NumberStyles.None, CultureInfo.InvariantCulture, out var counter)
-                    ? new Used(n.Number, counter, n.ArchivedAt) : null)
-                .OfType<Used>().Where(u => u.Counter <= CompanyForm.MaxInvoiceNumber),
-        ];
+                && (d.InvoiceNumber == null ? d.OriginalFileName.Contains(start) : d.InvoiceNumber.StartsWith(start)))
+            .Select(d => new { d.InvoiceNumber, d.OriginalFileName, d.ArchivedAt }).ToListAsync(cancellationToken);
+        foreach (var document in archived)
+        {
+            if ((document.InvoiceNumber ?? InFileName(document.OriginalFileName, start)) is { } number)
+            {
+                Add(number, document.ArchivedAt, isCertain: document.InvoiceNumber is not null);
+            }
+        }
+
+        return used;
+    }
+
+    /// <summary>
+    /// Bei einem einfachen PDF steht die Nummer oft nur im Dateinamen. Unter drei Ziffern wäre es eher der Monat eines Datums, und
+    /// ohne Vorsatz passte jede Zahl.
+    /// </summary>
+    private static string? InFileName(string fileName, string start)
+    {
+        var at = start.All(char.IsAsciiDigit) ? -1 : fileName.IndexOf(start, StringComparison.Ordinal);
+        if (at < 0)
+        {
+            return null;
+        }
+
+        var digits = fileName.Skip(at + start.Length).TakeWhile(char.IsAsciiDigit).Count();
+        return digits >= 3 ? fileName.Substring(at, start.Length + digits) : null;
     }
 }

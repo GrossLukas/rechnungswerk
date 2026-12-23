@@ -56,6 +56,22 @@ public sealed class InvoiceNumberTests
         Assert.Null(await scenario.Invoices.NumberToCheckAsync(Ct));
     }
 
+    /// <summary>Alte Rechnungen sind meist einfache PDFs; ihre Nummer steht dann oft nur im Dateinamen. Darauf hinweisen, aber nichts verbieten.</summary>
+    [Theory]
+    [InlineData("RE-2026-0147.pdf", "RE-2026-0147")]
+    [InlineData("Rechnung RE-2026-147 Müller GmbH.pdf", "RE-2026-147")]
+    [InlineData("RE-2026-12-05 Müller.pdf", null)]
+    [InlineData("Rechnung 147.pdf", null)]
+    public async Task File_names_of_own_plain_receipts_count_as_a_hint(string fileName, string? highest)
+    {
+        using var scenario = await CreateAsync();
+        await ArchivePlainAsync(scenario, "Lieferant RE-2026-0999.pdf", ArchiveDirection.Incoming);
+        await ArchivePlainAsync(scenario, fileName, ArchiveDirection.Outgoing);
+
+        Assert.Equal(highest is null ? null : new NumberCheck("RE-2026-0001", highest), await scenario.Invoices.NumberToCheckAsync(Ct));
+        Assert.Equal("RE-2026-0001", (await scenario.GetAsync(await scenario.DraftAsync())).Number);
+    }
+
     [Fact]
     public async Task A_cancellation_takes_no_number_from_the_archive_either()
     {
@@ -101,6 +117,12 @@ public sealed class InvoiceNumberTests
 
     private static Task<int> ArchiveAsync(InvoiceScenario scenario, InvoiceDocument document) =>
         scenario.Host.ArchiveAsync(new EInvoiceWriter().Write(document, EInvoiceFormat.XRechnungUbl), document.Number + ".xml");
+
+    private static async Task ArchivePlainAsync(InvoiceScenario scenario, string fileName, ArchiveDirection direction)
+    {
+        var upload = new ArchiveUpload(fileName, ArchiveSamples.PlainPdf(fileName), ArchiveSource.Import, fileName) { PlainDirection = direction };
+        Assert.Equal(ArchiveOutcome.Archived, (await scenario.Host.Archive.ArchiveAsync(upload, ArchiveTestHost.Admin, Ct)).Outcome);
+    }
 
     private static async Task<ServiceResult> SaveDraftAsync(InvoiceScenario scenario)
     {

@@ -150,8 +150,8 @@ Die Nummer besteht aus einem Vorsatz und einem Zähler; beides stellst du unter 
 Vorsatz wird zum Jahr der Rechnung, aus `RE-{Jahr}-` und 12 wird also `RE-2027-0012`.
 
 - **Schon Rechnungen mit einem anderen Programm geschrieben?** Stell die nächste Nummer so ein, dass keine doppelt
-  vorkommt. Liegen die alten Rechnungen als E-Rechnung oder mit eingetragener Nummer im Archiv, weist RechnungsWerk dich
-  auf die höchste hin und vergibt keine von ihnen noch einmal.
+  vorkommt. Liegen die alten Rechnungen als Ausgang im Archiv, weist RechnungsWerk dich auf die höchste Nummer hin. Es
+  kennt die Nummern aus E-Rechnungen, aus eingetragenen Angaben und aus Dateinamen wie `RE-2026-0147.pdf`.
 - **Jahreswechsel:** Der Zähler läuft weiter. Willst du im neuen Jahr bei 1 beginnen, stell ihn im Januar selbst zurück –
   das geht nur, wenn `{Jahr}` im Vorsatz steht.
 - **Lücken:** Löschst du einen Entwurf, fehlt seine Nummer. Im Protokoll des Archivs steht, welche es war. Eine Lücke ist
