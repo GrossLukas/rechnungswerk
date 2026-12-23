@@ -39,8 +39,10 @@ public static class OutgoingAttachments
     /// </summary>
     public static string PortableName(string fileName, IReadOnlyCollection<string> taken)
     {
-        var extension = Path.GetExtension(fileName).ToLowerInvariant();
-        var stem = PortableFileName.Stem(Path.GetFileNameWithoutExtension(fileName), "Anhang");
+        // Der Server kann Linux sein und der Browser unter Windows laufen: „Path“ kennt nur den Trenner des eigenen Systems.
+        var bare = fileName[(fileName.LastIndexOfAny(['/', '\\']) + 1)..];
+        var extension = Path.GetExtension(bare).ToLowerInvariant();
+        var stem = PortableFileName.Stem(Path.GetFileNameWithoutExtension(bare), "Anhang");
         if (stem.Length > MaxNameLength)
         {
             stem = stem[..MaxNameLength].TrimEnd('_', '-', '.');

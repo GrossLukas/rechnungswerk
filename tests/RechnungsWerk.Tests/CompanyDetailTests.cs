@@ -54,6 +54,7 @@ public sealed class CompanyDetailTests
     [InlineData("Écran à côté.png", "Ecran_a_cote.png")]
     [InlineData("報告書.pdf", "Anhang.pdf")]
     [InlineData("..\\..\\geheim.csv", "geheim.csv")]
+    [InlineData("../../geheim.csv", "geheim.csv")]
     [InlineData("Plan v1.2.pdf", "Plan_v1.2.pdf")]
     public void File_names_become_names_every_portal_accepts(string name, string expected) =>
         Assert.Equal(expected, OutgoingAttachments.PortableName(name, []));
