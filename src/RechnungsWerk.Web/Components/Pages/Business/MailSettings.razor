@@ -180,6 +180,8 @@
             // Passwort und Schlüssel verlassen danach den Speicher der Seite.
             (form, hasStoredPassword, hasStoredSecret, _) = await SmtpSettings.LoadFormAsync();
             saved = true;
+            // Das Formular entsteht mit dem gespeicherten Stand neu – der Fokus bleibt am Knopf.
+            FocusAfterRender(".form > .form-actions .button-primary");
         }
         finally
         {
