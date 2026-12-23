@@ -5,6 +5,7 @@
 @inject InvoiceIssueService Issuer
 @inject CustomerService Customers
 @inject NavigationManager Navigation
+@inject TimeProvider Time
 @inject IJSRuntime JS
 
 <DocumentTitle Text="Rechnungen" />
@@ -62,14 +63,16 @@
 <div class="filters no-print">
     <input type="search" class="search" aria-label="Rechnungen durchsuchen" placeholder="Suchen" @bind="search" @bind:event="oninput" @bind:after="RememberAsync" />
     <select aria-label="Auswahl" @bind="filter" @bind:after="RememberAsync">
-        <option value="@InvoiceFilter.All">Alle (@rows.Count)</option>
-        <option value="@InvoiceFilter.Drafts">Entwürfe (@Count(InvoiceFilter.Drafts))</option>
-        <option value="@InvoiceFilter.Unpaid">Offen (@Count(InvoiceFilter.Unpaid))</option>
-        <option value="@InvoiceFilter.Overdue">Überfällig (@Count(InvoiceFilter.Overdue))</option>
-        <option value="@InvoiceFilter.Paid">Bezahlt</option>
-        <option value="@InvoiceFilter.Cancelled">Storniert</option>
+        <option value="@InvoiceFilter.All">@InvoiceFilter.All.Label() (@rows.Count)</option>
+        <option value="@InvoiceFilter.Drafts">@InvoiceFilter.Drafts.Label() (@Count(InvoiceFilter.Drafts))</option>
+        <option value="@InvoiceFilter.Unpaid">@InvoiceFilter.Unpaid.Label() (@Count(InvoiceFilter.Unpaid))</option>
+        <option value="@InvoiceFilter.Overdue">@InvoiceFilter.Overdue.Label() (@Count(InvoiceFilter.Overdue))</option>
+        <option value="@InvoiceFilter.Paid">@InvoiceFilter.Paid.Label()</option>
+        <option value="@InvoiceFilter.Cancelled">@InvoiceFilter.Cancelled.Label()</option>
     </select>
 </div>
+
+<p class="print-only report-source">@State.PrintTitle(shown.Count, Display.Today(Time))</p>
 
 @if (OpenTotal(shown, overdueOnly: false) is > 0m and var openTotal)
 {

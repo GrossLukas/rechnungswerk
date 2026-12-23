@@ -16,6 +16,20 @@ public enum InvoiceFilter
     Cancelled,
 }
 
+public static class InvoiceFilterExtensions
+{
+    public static string Label(this InvoiceFilter filter) => filter switch
+    {
+        InvoiceFilter.All => "Alle",
+        InvoiceFilter.Drafts => "Entwürfe",
+        InvoiceFilter.Unpaid => "Offen",
+        InvoiceFilter.Overdue => "Überfällig",
+        InvoiceFilter.Paid => "Bezahlt",
+        InvoiceFilter.Cancelled => "Storniert",
+        _ => throw new ArgumentOutOfRangeException(nameof(filter)),
+    };
+}
+
 /// <summary>
 /// Suche und Auswahl der Rechnungsliste, wie sie in der Adresse stehen (<c>/rechnungen?status=offen&amp;q=huber</c>):
 /// „Zurück“ von einer Rechnung führt wieder in dieselbe Auswahl.
@@ -57,6 +71,15 @@ public sealed record InvoiceListState(string Search, InvoiceFilter Filter)
 
         return parts.Count == 0 ? "" : "?" + string.Join('&', parts);
     }
+
+    /// <summary>Überschrift auf Papier: Dort fehlen Seitentitel, Suche und Auswahl.</summary>
+    public string PrintTitle(int count, DateOnly today) => string.Join(" · ", new[]
+    {
+        count == 1 ? "1 Rechnung" : $"{count} Rechnungen",
+        Filter == InvoiceFilter.All ? null : Filter.Label(),
+        Search.Trim() is { Length: > 0 } search ? $"Suche „{search}“" : null,
+        $"Stand {GermanFormat.Date(today)}",
+    }.OfType<string>());
 
     private bool Matches(InvoiceState state) => Filter switch
     {

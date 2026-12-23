@@ -2396,6 +2396,9 @@ input[type="radio"] {
     .sidebar,
     .skip-link,
     .page-header,
+    .search,
+    .dropzone,
+    .notice-wide,
     .no-print,
     #blazor-error-ui,
     #components-reconnect-modal {
@@ -2429,6 +2432,11 @@ input[type="radio"] {
         text-transform: uppercase;
     }
 
+    /* Ohne den Kasten dahinter stünde der Wert sonst eingerückt. */
+    .seal-value {
+        padding: 0;
+    }
+
     /* Den Rahmen einer Vorschau schnitte das Papier ab – gedruckt wird die Rechnungsansicht oder das Original selbst. */
     .preview {
         display: none !important;
@@ -2443,6 +2451,8 @@ input[type="radio"] {
         white-space: normal;
     }
 
+    .list > li,
+    .log > li,
     .table tr,
     .finding,
     .party,

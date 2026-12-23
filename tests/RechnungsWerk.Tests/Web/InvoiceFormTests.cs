@@ -1,4 +1,5 @@
 using RechnungsWerk.Core.Invoicing;
+using RechnungsWerk.Web.Components.Pages.Archive;
 using RechnungsWerk.Web.Components.Pages.Business;
 using RechnungsWerk.Web.Data;
 using RechnungsWerk.Web.Services;
@@ -159,5 +160,18 @@ public sealed class InvoiceFormTests
         Assert.Equal("?status=ueberfaellig&q=M%C3%BCller%20%26%20Co", new InvoiceListState(" Müller & Co ", InvoiceFilter.Overdue).ToQueryString());
         Assert.All(Enum.GetValues<InvoiceFilter>().Skip(1), filter =>
             Assert.Equal(filter, InvoiceListState.Parse(null, new InvoiceListState("", filter).ToQueryString()["?status=".Length..]).Filter));
+    }
+
+    [Fact]
+    public void A_printed_list_says_what_it_shows()
+    {
+        var day = new DateOnly(2026, 12, 23);
+
+        Assert.Equal("1 Rechnung · Stand 23.12.2026", new InvoiceListState(" ", InvoiceFilter.All).PrintTitle(1, day));
+        Assert.Equal("7 Rechnungen · Überfällig · Suche „Müller“ · Stand 23.12.2026", new InvoiceListState(" Müller ", InvoiceFilter.Overdue).PrintTitle(7, day));
+        Assert.Equal("Archiv · 18 Belege · Stand 23.12.2026", ArchiveListState.Empty.PrintTitle(18, 18, day));
+        // „Mehr anzeigen“ gibt es auf Papier nicht: Ein Ausschnitt muss dort als solcher zu erkennen sein.
+        Assert.Equal("Archiv · die neuesten 50 von 120 Belegen · Angaben fehlen · 2025 · Suche „Strom“ · Stand 23.12.2026",
+            new ArchiveListState("Strom", ArchiveFilter.LacksDetails, 2025).PrintTitle(50, 120, day));
     }
 }

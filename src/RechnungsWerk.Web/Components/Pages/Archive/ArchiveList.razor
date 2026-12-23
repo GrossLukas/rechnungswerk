@@ -3,6 +3,7 @@
 @inject ArchiveService Archive
 @inject ArchiveHealth Health
 @inject NavigationManager Navigation
+@inject TimeProvider Time
 @inject IJSRuntime JS
 @inject ILogger<ArchiveList> Logger
 
@@ -129,14 +130,14 @@ else if (results is not null)
 <div class="filters no-print">
     <input type="search" class="search" aria-label="Belege durchsuchen" placeholder="Suchen" @bind="search" @bind:event="oninput" @bind:after="SearchChangedAsync" />
     <select aria-label="Auswahl" @bind="filter" @bind:after="FilterChangedAsync">
-        <option value="@ArchiveFilter.All">Alle (@counts.Total)</option>
-        <option value="@ArchiveFilter.LacksDetails">Angaben fehlen (@counts.LacksDetails)</option>
-        <option value="@ArchiveFilter.Open">Nicht gebucht (@counts.Open)</option>
-        <option value="@ArchiveFilter.Booked">Gebucht</option>
-        <option value="@ArchiveFilter.Voided">Irrtümlich</option>
+        <option value="@ArchiveFilter.All">@ArchiveFilter.All.Label() (@counts.Total)</option>
+        <option value="@ArchiveFilter.LacksDetails">@ArchiveFilter.LacksDetails.Label() (@counts.LacksDetails)</option>
+        <option value="@ArchiveFilter.Open">@ArchiveFilter.Open.Label() (@counts.Open)</option>
+        <option value="@ArchiveFilter.Booked">@ArchiveFilter.Booked.Label()</option>
+        <option value="@ArchiveFilter.Voided">@ArchiveFilter.Voided.Label()</option>
         @if (counts.Expired > 0 || filter == ArchiveFilter.Expired)
         {
-            <option value="@ArchiveFilter.Expired">Frist abgelaufen (@counts.Expired)</option>
+            <option value="@ArchiveFilter.Expired">@ArchiveFilter.Expired.Label() (@counts.Expired)</option>
         }
     </select>
     @if (years.Count > 1 || year is not null)
@@ -150,6 +151,8 @@ else if (results is not null)
         </select>
     }
 </div>
+
+<p class="print-only report-source">@State.PrintTitle(page.Items.Count, page.Total, Display.Today(Time))</p>
 
 <ul class="list" role="list">
     @foreach (var document in page.Items)

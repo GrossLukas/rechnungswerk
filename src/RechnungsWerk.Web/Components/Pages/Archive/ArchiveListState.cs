@@ -3,6 +3,20 @@ using RechnungsWerk.Web.Services;
 
 namespace RechnungsWerk.Web.Components.Pages.Archive;
 
+public static class ArchiveFilterExtensions
+{
+    public static string Label(this ArchiveFilter filter) => filter switch
+    {
+        ArchiveFilter.All => "Alle",
+        ArchiveFilter.LacksDetails => "Angaben fehlen",
+        ArchiveFilter.Open => "Nicht gebucht",
+        ArchiveFilter.Booked => "Gebucht",
+        ArchiveFilter.Voided => "Irrtümlich",
+        ArchiveFilter.Expired => "Frist abgelaufen",
+        _ => throw new ArgumentOutOfRangeException(nameof(filter)),
+    };
+}
+
 /// <summary>
 /// Suche und Auswahl der Belegliste, wie sie in der Adresse stehen (<c>/archiv?status=offen&amp;q=telekom&amp;jahr=2026</c>).
 /// Die Belegseite reicht sie weiter: „Zurück“ führt in dieselbe Auswahl, „Nächster“ zum nächsten Beleg daraus.
@@ -27,6 +41,20 @@ public sealed record ArchiveListState(string Search, ArchiveFilter Filter, int? 
     public bool IsEmpty => Search.Length == 0 && Filter == ArchiveFilter.All && Year is null;
 
     public ArchiveQuery ToQuery(int take = ArchiveService.PageSize) => new(Search, Filter, Year, take);
+
+    /// <summary>
+    /// Überschrift auf Papier: Dort fehlen Seitentitel, Suche und Auswahl – und das „Mehr anzeigen“: Ein Ausschnitt muss
+    /// deshalb als solcher zu erkennen sein.
+    /// </summary>
+    public string PrintTitle(int shown, int total, DateOnly today) => string.Join(" · ", new[]
+    {
+        "Archiv",
+        shown < total ? $"die neuesten {shown} von {total} Belegen" : ArchiveDisplay.Count(total, "Beleg", "Belege"),
+        Filter == ArchiveFilter.All ? null : Filter.Label(),
+        Year?.ToString(CultureInfo.InvariantCulture),
+        Search.Length > 0 ? $"Suche „{Search}“" : null,
+        $"Stand {Core.Formatting.GermanFormat.Date(today)}",
+    }.OfType<string>());
 
     /// <summary>Anhang für Adressen: leer oder „?status=…&amp;q=…&amp;jahr=…“.</summary>
     public string ToQueryString()
