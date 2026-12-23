@@ -44,8 +44,17 @@ public sealed record InvoiceRow(Invoice Invoice, InvoiceState State, decimal Ope
 /// <summary>Eine Rechnung, die mit einer anderen zusammenhängt; der Betrag ist der aus der Liste.</summary>
 public sealed record RelatedInvoice(int Id, string Number, InvoiceKind Kind, DateOnly IssueDate, decimal Amount, bool IsIssued, bool IsPaid)
 {
+    /// <summary>Bei einem Abschlag, der abgezogen wird: Vom Betrag ist schon weg, was davon gutgeschrieben ist.</summary>
+    public bool AfterCredit { get; init; }
+
     internal static RelatedInvoice From(Invoice invoice) => new(invoice.Id, invoice.Number, invoice.Kind, invoice.IssueDate,
         InvoiceRow.AmountOf(invoice), invoice.IsLocked, invoice.PaidAt is not null || invoice.PaymentMethod.IsAlreadyPaid());
+}
+
+/// <summary>Eine gestellte Abschlagsrechnung und was eine Schlussrechnung für sie abzieht.</summary>
+internal sealed record OpenPartialInvoice(Invoice Invoice, IReadOnlyList<Prepayment> Deduction)
+{
+    public decimal Remaining => Deduction.Sum(p => p.GrossAmount);
 }
 
 /// <param name="Corrected">Bei Storno und Gutschrift: die Rechnung, um die es geht.</param>
@@ -124,7 +133,9 @@ public sealed class InvoiceService(IDbContextFactory<AppDbContext> dbFactory, Ar
             : null;
         var corrections = await db.Invoices.AsNoTracking().Where(i => i.CorrectedInvoiceId == invoice.Id).OrderBy(i => i.Id).ToListAsync(cancellationToken);
         var finals = invoice.Kind == InvoiceKind.Partial ? await FinalInvoicesAsync(db, invoice.Number, cancellationToken) : [];
-        var numbers = invoice.Prepayments.Select(p => p.Number).ToList();
+        // Ein Storno hebt den Abzug auf; es zieht nicht selbst etwas ab.
+        var deducted = (invoice.Kind == InvoiceKind.Final ? invoice.Prepayments : []).ToLookup(p => p.CreditTo ?? p.Number, p => p.GrossAmount);
+        var numbers = deducted.Select(d => d.Key).ToList();
         var partials = numbers.Count > 0
             ? await db.Invoices.AsNoTracking().Where(i => numbers.Contains(i.Number)).OrderBy(i => i.IssueDate).ThenBy(i => i.Id).ToListAsync(cancellationToken)
             : [];
@@ -134,7 +145,7 @@ public sealed class InvoiceService(IDbContextFactory<AppDbContext> dbFactory, Ar
             corrections.Where(i => i is { Kind: InvoiceKind.Cancellation, IsLocked: true }).Select(RelatedInvoice.From).FirstOrDefault(),
             corrections.Where(i => i.Kind == InvoiceKind.CreditNote).Select(RelatedInvoice.From).ToList(),
             finals.Select(RelatedInvoice.From).ToList(),
-            partials.Select(RelatedInvoice.From).ToList());
+            partials.Select(i => RelatedInvoice.From(i) with { Amount = deducted[i.Number].Sum(), AfterCredit = deducted[i.Number].Count() > 1 }).ToList());
     }
 
     /// <summary>Vorschlag für eine neue Rechnung: heute, Fälligkeit nach dem Zahlungsziel aus dem Firmenprofil.</summary>
@@ -159,7 +170,7 @@ public sealed class InvoiceService(IDbContextFactory<AppDbContext> dbFactory, Ar
         }
 
         await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
-        var numbers = invoice.Prepayments.Select(p => p.Number).ToList();
+        var numbers = invoice.Prepayments.Where(p => p.CreditTo is null).Select(p => p.Number).ToList();
         var form = InvoiceForm.From(invoice);
         form.PartialInvoiceIds = await db.Invoices.AsNoTracking().Where(i => numbers.Contains(i.Number)).Select(i => i.Id).ToListAsync(cancellationToken);
         form.Files = await db.InvoiceFiles.AsNoTracking().Where(f => f.InvoiceId == id).OrderBy(f => f.Position)
@@ -170,8 +181,8 @@ public sealed class InvoiceService(IDbContextFactory<AppDbContext> dbFactory, Ar
 
     /// <summary>
     /// Eine neue Rechnung mit denselben Angaben – für wiederkehrende Rechnungen und nach einem Storno. Datum und Fälligkeit
-    /// sind neu; Beilagen und Abzüge gehören zur alten Rechnung und kommen nicht mit. Die Vorlage eines Stornos oder einer
-    /// Gutschrift ist die Rechnung, um die es dort geht.
+    /// sind neu; Beilagen gehören zur alten Rechnung und kommen nicht mit. Die Vorlage eines Stornos oder einer Gutschrift
+    /// ist die Rechnung, um die es dort geht.
     /// </summary>
     public async Task<InvoiceForm?> CopyFormAsync(int id, CompanyProfile profile, CancellationToken cancellationToken = default)
     {
@@ -191,10 +202,19 @@ public sealed class InvoiceService(IDbContextFactory<AppDbContext> dbFactory, Ar
         form.Id = null;
         form.IssueDate = fresh.IssueDate;
         form.ServiceMode = fresh.ServiceMode;
-        form.DeliveryDate = fresh.DeliveryDate;
+        // Bei einem Abschlag steht die Leistung meist noch aus; der Vorschlag „heute“ wäre dann falsch.
+        form.DeliveryDate = form.Kind == InvoiceKind.Partial ? null : fresh.DeliveryDate;
         form.ServicePeriodStart = null;
         form.ServicePeriodEnd = null;
         form.DueDate = fresh.DueDate;
+        if (form is { Kind: InvoiceKind.Final, CustomerId: { } customerId })
+        {
+            // Abzuziehen ist, was frei ist: nach einem Storno wieder dieselben Abschläge, sonst wie immer alle offenen.
+            var open = await OpenPartialInvoicesAsync(customerId, null, cancellationToken);
+            var again = open.Where(p => invoice.Prepayments.Any(d => d.Number == p.Number)).ToList();
+            form.PartialInvoiceIds = (again.Count > 0 ? again : open).Select(p => p.Id).ToList();
+        }
+
         return form;
     }
 
@@ -203,7 +223,7 @@ public sealed class InvoiceService(IDbContextFactory<AppDbContext> dbFactory, Ar
     {
         await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
         var original = await db.Invoices.AsNoTracking().Include(i => i.Lines).FirstOrDefaultAsync(i => i.Id == correctedInvoiceId, cancellationToken);
-        if (await CorrectionProblemAsync(db, original, cancellationToken) is { } problem)
+        if (await CreditProblemAsync(db, original, cancellationToken) is { } problem)
         {
             return (null, problem);
         }
@@ -227,12 +247,12 @@ public sealed class InvoiceService(IDbContextFactory<AppDbContext> dbFactory, Ar
         return (form, null);
     }
 
-    /// <summary>Gestellte Abschlagsrechnungen dieses Kunden, die noch keine Schlussrechnung abzieht.</summary>
+    /// <summary>Gestellte Abschlagsrechnungen dieses Kunden, die noch keine Schlussrechnung abzieht – mit dem, was davon abzuziehen ist.</summary>
     public async Task<List<RelatedInvoice>> OpenPartialInvoicesAsync(int customerId, int? forInvoiceId, CancellationToken cancellationToken = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
         var partials = await OpenPartialInvoicesAsync(db, customerId, forInvoiceId, cancellationToken);
-        return partials.Select(RelatedInvoice.From).ToList();
+        return partials.Select(p => RelatedInvoice.From(p.Invoice) with { Amount = p.Remaining, AfterCredit = p.Deduction.Count > 1 }).ToList();
     }
 
     /// <summary>
@@ -306,7 +326,7 @@ public sealed class InvoiceService(IDbContextFactory<AppDbContext> dbFactory, Ar
             if (form.Kind == InvoiceKind.CreditNote)
             {
                 original = await db.Invoices.AsNoTracking().FirstOrDefaultAsync(i => i.Id == form.CorrectedInvoiceId, cancellationToken);
-                if (await CorrectionProblemAsync(db, original, cancellationToken) is { } problem)
+                if (await CreditProblemAsync(db, original, cancellationToken) is { } problem)
                 {
                     return ServiceResult.Fail(problem);
                 }
@@ -327,11 +347,12 @@ public sealed class InvoiceService(IDbContextFactory<AppDbContext> dbFactory, Ar
 
             if (form.Kind == InvoiceKind.Final && form.PartialInvoiceIds.Count > 0 && context.Customer is { } buyer)
             {
-                context.Partials = (await OpenPartialInvoicesAsync(db, buyer.Id, form.Id, cancellationToken)).Where(i => form.PartialInvoiceIds.Contains(i.Id)).ToList();
+                context.Partials = (await OpenPartialInvoicesAsync(db, buyer.Id, form.Id, cancellationToken))
+                    .Where(p => form.PartialInvoiceIds.Contains(p.Invoice.Id)).ToList();
                 if (context.Partials.Count != form.PartialInvoiceIds.Distinct().Count())
                 {
                     errors.Add(new FieldError(nameof(InvoiceForm.PartialInvoiceIds),
-                        "Eine der Abschlagsrechnungen lässt sich nicht mehr abziehen: Sie ist storniert oder steht schon in einer anderen Schlussrechnung."));
+                        "Eine der Abschlagsrechnungen lässt sich nicht mehr abziehen: Sie ist storniert, ganz gutgeschrieben oder steht schon in einer anderen Schlussrechnung."));
                 }
             }
 
@@ -489,6 +510,22 @@ public sealed class InvoiceService(IDbContextFactory<AppDbContext> dbFactory, Ar
         return await CancellationNumberAsync(db, original.Id, cancellationToken) is { } number ? $"Diese Rechnung ist schon storniert, mit {number}." : null;
     }
 
+    /// <summary>
+    /// Sagt, warum es zu dieser Rechnung keine Gutschrift geben kann, oder <c>null</c>. Eine gestellte Schlussrechnung nennt
+    /// ihre Abschläge mit deren Betrag; an dem darf sich danach nichts mehr ändern.
+    /// </summary>
+    internal static async Task<string?> CreditProblemAsync(AppDbContext db, Invoice? original, CancellationToken cancellationToken)
+    {
+        if (await CorrectionProblemAsync(db, original, cancellationToken) is { } problem)
+        {
+            return problem;
+        }
+
+        return await IssuedFinalInvoiceAsync(db, original!, cancellationToken) is { } final
+            ? $"Die Schlussrechnung {final.Number} zieht diese Abschlagsrechnung ab. Schreib die Gutschrift zur Schlussrechnung."
+            : null;
+    }
+
     /// <summary>Was zu dieser Rechnung schon gutgeschrieben ist; Entwürfe zählen nicht.</summary>
     internal static async Task<decimal> CreditedAsync(AppDbContext db, int invoiceId, CancellationToken cancellationToken)
     {
@@ -525,14 +562,38 @@ public sealed class InvoiceService(IDbContextFactory<AppDbContext> dbFactory, Ar
         return finals.Where(i => i.Prepayments.Any(p => p.Number == partialNumber)).ToList();
     }
 
-    internal static async Task<List<Invoice>> OpenPartialInvoicesAsync(AppDbContext db, int customerId, int? forInvoiceId, CancellationToken cancellationToken)
+    /// <summary>Die gestellte Schlussrechnung, die diese Abschlagsrechnung abzieht.</summary>
+    internal static async Task<Invoice?> IssuedFinalInvoiceAsync(AppDbContext db, Invoice invoice, CancellationToken cancellationToken) =>
+        invoice.Kind == InvoiceKind.Partial ? (await FinalInvoicesAsync(db, invoice.Number, cancellationToken)).FirstOrDefault(i => i.IsLocked) : null;
+
+    /// <summary>Was eine Schlussrechnung für diesen Abschlag abzieht: ihn selbst und, mit negativen Beträgen, die gestellten Gutschriften dazu.</summary>
+    internal static async Task<IReadOnlyList<Prepayment>> DeductionAsync(AppDbContext db, Invoice partial, CancellationToken cancellationToken)
+    {
+        var creditNotes = await db.Invoices.AsNoTracking()
+            .Where(i => i.CorrectedInvoiceId == partial.Id && i.Kind == InvoiceKind.CreditNote && i.IssuedAt != null)
+            .OrderBy(i => i.Id).ToListAsync(cancellationToken);
+        return
+        [
+            new Prepayment(partial.Number, partial.IssueDate, partial.NetTotal, partial.GrandTotal - partial.NetTotal),
+            .. creditNotes.Select(c => new Prepayment(c.Number, c.IssueDate, -c.NetTotal, c.NetTotal - c.GrandTotal) { CreditTo = partial.Number }),
+        ];
+    }
+
+    internal static async Task<List<OpenPartialInvoice>> OpenPartialInvoicesAsync(AppDbContext db, int customerId, int? forInvoiceId, CancellationToken cancellationToken)
     {
         var invoices = await db.Invoices.AsNoTracking()
             .Where(i => i.CustomerId == customerId && (i.Kind == InvoiceKind.Partial || i.Kind == InvoiceKind.Final)
                 && !db.Invoices.Any(c => c.CorrectedInvoiceId == i.Id && c.Kind == InvoiceKind.Cancellation && c.IssuedAt != null))
             .OrderBy(i => i.IssueDate).ThenBy(i => i.Id).ToListAsync(cancellationToken);
         var deducted = invoices.Where(i => i.Kind == InvoiceKind.Final && i.Id != forInvoiceId).SelectMany(i => i.Prepayments).Select(p => p.Number).ToHashSet();
-        return invoices.Where(i => i is { Kind: InvoiceKind.Partial, IsLocked: true } && !deducted.Contains(i.Number)).ToList();
+        var open = new List<OpenPartialInvoice>();
+        foreach (var partial in invoices.Where(i => i is { Kind: InvoiceKind.Partial, IsLocked: true } && !deducted.Contains(i.Number)))
+        {
+            open.Add(new OpenPartialInvoice(partial, await DeductionAsync(db, partial, cancellationToken)));
+        }
+
+        // Von einem Abschlag, der ganz gutgeschrieben ist, bleibt nichts abzuziehen.
+        return open.Where(p => p.Remaining > 0m).ToList();
     }
 
     /// <summary>Was beim Speichern feststeht, bevor die Angaben aus dem Formular dazukommen.</summary>
@@ -540,7 +601,7 @@ public sealed class InvoiceService(IDbContextFactory<AppDbContext> dbFactory, Ar
     {
         public Customer? Customer { get; set; }
 
-        public List<Invoice> Partials { get; set; } = [];
+        public List<OpenPartialInvoice> Partials { get; set; } = [];
 
         public Invoice? Original => original;
 
@@ -561,7 +622,7 @@ public sealed class InvoiceService(IDbContextFactory<AppDbContext> dbFactory, Ar
         invoice.Kind = form.Kind;
         invoice.CorrectedInvoiceId = context.Original?.Id;
         invoice.CorrectedInvoice = context.Original is { } original ? new InvoiceReference(original.Number, original.IssueDate) : null;
-        invoice.Prepayments = context.Partials.Select(p => new Prepayment(p.Number, p.IssueDate, p.NetTotal, p.GrandTotal - p.NetTotal)).ToList();
+        invoice.Prepayments = context.Partials.SelectMany(p => p.Deduction).ToList();
         invoice.IssueDate = form.IssueDate;
         invoice.DeliveryDate = usesPeriod ? null : form.DeliveryDate;
         invoice.ServicePeriodStart = usesPeriod ? form.ServicePeriodStart : null;

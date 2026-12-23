@@ -73,8 +73,9 @@ Bei größeren Aufträgen stellst du zwischendurch Abschläge und rechnest am En
 2. **Schlussrechnung:** Neue Rechnung mit der Art **Schlussrechnung**. Trag die **ganze** Leistung ein, nicht nur den
    Rest. RechnungsWerk bietet dir die gestellten Abschläge des Kunden an und zieht die ausgewählten samt ihrer Steuer ab.
 
-Ist ein Abschlag noch nicht bezahlt, bleibt er daneben offen: Der Kunde zahlt ihn zusätzlich zum Rest. Vergisst du die
-Schlussrechnung, erinnert dich ein Hinweis, sobald du dem Kunden eine gewöhnliche Rechnung schreibst.
+Ist ein Abschlag noch nicht bezahlt, bleibt er daneben offen: Der Kunde zahlt ihn zusätzlich zum Rest. Hast du zu einem
+Abschlag eine Gutschrift gestellt, zieht die Schlussrechnung nur ab, was von ihm übrig ist, und nennt beide Belege.
+Vergisst du die Schlussrechnung, erinnert dich ein Hinweis, sobald du dem Kunden eine gewöhnliche Rechnung schreibst.
 
 ## Gutschrift und Storno
 
@@ -91,7 +92,8 @@ die der Kunde schreibt.
 
 - Mehr, als von der Rechnung übrig ist, lässt sich nicht gutschreiben.
 - Gibt es schon eine Gutschrift, geht kein Storno mehr. Schreib über den Rest eine weitere Gutschrift.
-- Hat eine Schlussrechnung einen Abschlag schon abgezogen, storniere zuerst die Schlussrechnung.
+- Hat eine Schlussrechnung einen Abschlag schon abgezogen, schreib die Gutschrift zur Schlussrechnung. Willst du den
+  Abschlag stornieren, storniere zuerst die Schlussrechnung.
 
 ## Umsatzsteuer
 

@@ -6,7 +6,7 @@
         {
             <li>
                 @label <a href="@($"rechnungen/{invoice.Id}")">@invoice.Number</a>
-                <span class="muted">vom @GermanFormat.Date(invoice.IssueDate) · @GermanFormat.Money(invoice.Amount)@(invoice.IsIssued ? null : " · Entwurf")</span>
+                <span class="muted">vom @GermanFormat.Date(invoice.IssueDate) · @GermanFormat.Money(invoice.Amount)@(invoice.AfterCredit ? " nach Gutschrift" : null)@(invoice.IsIssued ? null : " · Entwurf")</span>
             </li>
         }
     </ul>

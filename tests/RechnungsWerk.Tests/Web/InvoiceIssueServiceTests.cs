@@ -501,6 +501,129 @@ public sealed class InvoiceIssueServiceTests
         Assert.Equal(1190m, (await scenario.RowAsync(final)).OpenAmount);
     }
 
+    /// <summary>Sonst zöge die Schlussrechnung ab, was der Kunde längst zurückbekommen hat – und verlangte zu wenig.</summary>
+    [Fact]
+    public async Task A_final_invoice_deducts_only_what_credit_notes_left_of_a_partial_invoice()
+    {
+        using var scenario = await CreateAsync();
+        var partial = await scenario.IssuedAsync(form => (form.Kind, form.Lines[0].Quantity) = (InvoiceKind.Partial, 4m));
+        var returned = await scenario.IssuedAsync(form => form.Kind = InvoiceKind.Partial);
+        await CreditAsync(scenario, partial, 1m);
+        await CreditAsync(scenario, returned, 10m);
+        // Ein Entwurf ändert noch nichts; und von einem ganz gutgeschriebenen Abschlag ist nichts mehr abzuziehen.
+        await scenario.CreditDraftAsync(partial, 1m);
+        Assert.Equal([(partial, 357m)], (await scenario.Invoices.OpenPartialInvoicesAsync(scenario.CustomerId, null, Ct)).Select(p => (p.Id, p.Amount)));
+
+        var final = await scenario.IssuedAsync(form => (form.Kind, form.PartialInvoiceIds) = (InvoiceKind.Final, [partial]));
+
+        Assert.Equal((1190m, 833m), (await scenario.GetAsync(final)) is var stored ? (stored.GrandTotal, stored.DuePayable) : default);
+        var view = await scenario.FileViewAsync(final);
+        Assert.Equal((decimal?)357m, view.Totals.Prepaid);
+        Assert.Equal(["RE-2026-0001"], view.PrecedingInvoices.Select(i => i.Number));
+        Assert.Equal(
+        [
+            "Abzüglich Abschlagsrechnung RE-2026-0001 vom 22.12.2026: 400,00 € netto, 76,00 € Umsatzsteuer, 476,00 € brutto.",
+            "Zuzüglich Gutschrift RE-2026-0003 vom 22.12.2026 zur Abschlagsrechnung RE-2026-0001: 100,00 € netto, 19,00 € Umsatzsteuer, 119,00 € brutto.",
+        ], view.Notes.Select(n => n.Replace('\u00a0', ' ')));
+        var links = await scenario.Invoices.LinksAsync(await scenario.GetAsync(final), Ct);
+        Assert.Equal([("RE-2026-0001", 357m)], links.PartialInvoices.Select(i => (i.Number, i.Amount)));
+
+        // Das Storno hebt den Abzug auf; es zieht nicht selbst etwas ab.
+        var cancellation = await scenario.GetAsync(Succeed(await scenario.Issuer.CancelAsync(final, null, Staff, Ct)));
+        Assert.Equal((-1190m, -833m), (cancellation.GrandTotal, cancellation.DuePayable));
+        Assert.Empty((await scenario.Invoices.LinksAsync(cancellation, Ct)).PartialInvoices);
+    }
+
+    [Fact]
+    public async Task A_credit_note_written_meanwhile_must_reach_the_final_invoice()
+    {
+        using var scenario = await CreateAsync();
+        var partial = await scenario.IssuedAsync(form => (form.Kind, form.Lines[0].Quantity) = (InvoiceKind.Partial, 4m));
+        var final = await scenario.DraftAsync(form => (form.Kind, form.PartialInvoiceIds) = (InvoiceKind.Final, [partial]));
+
+        await CreditAsync(scenario, partial, 1m);
+
+        Assert.Equal("Zur Abschlagsrechnung RE-2026-0001 gibt es inzwischen eine Gutschrift. Bearbeite die Schlussrechnung und speichere sie neu, dann stimmt der Abzug.",
+            Refused(await scenario.IssueAsync(final, EInvoiceFormat.XRechnungUbl)));
+        Succeed(await scenario.Invoices.SaveAsync((await scenario.Invoices.EditFormAsync(final, Ct))!, Staff, Ct));
+        Succeed(await scenario.IssueAsync(final, EInvoiceFormat.XRechnungUbl));
+        Assert.Equal(833m, (await scenario.RowAsync(final)).OpenAmount);
+    }
+
+    /// <summary>Die Schlussrechnung nennt den Abschlag mit seinem Betrag; der darf sich danach nicht mehr ändern.</summary>
+    [Fact]
+    public async Task A_partial_invoice_deducted_in_a_final_invoice_gets_no_credit_note()
+    {
+        const string Problem = "Die Schlussrechnung RE-2026-0003 zieht diese Abschlagsrechnung ab. Schreib die Gutschrift zur Schlussrechnung.";
+        using var scenario = await CreateAsync();
+        var partial = await scenario.IssuedAsync(form => (form.Kind, form.Lines[0].Quantity) = (InvoiceKind.Partial, 4m));
+        var credit = await scenario.CreditDraftAsync(partial, 1m);
+        var final = await scenario.DraftAsync(form => (form.Kind, form.PartialInvoiceIds) = (InvoiceKind.Final, [partial]));
+        Assert.Null((await scenario.Invoices.CreditNoteFormAsync(partial, Ct)).Problem);
+
+        Succeed(await scenario.IssueAsync(final, EInvoiceFormat.XRechnungUbl));
+
+        Assert.Equal((null, Problem), await scenario.Invoices.CreditNoteFormAsync(partial, Ct));
+        Assert.Equal(Problem, Refused(await scenario.IssueAsync(credit, EInvoiceFormat.XRechnungUbl)));
+        Assert.Null((await scenario.Invoices.CreditNoteFormAsync(final, Ct)).Problem);
+        Succeed(await scenario.Issuer.CancelAsync(final, null, Staff, Ct));
+        Succeed(await scenario.IssueAsync(credit, EInvoiceFormat.XRechnungUbl));
+    }
+
+    /// <summary>Sonst stünde nach dem Storno einer Schlussrechnung in der neuen der volle Betrag, und der Kunde zahlte die Abschläge doppelt.</summary>
+    [Fact]
+    public async Task A_copied_final_invoice_deducts_what_is_free_again()
+    {
+        using var scenario = await CreateAsync();
+        static void Partial(InvoiceForm form) => (form.Kind, form.Lines[0].Quantity) = (InvoiceKind.Partial, 4m);
+        var first = await scenario.IssuedAsync(Partial);
+        var final = await scenario.IssuedAsync(form => (form.Kind, form.PartialInvoiceIds) = (InvoiceKind.Final, [first]));
+        Assert.Empty(await CopiedAsync());
+
+        // Ein Abschlag für den nächsten Auftrag: Wie in jeder neuen Schlussrechnung ist er vorgemerkt.
+        var next = await scenario.IssuedAsync(Partial);
+        Assert.Equal([next], await CopiedAsync());
+
+        // Nach dem Storno zieht die neue Schlussrechnung ab, was auch die alte abgezogen hat – und nur das.
+        Succeed(await scenario.Issuer.CancelAsync(final, null, Staff, Ct));
+        Assert.Equal([first], await CopiedAsync());
+
+        async Task<List<int>> CopiedAsync() =>
+            (await scenario.Invoices.CopyFormAsync(final, (await scenario.Companies.GetAsync(Ct))!, Ct))!.PartialInvoiceIds;
+    }
+
+    [Fact]
+    public async Task A_copied_partial_invoice_leaves_the_service_date_open()
+    {
+        using var scenario = await CreateAsync();
+        var company = (await scenario.Companies.GetAsync(Ct))!;
+        var partial = await scenario.IssuedAsync(form => (form.Kind, form.DeliveryDate) = (InvoiceKind.Partial, null));
+        var invoice = await scenario.IssuedAsync();
+
+        // Bei einem Abschlag steht die Leistung meist noch aus.
+        Assert.Null((await scenario.Invoices.CopyFormAsync(partial, company, Ct))!.DeliveryDate);
+        Assert.Equal(InvoiceScenario.Today, (await scenario.Invoices.CopyFormAsync(invoice, company, Ct))!.DeliveryDate);
+    }
+
+    /// <summary>Steht die Leistung noch aus, gibt es auch für die Korrektur des Abschlags kein Leistungsdatum.</summary>
+    [Fact]
+    public async Task A_partial_invoice_without_a_service_date_can_be_credited_and_cancelled()
+    {
+        using var scenario = await CreateAsync();
+        static void Partial(InvoiceForm form) => (form.Kind, form.DeliveryDate) = (InvoiceKind.Partial, null);
+        var credited = await scenario.IssuedAsync(Partial);
+        var cancelled = await scenario.IssuedAsync(Partial);
+
+        await CreditAsync(scenario, credited, 1m);
+        Succeed(await scenario.Issuer.CancelAsync(cancelled, null, Staff, Ct));
+
+        Assert.Equal([InvoiceState.Settled, InvoiceState.Cancelled],
+            [(await scenario.RowAsync(4)).State, (await scenario.RowAsync(cancelled)).State]);
+    }
+
+    private static async Task CreditAsync(InvoiceScenario scenario, int invoiceId, decimal hours) =>
+        Succeed(await scenario.IssueAsync(await scenario.CreditDraftAsync(invoiceId, hours), EInvoiceFormat.XRechnungUbl));
+
     [Fact]
     public async Task A_customer_cannot_be_deleted_while_a_partial_invoice_waits_for_its_final_invoice()
     {

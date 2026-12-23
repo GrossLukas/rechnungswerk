@@ -149,6 +149,11 @@ internal static class TestInvoices
                 Kind = InvoiceKind.Final,
                 Prepayments = [partial, partial with { Number = "2026-0744", IssueDate = new DateOnly(2026, 9, 14), NetAmount = 250m, TaxAmount = 47.5m }],
             },
+            ["Schlussrechnung nach Gutschrift zum Abschlag"] = plain with
+            {
+                Kind = InvoiceKind.Final,
+                Prepayments = [partial, new Prepayment("2026-0702", new DateOnly(2026, 8, 20), -100m, -19m) { CreditTo = partial.Number }],
+            },
             ["Schlussrechnung mit Guthaben"] = plain with { Kind = InvoiceKind.Final, Prepayments = [partial with { NetAmount = 1500m, TaxAmount = 285m }] },
             ["Storno"] = plain with
             {
@@ -167,6 +172,15 @@ internal static class TestInvoices
                 Lines = [service with { Quantity = -12.25m }, goods with { Quantity = -125m }],
                 Prepayments = [partial with { NetAmount = -400m, TaxAmount = -76m }],
             },
+            ["Storno eines Abschlags"] = plain with
+            {
+                Kind = InvoiceKind.Cancellation,
+                CorrectedInvoice = original,
+                DeliveryDate = null,
+                DueDate = null,
+                Lines = [service with { Name = "1. Abschlag", Quantity = -1m, UnitCode = "LS", UnitPrice = 400m }],
+            },
+            ["Gutschrift zu einem Abschlag"] = refund with { DeliveryDate = null },
             ["Gutschrift"] = refund,
             ["Gutschrift mit allen Angaben"] = refund with
             {

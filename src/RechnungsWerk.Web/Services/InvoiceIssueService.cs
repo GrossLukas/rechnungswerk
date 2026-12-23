@@ -386,7 +386,7 @@ public sealed class InvoiceIssueService(
     private static async Task<string?> CreditNoteProblemAsync(AppDbContext db, Invoice creditNote, CancellationToken cancellationToken)
     {
         var original = await db.Invoices.AsNoTracking().FirstOrDefaultAsync(i => i.Id == creditNote.CorrectedInvoiceId, cancellationToken);
-        if (await InvoiceService.CorrectionProblemAsync(db, original, cancellationToken) is { } problem)
+        if (await InvoiceService.CreditProblemAsync(db, original, cancellationToken) is { } problem)
         {
             return problem;
         }
@@ -398,7 +398,7 @@ public sealed class InvoiceIssueService(
 
     private static async Task<string?> FinalInvoiceProblemAsync(AppDbContext db, Invoice final, CancellationToken cancellationToken)
     {
-        foreach (var number in final.Prepayments.Select(p => p.Number))
+        foreach (var number in final.Prepayments.Where(p => p.CreditTo is null).Select(p => p.Number))
         {
             var partial = await db.Invoices.AsNoTracking().FirstOrDefaultAsync(i => i.Number == number, cancellationToken);
             if (partial is null || await InvoiceService.CancellationNumberAsync(db, partial.Id, cancellationToken) is not null)
@@ -410,6 +410,12 @@ public sealed class InvoiceIssueService(
             if (others.FirstOrDefault(i => i.Id != final.Id && i.IsLocked) is { } other)
             {
                 return $"Die Abschlagsrechnung {number} zieht schon die Schlussrechnung {other.Number} ab.";
+            }
+
+            var deduction = await InvoiceService.DeductionAsync(db, partial, cancellationToken);
+            if (!deduction.SequenceEqual(final.Prepayments.Where(p => (p.CreditTo ?? p.Number) == number)))
+            {
+                return $"Zur Abschlagsrechnung {number} gibt es inzwischen eine Gutschrift. Bearbeite die Schlussrechnung und speichere sie neu, dann stimmt der Abzug.";
             }
         }
 
@@ -424,13 +430,12 @@ public sealed class InvoiceIssueService(
             return (null, problem);
         }
 
-        if (await InvoiceService.CreditedAsync(db, invoiceId, cancellationToken) > 0m)
+        if (await InvoiceService.CreditedAsync(db, original!.Id, cancellationToken) > 0m)
         {
             return (null, "Zu dieser Rechnung gibt es schon eine Gutschrift; ein Storno gäbe den Betrag doppelt zurück. Schreib über den Rest eine weitere Gutschrift.");
         }
 
-        if (original!.Kind == InvoiceKind.Partial
-            && (await InvoiceService.FinalInvoicesAsync(db, original.Number, cancellationToken)).FirstOrDefault(i => i.IsLocked) is { } final)
+        if (await InvoiceService.IssuedFinalInvoiceAsync(db, original, cancellationToken) is { } final)
         {
             return (null, $"Die Schlussrechnung {final.Number} zieht diese Abschlagsrechnung ab. Storniere zuerst die Schlussrechnung.");
         }

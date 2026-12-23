@@ -187,12 +187,27 @@ public sealed class InvoiceRulesTests
         AssertProblem(InvoiceProblemSource.Invoice, "zwei Rechnungen", Valid with { Lines = [Valid.Lines[0], Valid.Lines[1] with { VatCategory = VatCategory.OutOfScope }] });
 
     [Fact]
-    public void Service_date_is_required_except_for_partial_invoices()
+    public void Service_date_is_required_except_for_partial_invoices_and_corrections()
     {
         var document = Valid with { DeliveryDate = null, ServicePeriodStart = new DateOnly(2026, 10, 1) };
 
         AssertProblem(InvoiceProblemSource.Invoice, "Leistungsdatum", document);
+        AssertProblem(InvoiceProblemSource.Invoice, "Leistungsdatum", document with { Kind = InvoiceKind.Final });
         Assert.Empty(Check(document with { Kind = InvoiceKind.Partial }));
+        var corrected = new InvoiceReference("1", new DateOnly(2026, 1, 1));
+        Assert.Empty(Check(document with { Kind = InvoiceKind.CreditNote, CorrectedInvoice = corrected }));
+        Assert.Empty(Check(document with { Kind = InvoiceKind.Cancellation, CorrectedInvoice = corrected }));
+    }
+
+    /// <summary>Ohne Lieferzeitpunkt weist der Empfänger die Datei ab (BR-IC-11) – auch die für einen Abschlag.</summary>
+    [Fact]
+    public void Supplies_to_other_member_states_always_need_the_service_date()
+    {
+        var supply = TestInvoices.BusinessCases["Lieferung in die EU"];
+
+        Assert.Empty(Check(supply with { Kind = InvoiceKind.Partial }));
+        AssertProblem(InvoiceProblemSource.Invoice, "Leistungsdatum",
+            supply with { Kind = InvoiceKind.Partial, DeliveryDate = null, ServicePeriodStart = null, ServicePeriodEnd = null });
     }
 
     [Fact]

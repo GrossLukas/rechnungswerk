@@ -654,7 +654,7 @@ public sealed class InvoiceForm
             Add(nameof(CustomerId), "Bitte wähle einen Kunden.");
         }
 
-        ValidateDates(Add);
+        ValidateDates(ServiceDateIsOptional(smallBusiness), Add);
         ValidatePayment(Add);
         ValidateDelivery(Add);
 
@@ -703,10 +703,8 @@ public sealed class InvoiceForm
         return errors;
     }
 
-    private void ValidateDates(Action<string, string> add)
+    private void ValidateDates(bool optional, Action<string, string> add)
     {
-        // Bei einem Abschlag steht die Leistung oft noch aus.
-        var optional = Kind == InvoiceKind.Partial;
         if (ServiceMode == ServiceDateMode.Date && DeliveryDate is null && !optional)
         {
             add(nameof(DeliveryDate), "Bitte gib das Leistungsdatum an.");
@@ -795,6 +793,10 @@ public sealed class InvoiceForm
             add(nameof(DeliveryCountryCode), FormRules.UnknownCountry);
         }
     }
+
+    /// <summary>Darf offen bleiben, wann geleistet wurde?</summary>
+    public bool ServiceDateIsOptional(bool smallBusiness) =>
+        !InvoiceRules.NeedsServiceDate(Kind, smallBusiness ? [] : Lines.Select(l => l.Tax.Category()));
 
     /// <summary>Fälligkeit und Skonto gibt es nur, wenn der Kunde noch zahlen muss.</summary>
     public bool AsksForPayment => !Kind.IsCorrection() && !PaymentMethod.IsAlreadyPaid();

@@ -266,7 +266,7 @@ public sealed class CustomerService(IDbContextFactory<AppDbContext> dbFactory, T
             var partials = await InvoiceService.OpenPartialInvoicesAsync(db, id, null, cancellationToken);
             if (partials.Count > 0)
             {
-                var numbers = string.Join(", ", partials.Take(3).Select(i => i.Number)) + (partials.Count > 3 ? " …" : null);
+                var numbers = string.Join(", ", partials.Take(3).Select(p => p.Invoice.Number)) + (partials.Count > 3 ? " …" : null);
                 return ServiceResult.Fail(partials.Count == 1
                     ? $"Von diesem Kunden ist noch eine Abschlagsrechnung offen ({numbers}), die in keiner Schlussrechnung steht. Schreib zuerst die Schlussrechnung oder storniere den Abschlag."
                     : $"Von diesem Kunden sind noch {partials.Count} Abschlagsrechnungen offen ({numbers}), die in keiner Schlussrechnung stehen. Schreib zuerst die Schlussrechnung oder storniere die Abschläge.");

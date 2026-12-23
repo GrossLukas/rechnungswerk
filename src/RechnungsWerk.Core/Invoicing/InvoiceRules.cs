@@ -48,6 +48,14 @@ public static class InvoiceRules
             : null;
     }
 
+    /// <summary>
+    /// Muss auf der Rechnung stehen, wann geleistet wurde? Bei einem Abschlag steht das oft noch aus und gehört dann nicht darauf
+    /// (UStAE 14.8 Abs. 4); Storno und Gutschrift nennen die Rechnung, um die es geht, und müssen es nicht wiederholen (§ 31 Abs. 5
+    /// UStDV). Für Lieferungen in ein anderes EU-Land verlangt die Norm die Angabe immer (BR-IC-11).
+    /// </summary>
+    public static bool NeedsServiceDate(InvoiceKind kind, IEnumerable<VatCategory> categories) =>
+        (kind != InvoiceKind.Partial && !kind.IsCorrection()) || categories.Contains(VatCategory.IntraCommunity);
+
     private static IEnumerable<InvoiceProblem> CheckCompany(InvoiceDocument document)
     {
         static InvoiceProblem Problem(string message) => new(InvoiceProblemSource.Company, message);
@@ -206,8 +214,8 @@ public static class InvoiceRules
             yield return Problem("Eine Ausfuhr geht in ein Land außerhalb der EU. Prüf die Lieferanschrift oder das Land des Kunden.");
         }
 
-        // Bei Abschlägen steht die Leistung oft noch aus; der Zeitpunkt gehört dann nicht auf die Rechnung (UStAE 14.8 Abs. 4).
-        if (document.Kind != InvoiceKind.Partial && document.DeliveryDate is null && (document.ServicePeriodStart is null || document.ServicePeriodEnd is null))
+        if (document.DeliveryDate is null && (document.ServicePeriodStart is null || document.ServicePeriodEnd is null)
+            && NeedsServiceDate(document.Kind, document.Lines.Select(l => l.VatCategory)))
         {
             yield return Problem("Das Leistungsdatum oder der Leistungszeitraum fehlt.");
         }

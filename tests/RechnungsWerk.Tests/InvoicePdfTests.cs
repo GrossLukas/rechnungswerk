@@ -56,6 +56,17 @@ public sealed class InvoicePdfTests
         Assert.Contains(InvoiceTexts.Statements(taxed), text => text.Contains("Umsatzsteuer", StringComparison.Ordinal) && text.Contains("380,00", StringComparison.Ordinal));
     }
 
+    /// <summary>Was von einem Abschlag schon gutgeschrieben ist, steht als eigene Zeile dabei – sonst ginge die Rechnung nicht auf.</summary>
+    [Fact]
+    public void A_credit_note_to_a_prepayment_has_its_own_line()
+    {
+        var printed = Print(TestInvoices.BusinessCases["Schlussrechnung nach Gutschrift zum Abschlag"]).Select(text => text.Replace('\u00a0', ' ')).ToList();
+
+        var row = printed.IndexOf("Gutschrift 2026-0702");
+        Assert.Equal(["Gutschrift 2026-0702", "20.08.2026", "-100,00 €", "-19,00 €", "-119,00 €"], printed.Skip(row).Take(5));
+        Assert.Equal("-357,00 €", printed[printed.IndexOf("abzüglich Abschlagsrechnungen") + 1]);
+    }
+
     private static List<string> Print(InvoiceDocument document) =>
         PdfText.Of(new InvoicePdfRenderer().Render(document, InvoiceCalculator.Calculate(document)));
 }

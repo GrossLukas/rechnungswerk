@@ -89,8 +89,11 @@ public sealed class InvoiceFormTests
     [Fact]
     public void Some_rules_do_not_apply_to_every_kind_of_invoice()
     {
-        // Bei einem Abschlag steht die Leistung noch aus.
+        // Bei einem Abschlag steht die Leistung noch aus, und eine Gutschrift nennt die Rechnung, um die es geht.
         Assert.Empty(Fields(f => (f.Kind, f.DeliveryDate) = (InvoiceKind.Partial, null)));
+        Assert.Empty(Fields(f => (f.Kind, f.DeliveryDate) = (InvoiceKind.CreditNote, null)));
+        // Eine Lieferung in ein anderes EU-Land braucht ihr Datum trotzdem.
+        Assert.Equal(["DeliveryDate"], Fields(f => (f.Kind, f.DeliveryDate, f.Lines[0].Tax) = (InvoiceKind.Partial, null, TaxChoice.IntraCommunity)));
         // Schon bezahlt: Fälligkeit und Skonto fragt niemand mehr.
         Assert.Empty(Fields(f => (f.PaymentMethod, f.DueDate, f.CashDiscounts) = (PaymentMethod.Card, f.IssueDate.AddDays(-9), [new CashDiscountForm { Days = 0 }])));
         // Beim Kleinunternehmer steht der Grund der Befreiung fest.

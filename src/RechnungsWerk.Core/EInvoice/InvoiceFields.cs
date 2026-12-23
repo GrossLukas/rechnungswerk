@@ -103,7 +103,7 @@ internal static class InvoiceFields
     public static IReadOnlyList<InvoiceReference> PrecedingInvoices(InvoiceDocument document) =>
         document.CorrectedInvoice is { } original
             ? [original]
-            : document.Prepayments.Select(p => new InvoiceReference(p.Number, p.IssueDate)).ToList();
+            : document.Prepayments.Where(p => p.CreditTo is null).Select(p => new InvoiceReference(p.Number, p.IssueDate)).ToList();
 
     /// <summary>Steuersatz an Position und Rabatt; nicht steuerbare Leistungen haben keinen (BR-O-05, BR-O-06).</summary>
     public static string? Rate(VatCategory category, decimal rate) => category == VatCategory.OutOfScope ? null : InvoiceXml.Amount(rate);

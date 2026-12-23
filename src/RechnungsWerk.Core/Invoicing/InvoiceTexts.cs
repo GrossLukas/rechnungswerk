@@ -39,11 +39,9 @@ public static class InvoiceTexts
 
         // Die Norm kennt für Abschläge nur eine Summe. § 14 Abs. 5 UStG verlangt aber Entgelt und Steuer der Teilbeträge; bis
         // Mitte 2030 dürfen sie als Text dabeistehen (BMF vom 15.10.2026, Rn. 3).
-        statements.AddRange(document.Prepayments.Select(p =>
-            $"Abzüglich Abschlagsrechnung {p.Number} vom {GermanFormat.Date(p.IssueDate)}: " + (document.StatesPrepaidVat
-                ? $"{GermanFormat.Money(p.NetAmount, document.Currency)} netto, {GermanFormat.Money(p.TaxAmount, document.Currency)} Umsatzsteuer, " +
-                  $"{GermanFormat.Money(p.GrossAmount, document.Currency)} brutto."
-                : $"{GermanFormat.Money(p.GrossAmount, document.Currency)}.")));
+        statements.AddRange(document.Prepayments.Select(p => p.CreditTo is { } partial
+            ? $"Zuzüglich Gutschrift {p.Number} vom {GermanFormat.Date(p.IssueDate)} zur Abschlagsrechnung {partial}: {Amounts(-p.NetAmount, -p.TaxAmount)}."
+            : $"Abzüglich Abschlagsrechnung {p.Number} vom {GermanFormat.Date(p.IssueDate)}: {Amounts(p.NetAmount, p.TaxAmount)}."));
 
         // Kleinunternehmer weisen aus einem anderen Grund keine Steuer aus.
         if (!document.Seller.IsSmallBusiness)
@@ -63,6 +61,11 @@ public static class InvoiceTexts
         }
 
         return statements;
+
+        string Amounts(decimal net, decimal tax) => document.StatesPrepaidVat
+            ? $"{GermanFormat.Money(net, document.Currency)} netto, {GermanFormat.Money(tax, document.Currency)} Umsatzsteuer, " +
+              $"{GermanFormat.Money(net + tax, document.Currency)} brutto"
+            : GermanFormat.Money(net + tax, document.Currency);
     }
 
     /// <summary>Worauf sich Storno oder Korrektur beziehen: Die Angabe muss eindeutig sein (§ 31 Abs. 5 UStDV).</summary>

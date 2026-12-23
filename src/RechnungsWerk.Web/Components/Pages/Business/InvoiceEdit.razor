@@ -75,7 +75,7 @@
             {
                 <label class="check">
                     <input type="checkbox" checked="@form.PartialInvoiceIds.Contains(partial.Id)" @onchange="e => ChoosePartial(partial.Id, e.Value is true)" />
-                    <span>@partial.Number vom @GermanFormat.Date(partial.IssueDate) · @GermanFormat.Money(partial.Amount)@(partial.IsPaid ? null : " · noch nicht bezahlt")</span>
+                    <span>@partial.Number vom @GermanFormat.Date(partial.IssueDate) · @GermanFormat.Money(partial.Amount)@(partial.AfterCredit ? " nach Gutschrift" : null)@(partial.IsPaid ? null : " · noch nicht bezahlt")</span>
                 </label>
             }
             @if (partials.Any(p => !p.IsPaid && form.PartialInvoiceIds.Contains(p.Id)))
@@ -113,7 +113,7 @@
     </div>
 
     <fieldset class="choice">
-        <legend class="field-label">@(form.Kind == InvoiceKind.Partial ? "Leistung (kann bei einem Abschlag offen bleiben)" : "Leistung")</legend>
+        <legend class="field-label">@(form.ServiceDateIsOptional(smallBusiness) ? "Leistung (kann offen bleiben)" : "Leistung")</legend>
         <InputRadioGroup @bind-Value="form.ServiceMode">
             <label class="check"><InputRadio Value="ServiceDateMode.Date" /><span>an einem Tag</span></label>
             <label class="check"><InputRadio Value="ServiceDateMode.Period" /><span>über einen Zeitraum</span></label>
@@ -226,7 +226,8 @@
             (loaded, var problem) = await Invoices.CreditNoteFormAsync(creditedId);
             if (loaded is null)
             {
-                blocker = (problem!, "Zu den Rechnungen", "rechnungen");
+                // Dort steht auch der Verweis auf das Storno oder die Schlussrechnung, von der die Meldung spricht.
+                blocker = problem == InvoiceService.Gone ? (problem, "Zu den Rechnungen", "rechnungen") : (problem!, "Zur Rechnung", $"rechnungen/{creditedId}");
                 return;
             }
         }

@@ -516,7 +516,8 @@ public sealed class InvoicePdfRenderer
             foreach (var prepayment in doc.Prepayments)
             {
                 EnsureSpace(5 * Mm);
-                Text(Fit(prepayment.Number, font, 72 * Mm), font, ink, Left + 1.5 * Mm, y);
+                var label = prepayment.CreditTo is null ? prepayment.Number : $"Gutschrift {prepayment.Number}";
+                Text(Fit(label, font, 72 * Mm), font, ink, Left + 1.5 * Mm, y);
                 foreach (var (_, right, value) in columns)
                 {
                     TextRight(value(prepayment), font, ink, right, y);

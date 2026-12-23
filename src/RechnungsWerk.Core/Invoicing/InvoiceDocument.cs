@@ -110,9 +110,12 @@ public sealed record CashDiscount(int Days, decimal Percent);
 /// <summary>Verweis auf eine frühere Rechnung (BG-3), etwa die stornierte.</summary>
 public sealed record InvoiceReference(string Number, DateOnly IssueDate);
 
-/// <summary>Gestellte Abschlagsrechnung, die in der Schlussrechnung abgezogen wird.</summary>
+/// <summary>Was die Schlussrechnung abzieht: eine gestellte Abschlagsrechnung – oder, mit negativen Beträgen, eine Gutschrift dazu.</summary>
 public sealed record Prepayment(string Number, DateOnly IssueDate, decimal NetAmount, decimal TaxAmount)
 {
+    /// <summary>Bei einer Gutschrift: die Abschlagsrechnung, von der sie etwas zurückgibt.</summary>
+    public string? CreditTo { get; init; }
+
     public decimal GrossAmount => NetAmount + TaxAmount;
 }
 

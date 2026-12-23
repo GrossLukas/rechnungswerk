@@ -15,10 +15,16 @@ public sealed class KositValidatorIntegrationTests
     private static readonly string? ValidatorUrl = Environment.GetEnvironmentVariable("RECHNUNGSWERK_VALIDATOR_URL");
 
     /// <summary>
-    /// Hinweise, die in Ordnung sind: Eine Abschlagsrechnung hat noch kein Leistungsdatum. Und die Regel CII-SR-476 zählt die
-    /// Anhänge der ganzen Rechnung zusammen statt je Dokument – die Norm erlaubt beliebig viele (BG-24).
+    /// Hinweise, die in Ordnung sind: Bei einem Abschlag steht oft noch kein Leistungsdatum fest, also auch nicht bei seiner
+    /// Korrektur. Und die Regel CII-SR-476 zählt die Anhänge der ganzen Rechnung zusammen statt je Dokument – die Norm erlaubt
+    /// beliebig viele (BG-24).
     /// </summary>
-    private static readonly HashSet<(InvoiceKind? Kind, string RuleId)> Expected = [(InvoiceKind.Partial, "BR-DE-TMP-32"), (null, "CII-SR-476")];
+    private static bool IsExpected(InvoiceDocument document, string? ruleId) => ruleId switch
+    {
+        "BR-DE-TMP-32" => document is { DeliveryDate: null, ServicePeriodStart: null },
+        "CII-SR-476" => true,
+        _ => false,
+    };
 
     [Theory]
     [MemberData(nameof(BusinessCaseTests.All), MemberType = typeof(BusinessCaseTests))]
@@ -37,8 +43,7 @@ public sealed class KositValidatorIntegrationTests
         var problems = string.Join(Environment.NewLine, report.Messages.Select(m => $"{m.Level} {m.RuleId}: {m.Text}"));
         Assert.True(report.IsAcceptable, $"{name} als {format} abgelehnt:{Environment.NewLine}{problems}");
         // Auch Warnungen zählen: Manche Empfänger lehnen schon deswegen ab.
-        Assert.True(report.Messages.All(m => Expected.Contains((document.Kind, m.RuleId ?? "")) || Expected.Contains((null, m.RuleId ?? ""))),
-            $"{name} als {format}:{Environment.NewLine}{problems}");
+        Assert.True(report.Messages.All(m => IsExpected(document, m.RuleId)), $"{name} als {format}:{Environment.NewLine}{problems}");
         Assert.Equal((format, document.Kind) switch
         {
             (EInvoiceFormat.ZugferdPdf, _) => "EN16931 (CII)",
