@@ -26,12 +26,20 @@
 
 @if (numberToCheck is not null)
 {
-    <Notice Kind="NoticeKind.Warning">
-        <ChildContent>
-            Die Daten stammen aus einer Sicherung. Rechnungen, die danach geschrieben wurden, fehlen hier – ihre Nummern dürfen
-            nicht noch einmal vergeben werden. Als Nächstes käme <strong>@numberToCheck</strong>. Prüfe die Nummer und speichere sie.
-        </ChildContent>
-        <Action><a href="einstellungen/firma">Nummer prüfen</a></Action>
+    <Notice Kind="NoticeKind.Warning" Action="@(canEditCompany ? CheckNumber : null)">
+        @if (numberToCheck.Highest is { } highest)
+        {
+            <text>Eigene Rechnungen gibt es schon bis <strong>@highest</strong>.</text>
+        }
+        else
+        {
+            <text>
+                Die Daten stammen aus einer Sicherung. Rechnungen, die danach geschrieben wurden, fehlen hier – ihre Nummern dürfen
+                nicht noch einmal vergeben werden.
+            </text>
+        }
+        Als Nächstes käme <strong>@numberToCheck.Next</strong>.
+        @(canEditCompany ? "Prüfe die Nummer und speichere sie." : "Bitte einen Administrator, die Nummer zu prüfen.")
     </Notice>
 }
 
@@ -171,7 +179,8 @@
     private ServiceResult? result;
     private (string Text, string ActionText, string ActionHref)? blocker;
     private string? number;
-    private string? numberToCheck;
+    private NumberCheck? numberToCheck;
+    private bool canEditCompany;
     private bool smallBusiness;
     private bool loading = true;
     private bool saving;
@@ -244,8 +253,12 @@
                 blocker = (InvoiceService.Gone, "Zu den Rechnungen", "rechnungen");
                 return;
             }
+        }
 
-            numberToCheck = await Invoices.NumberToCheckAfterRestoreAsync();
+        if (Id is null)
+        {
+            numberToCheck = await Invoices.NumberToCheckAsync();
+            canEditCompany = (await ActorAsync()).IsAdmin;
         }
 
         form = loaded;
@@ -257,6 +270,8 @@
         // Was inzwischen storniert ist oder in einer anderen Schlussrechnung steht, lässt sich nicht mehr abziehen.
         form.PartialInvoiceIds.RemoveAll(chosen => partials.All(p => p.Id != chosen));
     }
+
+    private static readonly RenderFragment CheckNumber = @<a href="einstellungen/firma">Nummer prüfen</a>;
 
     private string? Error(string field) => result?.ErrorFor(field);
 

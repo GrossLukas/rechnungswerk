@@ -15,9 +15,10 @@
 }
 
 <EditForm Model="form" OnValidSubmit="SaveAsync" OnInvalidSubmit="() => saved = false" novalidate class="form" data-guard>
+    <FieldChanges OnChanged="ForgetProblem" />
     <ModelValidator />
-    <CompanyFields Model="form" />
-    <FormErrors Messages="errors" />
+    <CompanyFields Model="form" NumberError="@result?.ErrorFor(nameof(CompanyForm.NextInvoiceNumber))" />
+    <FormErrors Messages="result?.GeneralErrors" />
     <div class="form-actions">
         <span class="saved" role="status">@(saved ? "Gespeichert" : null)</span>
         <button type="submit" class="button button-primary" aria-disabled="@(saving ? "true" : null)">Speichern</button>
@@ -49,7 +50,7 @@
 
 @code {
     private CompanyForm? form;
-    private IReadOnlyList<string>? errors;
+    private ServiceResult? result;
     private bool saving;
     private bool saved;
 
@@ -66,6 +67,10 @@
         form = profile is null ? new CompanyForm() : CompanyForm.From(profile);
     }
 
+    private void ForgetProblem(FieldIdentifier field) =>
+        // Ein anderer Vorsatz ist genauso eine Lösung wie eine andere Nummer.
+        result = result?.Without(field.FieldName == nameof(CompanyForm.InvoiceNumberPrefix) ? nameof(CompanyForm.NextInvoiceNumber) : field.FieldName);
+
     private async Task SaveAsync()
     {
         if (saving)
@@ -77,8 +82,7 @@
         saved = false;
         try
         {
-            var result = await Companies.SaveAsync(form!, await ActorAsync());
-            errors = result.Succeeded ? null : result.Errors;
+            result = await Companies.SaveAsync(form!, await ActorAsync());
             saved = result.Succeeded;
             if (saved)
             {
@@ -126,15 +130,15 @@
         (logoError, logoStatus) = (null, null);
         try
         {
-            var result = await Companies.SaveLogoAsync(content, await ActorAsync());
-            if (result.Succeeded)
+            var logo = await Companies.SaveLogoAsync(content, await ActorAsync());
+            if (logo.Succeeded)
             {
                 hasLogo = content is not null;
                 logoStatus = hasLogo ? "Gespeichert" : "Entfernt";
             }
             else
             {
-                logoError = string.Join(" ", result.Errors);
+                logoError = string.Join(" ", logo.Errors);
             }
         }
         finally

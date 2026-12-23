@@ -447,8 +447,7 @@ public sealed class InvoiceIssueService(
         }
 
         var today = Display.Today(time);
-        var number = InvoiceService.FormatNumber(profile.InvoiceNumberPrefix, profile.NextInvoiceNumber, today.Year);
-        if (await InvoiceService.NumberProblemAsync(db, number, cancellationToken) is { } taken)
+        if (await InvoiceNumbers.ProblemAsync(db, profile, today.Year, cancellationToken) is { } taken)
         {
             return (null, taken);
         }
@@ -457,7 +456,7 @@ public sealed class InvoiceIssueService(
         var cancellation = new Invoice
         {
             Kind = InvoiceKind.Cancellation,
-            Number = number,
+            Number = InvoiceService.FormatNumber(profile.InvoiceNumberPrefix, profile.NextInvoiceNumber, today.Year),
             IssueDate = today,
             DeliveryDate = original.DeliveryDate,
             ServicePeriodStart = original.ServicePeriodStart,

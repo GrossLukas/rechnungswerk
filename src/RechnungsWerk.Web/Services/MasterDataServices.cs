@@ -105,6 +105,7 @@ public sealed class CompanyService(IDbContextFactory<AppDbContext> dbFactory, Ar
         }
 
         var before = profile is null ? null : Facts(profile);
+        var numbering = (profile?.InvoiceNumberPrefix, profile?.NextInvoiceNumber);
         if (profile is null)
         {
             profile = new CompanyProfile();
@@ -112,6 +113,14 @@ public sealed class CompanyService(IDbContextFactory<AppDbContext> dbFactory, Ar
         }
 
         form.ApplyTo(profile);
+        // Nur, wer den Nummernkreis ändert, muss ihn auch richtig einstellen; alles andere lässt sich immer berichtigen.
+        if (numbering != (profile.InvoiceNumberPrefix, profile.NextInvoiceNumber)
+            && await InvoiceNumbers.FreeInsteadAsync(db, profile, Display.Today(time).Year, cancellationToken) is { } free)
+        {
+            // Welche Nummer gemeint ist, zeigt die Vorschau neben dem Feld.
+            return ServiceResult.FailAt(nameof(CompanyForm.NextInvoiceNumber), $"Diese Nummer gibt es schon. Die nächste freie ist {free}.");
+        }
+
         profile.UpdatedAt = time.GetUtcNow().UtcDateTime;
         var changes = ChangeLog.Between(before, Facts(profile));
 

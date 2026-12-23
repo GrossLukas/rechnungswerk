@@ -165,19 +165,20 @@ public sealed class ServicePermissionTests
         var companies = host.Get<CompanyService>();
         var company = Company();
         Assert.True((await companies.SaveAsync(company, ArchiveTestHost.Admin, Ct)).Succeeded);
-        Assert.Null(await invoices.NumberToCheckAfterRestoreAsync(Ct));
+        Assert.Null(await invoices.NumberToCheckAsync(Ct));
 
         // So steht es im Protokoll, wenn der Datenbestand aus einer Sicherung stammt.
         host.Clock.Advance(TimeSpan.FromHours(1));
         await host.Ledger.AppendAsync(Actor.System, ArchiveAction.DataRestored, new { snapshot = "rechnungswerk-20261222-090000.db" }, Ct);
 
         var profile = (await companies.GetAsync(Ct))!;
-        Assert.Equal(InvoiceService.FormatNumber(profile.InvoiceNumberPrefix, profile.NextInvoiceNumber, 2026), await invoices.NumberToCheckAfterRestoreAsync(Ct));
+        Assert.Equal(new NumberCheck(InvoiceService.FormatNumber(profile.InvoiceNumberPrefix, profile.NextInvoiceNumber, 2026), Highest: null),
+            await invoices.NumberToCheckAsync(Ct));
 
         // Der Administrator hat die Nummer unter „Firma“ geprüft und gespeichert: Der Hinweis ist erledigt.
         host.Clock.Advance(TimeSpan.FromHours(1));
         Assert.True((await companies.SaveAsync(company, ArchiveTestHost.Admin, Ct)).Succeeded);
-        Assert.Null(await invoices.NumberToCheckAfterRestoreAsync(Ct));
+        Assert.Null(await invoices.NumberToCheckAsync(Ct));
     }
 
     [Fact]

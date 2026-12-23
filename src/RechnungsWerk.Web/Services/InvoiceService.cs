@@ -255,33 +255,19 @@ public sealed class InvoiceService(IDbContextFactory<AppDbContext> dbFactory, Ar
         return partials.Select(p => RelatedInvoice.From(p.Invoice) with { Amount = p.Remaining, AfterCredit = p.Deduction.Count > 1 }).ToList();
     }
 
-    /// <summary>
-    /// Stammen die Daten aus einer Sicherung, und ist seither weder eine Rechnung geschrieben noch das Firmenprofil
-    /// gespeichert worden? Dann fehlen womöglich Rechnungen, die nach dem Stand der Sicherung entstanden sind – ihre
-    /// Nummern würden ein zweites Mal vergeben. Zurück kommt die Nummer, die als nächste vergeben würde.
-    /// </summary>
-    public async Task<string?> NumberToCheckAfterRestoreAsync(CancellationToken cancellationToken = default)
+    /// <summary>Sollte jemand die nächste Nummer prüfen, bevor er eine neue Rechnung schreibt? Siehe <see cref="InvoiceNumbers"/>.</summary>
+    public async Task<NumberCheck?> NumberToCheckAsync(CancellationToken cancellationToken = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
-        var restoredAt = await db.ArchiveJournal.AsNoTracking().Where(e => e.Action == ArchiveAction.DataRestored)
-            .OrderByDescending(e => e.Sequence).Select(e => (DateTime?)e.At).FirstOrDefaultAsync(cancellationToken);
-        if (restoredAt is not { } at)
-        {
-            return null;
-        }
-
         var profile = await db.CompanyProfiles.AsNoTracking().FirstOrDefaultAsync(p => p.Id == CompanyProfile.SingletonId, cancellationToken);
-        if (profile is null || profile.UpdatedAt > at || await db.Invoices.AsNoTracking().AnyAsync(i => i.CreatedAt > at, cancellationToken))
-        {
-            return null;
-        }
-
-        return FormatNumber(profile.InvoiceNumberPrefix, profile.NextInvoiceNumber, Display.Today(time).Year);
+        return profile is null ? null : await InvoiceNumbers.CheckAsync(db, profile, Display.Today(time).Year, cancellationToken);
     }
 
     public static string FormatNumber(string? prefix, int counter, int year) =>
-        (prefix ?? "").Replace("{Jahr}", year.ToString(CultureInfo.InvariantCulture), StringComparison.OrdinalIgnoreCase)
-        + counter.ToString("0000", CultureInfo.InvariantCulture);
+        FormatPrefix(prefix, year) + counter.ToString("0000", CultureInfo.InvariantCulture);
+
+    internal static string FormatPrefix(string? prefix, int year) =>
+        (prefix ?? "").Replace("{Jahr}", year.ToString(CultureInfo.InvariantCulture), StringComparison.OrdinalIgnoreCase);
 
     public async Task<ServiceResult> SaveAsync(InvoiceForm form, Actor actor, CancellationToken cancellationToken = default)
     {
@@ -365,12 +351,12 @@ public sealed class InvoiceService(IDbContextFactory<AppDbContext> dbFactory, Ar
             var invoice = existing;
             if (invoice is null)
             {
-                var number = FormatNumber(profile.InvoiceNumberPrefix, profile.NextInvoiceNumber, form.IssueDate.Year);
-                if (await NumberProblemAsync(db, number, cancellationToken) is { } taken)
+                if (await InvoiceNumbers.ProblemAsync(db, profile, form.IssueDate.Year, cancellationToken) is { } taken)
                 {
                     return ServiceResult.Fail(taken);
                 }
 
+                var number = FormatNumber(profile.InvoiceNumberPrefix, profile.NextInvoiceNumber, form.IssueDate.Year);
                 invoice = new Invoice { Number = number, CreatedAt = now, Seller = context.Seller, Buyer = context.Buyer };
                 db.Invoices.Add(invoice);
                 profile.NextInvoiceNumber++;
@@ -540,11 +526,6 @@ public sealed class InvoiceService(IDbContextFactory<AppDbContext> dbFactory, Ar
     internal static Task<string?> CancellationNumberAsync(AppDbContext db, int invoiceId, CancellationToken cancellationToken) =>
         db.Invoices.AsNoTracking().Where(i => i.CorrectedInvoiceId == invoiceId && i.Kind == InvoiceKind.Cancellation && i.IssuedAt != null)
             .Select(i => i.Number).FirstOrDefaultAsync(cancellationToken);
-
-    internal static async Task<string?> NumberProblemAsync(AppDbContext db, string number, CancellationToken cancellationToken) =>
-        await db.Invoices.AnyAsync(i => i.Number == number, cancellationToken)
-            ? $"Die Rechnungsnummer {number} ist schon vergeben. Passe den Nummernkreis in den Einstellungen an."
-            : null;
 
     /// <summary>
     /// Storno und Gutschrift rechnen mit demselben Steuerstatus wie die Rechnung, um die es geht – auch wenn die Firma

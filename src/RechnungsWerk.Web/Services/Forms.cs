@@ -158,7 +158,9 @@ public sealed class CompanyForm : IValidatableObject
     [Display(Name = "Vorsatz der Rechnungsnummer"), StringLength(30, ErrorMessage = FormRules.TooLong)]
     public string? InvoiceNumberPrefix { get; set; } = "RE-{Jahr}-";
 
-    [Display(Name = "Nächste laufende Nummer"), Range(1, 99_999_999, ErrorMessage = "Die laufende Nummer muss zwischen {1} und {2} liegen.")]
+    public const int MaxInvoiceNumber = 99_999_999;
+
+    [Display(Name = "Nächste laufende Nummer"), Range(1, MaxInvoiceNumber, ErrorMessage = "Die laufende Nummer muss zwischen {1} und {2} liegen.")]
     public int NextInvoiceNumber { get; set; } = 1;
 
     [Display(Name = "Zahlungsziel in Tagen"), Range(0, 365, ErrorMessage = "Das Zahlungsziel muss zwischen {1} und {2} Tagen liegen.")]
