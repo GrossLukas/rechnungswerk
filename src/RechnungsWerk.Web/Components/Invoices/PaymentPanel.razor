@@ -1,0 +1,42 @@
+@* Zahlungseingang vormerken. *@
+<section class="panel no-print" aria-labelledby="payment-title">
+    <h2 id="payment-title" class="section-title">Als bezahlt markieren</h2>
+    <Field TValue="DateOnly?" Label="Bezahlt am" Error="@(missing ? "Bitte gib ein Datum ein." : Result?.ErrorFor(nameof(Invoice.PaidAt)))">
+        <input type="date" @bind="paidAt" />
+    </Field>
+    <FormErrors Messages="Result?.GeneralErrors" />
+    <div class="form-actions">
+        <button type="button" class="button button-plain" @onclick="CancelAsync">Abbrechen</button>
+        <button type="button" class="button button-primary" @onclick="ConfirmAsync" aria-disabled="@(Busy ? "true" : null)">Speichern</button>
+    </div>
+</section>
+
+@code {
+    private DateOnly? paidAt;
+    private bool missing;
+
+    [Parameter, EditorRequired]
+    public DateOnly Today { get; set; }
+
+    [Parameter]
+    public ServiceResult? Result { get; set; }
+
+    [Parameter]
+    public bool Busy { get; set; }
+
+    [Parameter]
+    public EventCallback<DateOnly> OnConfirm { get; set; }
+
+    [Parameter]
+    public EventCallback OnCancel { get; set; }
+
+    protected override void OnInitialized() => paidAt = Today;
+
+    private Task CancelAsync() => Busy ? Task.CompletedTask : OnCancel.InvokeAsync();
+
+    private Task ConfirmAsync()
+    {
+        missing = paidAt is null;
+        return Busy || paidAt is not { } date ? Task.CompletedTask : OnConfirm.InvokeAsync(date);
+    }
+}

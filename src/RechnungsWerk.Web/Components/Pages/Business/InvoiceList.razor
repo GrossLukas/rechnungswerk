@@ -2,14 +2,16 @@
 @rendermode AppRenderModes.Live
 @attribute [Authorize(Roles = AppRoles.Staff)]
 @inject InvoiceService Invoices
-@inject InvoiceMailService Mail
+@inject InvoiceIssueService Issuer
 @inject CustomerService Customers
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
 
 <DocumentTitle Text="Rechnungen" />
 
 <PageHeader Title="Rechnungen">
     <Action>
-        @if (invoices is { Count: > 0 })
+        @if (rows is { Count: > 0 })
         {
             <a class="button button-primary" href="rechnungen/neu">Neue Rechnung</a>
         }
@@ -17,12 +19,12 @@
 </PageHeader>
 <InvoicesNav />
 
-@if (invoices is null)
+@if (rows is null)
 {
     return;
 }
 
-@if (invoices.Count == 0)
+@if (rows.Count == 0)
 {
     @if (hasCustomers)
     {
@@ -32,76 +34,126 @@
     {
         <EmptyState Text="Lege zuerst einen Kunden an." ActionText="Neuer Kunde" ActionHref="kunden/neu" />
     }
-}
-else
-{
-    @if (NotArchived > 0 || archiveError is not null)
-    {
-        @* Rechnungen aus der Zeit vor dem Archiv, oder solche, deren Ablage beim Versand gescheitert ist. *@
-        <div role="status">
-            @if (NotArchived > 0)
-            {
-                <Notice Kind="NoticeKind.Warning" Class="notice-wide">
-                    <ChildContent>@(NotArchived == 1 ? "1 versendete Rechnung fehlt im Archiv." : $"{NotArchived} versendete Rechnungen fehlen im Archiv.")</ChildContent>
-                    <Action>
-                        <button type="button" class="button button-plain" @onclick="ArchiveAllAsync" aria-disabled="@(archiving ? "true" : null)">@(archiving ? "Wird archiviert …" : "Archivieren")</button>
-                    </Action>
-                </Notice>
-            }
-        </div>
-        @if (archiveError is not null)
-        {
-            <Notice Class="notice-wide" Alert="true">@archiveError</Notice>
-        }
-    }
-    <input type="search" class="search" aria-label="Rechnungen durchsuchen" placeholder="Suchen" @bind="search" @bind:event="oninput" />
-    <ul class="list" role="list">
-        @foreach (var invoice in Filtered)
-        {
-            <ListRow Href="@($"rechnungen/{invoice.Id}")" Title="@invoice.Number" Detail="@($"{GermanFormat.Date(invoice.IssueDate)} · {invoice.CustomerName}")">
-                <Trailing>
-                    <span class="amount">@GermanFormat.Money(invoice.GrandTotal, invoice.Currency)</span>
-                    <InvoiceStatus Invoice="invoice" />
-                </Trailing>
-            </ListRow>
-        }
-    </ul>
-    @* Von Anfang an da, damit Screenreader „Keine Treffer“ ansagen. *@
-    <div role="status">
-        @if (!Filtered.Any())
-        {
-            <p class="muted">Keine Treffer.</p>
-        }
-    </div>
+
+    return;
 }
 
+@if (NotArchived > 0 || archiveError is not null)
+{
+    @* Rechnungen aus der Zeit vor dem Archiv, oder solche, deren Ablage damals gescheitert ist. *@
+    <div role="status">
+        @if (NotArchived > 0)
+        {
+            <Notice Kind="NoticeKind.Warning" Class="notice-wide">
+                <ChildContent>@(NotArchived == 1 ? "1 gestellte Rechnung fehlt im Archiv." : $"{NotArchived} gestellte Rechnungen fehlen im Archiv.")</ChildContent>
+                <Action>
+                    <button type="button" class="button button-plain" @onclick="ArchiveAllAsync" aria-disabled="@(archiving ? "true" : null)">@(archiving ? $"Wird archiviert … {progress}" : "Archivieren")</button>
+                </Action>
+            </Notice>
+        }
+    </div>
+    @if (archiveError is not null)
+    {
+        <Notice Class="notice-wide" Alert="true">@archiveError</Notice>
+    }
+}
+
+@{ var shown = State.Apply(rows).ToList(); }
+<div class="filters no-print">
+    <input type="search" class="search" aria-label="Rechnungen durchsuchen" placeholder="Suchen" @bind="search" @bind:event="oninput" @bind:after="RememberAsync" />
+    <select aria-label="Auswahl" @bind="filter" @bind:after="RememberAsync">
+        <option value="@InvoiceFilter.All">Alle (@rows.Count)</option>
+        <option value="@InvoiceFilter.Drafts">Entwürfe (@Count(InvoiceFilter.Drafts))</option>
+        <option value="@InvoiceFilter.Unpaid">Offen (@Count(InvoiceFilter.Unpaid))</option>
+        <option value="@InvoiceFilter.Overdue">Überfällig (@Count(InvoiceFilter.Overdue))</option>
+        <option value="@InvoiceFilter.Paid">Bezahlt</option>
+        <option value="@InvoiceFilter.Cancelled">Storniert</option>
+    </select>
+</div>
+
+@if (OpenTotal(shown, overdueOnly: false) is > 0m and var openTotal)
+{
+    <p class="status-line">
+        Offen: <strong>@GermanFormat.Money(openTotal)</strong>
+        @if (OpenTotal(shown, overdueOnly: true) is > 0m and var overdue)
+        {
+            <text> · davon überfällig: <strong>@GermanFormat.Money(overdue)</strong></text>
+        }
+    </p>
+}
+
+<ul class="list" role="list">
+    @foreach (var row in shown)
+    {
+        <ListRow @key="row.Invoice.Id" Href="@($"rechnungen/{row.Invoice.Id}")" Title="@row.Invoice.Number" Detail="@Detail(row.Invoice)">
+            <Trailing>
+                <span class="amount">@GermanFormat.Money(row.Amount, row.Invoice.Currency)</span>
+                <InvoiceStatus Row="row" />
+            </Trailing>
+        </ListRow>
+    }
+</ul>
+@* Von Anfang an da, damit Screenreader „Keine Treffer“ ansagen. *@
+<div role="status">
+    @if (shown.Count == 0)
+    {
+        <p class="muted">Keine Treffer.</p>
+    }
+</div>
+
 @code {
-    private List<Invoice>? invoices;
+    [SupplyParameterFromQuery(Name = "q")]
+    private string? QueryText { get; set; }
+
+    [SupplyParameterFromQuery(Name = "status")]
+    private string? QueryStatus { get; set; }
+
+    private List<InvoiceRow>? rows;
     private bool hasCustomers;
     private bool archiving;
     private string? archiveError;
+    private string? progress;
     private string search = "";
+    private InvoiceFilter filter;
 
-    private int NotArchived => invoices?.Count(i => i.IsLocked && i.ArchiveDocumentId is null) ?? 0;
+    private InvoiceListState State => new(search, filter);
 
-    private IEnumerable<Invoice> Filtered
-    {
-        get
-        {
-            var words = SearchWord.Split(search);
-            return (invoices ?? []).Where(i => SearchWord.AllIn(words, i.Number, i.CustomerName));
-        }
-    }
+    private int NotArchived => rows?.Count(r => r.Invoice is { IsLocked: true, ArchiveDocumentId: null }) ?? 0;
 
     protected override async Task OnInitializedAsync()
     {
+        (search, filter) = InvoiceListState.Parse(QueryText, QueryStatus);
         hasCustomers = (await Customers.ListAsync()).Count > 0;
-        invoices = await Invoices.ListAsync();
+        rows = await Invoices.ListAsync();
+    }
+
+    private int Count(InvoiceFilter what) => new InvoiceListState("", what).Apply(rows ?? []).Count();
+
+    private static decimal OpenTotal(IEnumerable<InvoiceRow> rows, bool overdueOnly) =>
+        rows.Where(r => !overdueOnly || r.State == InvoiceState.Overdue).Sum(r => r.OpenAmount);
+
+    private static string Detail(Invoice invoice)
+    {
+        var detail = $"{GermanFormat.Date(invoice.IssueDate)} · {invoice.CustomerName}";
+        return invoice.Kind == InvoiceKind.Invoice ? detail : $"{detail} · {invoice.Kind.Label()}";
+    }
+
+    /// <summary>Suche und Auswahl in die Adresse schreiben – „Zurück“ von einer Rechnung führt dann wieder genau hierher.</summary>
+    private async Task RememberAsync()
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("rechnungsWerk.setQuery", Navigation.ToAbsoluteUri("rechnungen" + State.ToQueryString()).ToString());
+        }
+        catch (JSDisconnectedException)
+        {
+            // Der Tab ist schon zu.
+        }
     }
 
     private async Task ArchiveAllAsync()
     {
-        if (archiving || invoices is null)
+        if (archiving || rows is null)
         {
             return;
         }
@@ -111,21 +163,22 @@ else
         try
         {
             var actor = await ActorAsync();
-            foreach (var invoice in invoices.Where(i => i.IsLocked && i.ArchiveDocumentId is null).ToList())
+            var missing = rows.Select(r => r.Invoice).Where(i => i is { IsLocked: true, ArchiveDocumentId: null }).ToList();
+            for (var i = 0; i < missing.Count; i++)
             {
-                var result = await Mail.ArchiveSentAsync(invoice.Id, actor);
+                var invoice = missing[i];
+                progress = $"{i + 1} von {missing.Count}";
+                StateHasChanged();
+                var result = await Issuer.ArchiveLaterAsync(invoice.Id, actor);
                 if (!result.Succeeded)
                 {
                     // Beim ersten Fehler aufhören: Die Ursache (voller Datenträger, Uhr) träfe die übrigen genauso.
                     archiveError = $"{invoice.Number}: {string.Join(" ", result.Errors)}";
                     break;
                 }
-
-                // Zeile für Zeile zeigen, dass es vorangeht.
-                StateHasChanged();
             }
 
-            invoices = await Invoices.ListAsync();
+            rows = await Invoices.ListAsync();
             if (NotArchived == 0)
             {
                 // Der Hinweis samt Knopf ist weg – weiter geht es in der Liste.

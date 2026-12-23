@@ -38,6 +38,14 @@ public sealed class EInvoiceWriter(InvoicePdfRenderer pdfRenderer)
             _ => throw new ArgumentOutOfRangeException(nameof(format)),
         };
     }
+
+    /// <summary>PDF nur zum Ansehen und Drucken, ohne Rechnungsdaten. Ein Entwurf ist auf jeder Seite als solcher gekennzeichnet.</summary>
+    public byte[] WriteView(InvoiceDocument document, bool isDraft) =>
+        pdfRenderer.Render(document, InvoiceCalculator.Calculate(document), isDraft);
+
+    /// <summary>Rechnungsdaten für die Vorschau eines Entwurfs, auch wenn noch etwas fehlt. Nicht zum Versenden.</summary>
+    public static byte[] WritePreview(InvoiceDocument document) =>
+        CiiInvoiceWriter.Write(document, InvoiceCalculator.Calculate(document), XRechnung, attachmentsInPdf: false);
 }
 
 /// <summary>Die Rechnungsdaten lassen sich nicht als E-Rechnung schreiben; die deutsche Meldung darf direkt angezeigt werden.</summary>

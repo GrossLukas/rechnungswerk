@@ -11,14 +11,16 @@ public static class Iban
     public static bool IsValid(string? iban)
     {
         var value = Normalize(iban);
-        if (value.Length is < 15 or > 34 || !value.All(char.IsAsciiLetterOrDigit)
-            || !char.IsAsciiLetter(value[0]) || !char.IsAsciiLetter(value[1])
-            || !char.IsAsciiDigit(value[2]) || !char.IsAsciiDigit(value[3]))
-        {
-            return false;
-        }
+        return value.Length is >= 15 and <= 34
+               && (!value.StartsWith("DE", StringComparison.Ordinal) || value.Length == 22)
+               && HasValidCheckDigits(value);
+    }
 
-        if (value.StartsWith("DE", StringComparison.Ordinal) && value.Length != 22)
+    /// <summary>Zwei Buchstaben für das Land, zwei Prüfziffern, dann die Kennung.</summary>
+    internal static bool HasValidCheckDigits(string value)
+    {
+        if (!value.All(char.IsAsciiLetterOrDigit) || !char.IsAsciiLetter(value[0]) || !char.IsAsciiLetter(value[1])
+            || !char.IsAsciiDigit(value[2]) || !char.IsAsciiDigit(value[3]))
         {
             return false;
         }

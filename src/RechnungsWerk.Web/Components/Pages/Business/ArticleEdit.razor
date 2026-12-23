@@ -34,11 +34,11 @@
         </InputSelect>
     </Field>
     <Field Label="Preis netto (€)" For="() => form.UnitPrice"><DecimalInput @bind-Value="form.UnitPrice" MinDecimals="2" /></Field>
-    <Field Label="Umsatzsteuer" For="() => form.VatRate">
-        <InputSelect @bind-Value="form.VatRate">
-            @foreach (var rate in VatRates.Allowed)
+    <Field Label="Umsatzsteuer" For="() => form.Tax">
+        <InputSelect @bind-Value="form.Tax">
+            @foreach (var tax in TaxChoices.All)
             {
-                <option value="@rate">@rate %</option>
+                <option value="@tax">@tax.Label()</option>
             }
         </InputSelect>
     </Field>

@@ -29,7 +29,7 @@ else
     <ul class="list" role="list">
         @foreach (var article in articles)
         {
-            <ListRow Href="@($"artikel/{article.Id}")" Title="@article.Name" Detail="@($"{UnitCodes.Label(article.UnitCode)} · {GermanFormat.Percent(article.VatRate)} USt")">
+            <ListRow Href="@($"artikel/{article.Id}")" Title="@article.Name" Detail="@($"{UnitCodes.Label(article.UnitCode)} · {TaxLabel(article)}")">
                 <Trailing>
                     <span class="amount">@GermanFormat.UnitPrice(article.UnitPrice)</span>
                 </Trailing>
@@ -42,4 +42,8 @@ else
     private List<Article>? articles;
 
     protected override async Task OnInitializedAsync() => articles = await Articles.ListAsync();
+
+    private static string TaxLabel(Article article) => article.VatCategory == VatCategory.Standard
+        ? $"{GermanFormat.Percent(article.VatRate)} USt"
+        : TaxChoices.From(article.VatCategory, article.VatRate).Label();
 }

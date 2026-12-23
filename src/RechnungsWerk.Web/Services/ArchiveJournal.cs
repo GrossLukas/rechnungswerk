@@ -444,6 +444,8 @@ public static class JournalText
         ArchiveAction.LossConfirmed => "Verlust der Datei bestätigt",
         ArchiveAction.CompanyChanged => "Firmendaten geändert",
         ArchiveAction.MailSettingsChanged => "Versand geändert",
+        ArchiveAction.InvoiceSent => "Per E-Mail versendet",
+        ArchiveAction.DraftDeleted => "Rechnungsentwurf gelöscht",
         _ => action.ToString(),
     };
 
@@ -487,7 +489,8 @@ public static class JournalText
     {
         ArchiveAction.DocumentArchived => Join(Text(data, "file"), KindLabel(Text(data, "kind")), SourceLabel(Text(data, "source")),
             Text(data, "retainUntil") is { } until ? $"Aufbewahrung bis {German(until)}" : null,
-            Flag(data, "incomplete") == true ? "sah unvollständig aus" : null),
+            Flag(data, "incomplete") == true ? "sah unvollständig aus" : null,
+            Flag(data, "acceptable") is { } acceptable ? (acceptable ? "amtlich geprüft" : "amtliche Prüfung nicht bestanden") : null),
         ArchiveAction.DetailsChanged or ArchiveAction.SettingsChanged or ArchiveAction.UserChanged or ArchiveAction.CompanyChanged
             or ArchiveAction.MailSettingsChanged => Changes(data),
         ArchiveAction.Voided or ArchiveAction.LossConfirmed => Text(data, "reason") ?? "",
@@ -508,6 +511,9 @@ public static class JournalText
         ArchiveAction.StraySetAside => Join(Text(data, "path"), Text(data, "sha256") is { } strayHash ? $"SHA-256 {strayHash}" : null),
         ArchiveAction.UserCreated => Join(Text(data, "email"), RoleLabel(Text(data, "role"))),
         ArchiveAction.PasswordReset => Text(data, "email") ?? "",
+        ArchiveAction.InvoiceSent => Text(data, "recipient") is { } recipient ? $"an {recipient}" : "",
+        ArchiveAction.DraftDeleted => Join(Text(data, "number"), Text(data, "partner"),
+            data.TryGetProperty("grossAmount", out var gross) && gross.TryGetDecimal(out var amount) ? GermanFormat.Money(amount) : null),
         ArchiveAction.ImportStarted => Join(Text(data, "folder"), Count(data, "files", "Datei", "Dateien")),
         ArchiveAction.ImportFinished => Join(Text(data, "folder"), Count(data, "archived", "archiviert", "archiviert"),
             Count(data, "duplicates", "schon vorhanden", "schon vorhanden"), Count(data, "rejected", "abgelehnt", "abgelehnt"),
@@ -538,7 +544,7 @@ public static class JournalText
             var before = Value(change.Name, change.Value[0]);
             var after = Value(change.Name, change.Value[1]);
             // Das Passwort und lange Texte stehen nicht im Protokoll – nur, was mit ihnen geschah.
-            parts.Add(change.Name is "password" or "bodyTemplate" ? $"{FieldLabel(change.Name)}: {after}" : $"{FieldLabel(change.Name)}: {before} → {after}");
+            parts.Add(change.Name is "password" or "bodyTemplate" or "logo" ? $"{FieldLabel(change.Name)}: {after}" : $"{FieldLabel(change.Name)}: {before} → {after}");
         }
 
         return string.Join(" · ", parts);
@@ -572,7 +578,7 @@ public static class JournalText
             "defaultPaymentDays" => $"{text} Tage",
             "defaultFormat" when Enum.TryParse<EInvoiceFormat>(text, out var format) => format.Label(),
             "security" when Enum.TryParse<SmtpSecurity>(text, out var security) => security.Label(),
-            "isSmallBusiness" or "watchFolderEnabled" or "isActive" or "password" or "bodyTemplate" => text,
+            "isSmallBusiness" or "usesCashAccounting" or "watchFolderEnabled" or "isActive" or "password" or "bodyTemplate" or "logo" => text,
             _ => $"„{text}“",
         };
     }
@@ -611,6 +617,13 @@ public static class JournalText
         "bic" => "BIC",
         "bankName" => "Bank",
         "isSmallBusiness" => "Kleinunternehmer",
+        "legalSeat" => "Sitz",
+        "registerCourt" => "Registergericht",
+        "registerNumber" => "Registernummer",
+        "management" => "Geschäftsführung",
+        "creditorId" => "Gläubiger-ID",
+        "usesCashAccounting" => "Versteuerung nach vereinnahmten Entgelten",
+        "logo" => "Logo",
         "invoiceNumberPrefix" => "Vorsatz der Rechnungsnummer",
         "nextInvoiceNumber" => "Nächste Rechnungsnummer",
         "defaultPaymentDays" => "Zahlungsziel",
@@ -632,7 +645,7 @@ public static class JournalText
     private static string? SourceLabel(string? source) => source switch
     {
         nameof(ArchiveSource.Folder) => "aus dem Eingangsordner",
-        nameof(ArchiveSource.Dispatch) => "beim Versand",
+        nameof(ArchiveSource.Dispatch) => "eigene Rechnung",
         nameof(ArchiveSource.Import) => "aus dem Bestand",
         _ => null,
     };

@@ -71,6 +71,14 @@ public static class InvoiceKinds
         _ => throw new ArgumentOutOfRangeException(nameof(kind)),
     };
 
+    /// <summary>So heißt der Beleg im Programm – so, wie man über ihn spricht.</summary>
+    public static string Label(this InvoiceKind kind) => kind switch
+    {
+        InvoiceKind.Cancellation => "Storno",
+        InvoiceKind.CreditNote => "Gutschrift",
+        _ => kind.Title(),
+    };
+
     /// <summary>Typ der Rechnung (BT-3) aus UNTDID 1001, soweit die XRechnung ihn zulässt (BR-DE-17).</summary>
     public static string TypeCode(this InvoiceKind kind) => kind switch
     {
@@ -83,6 +91,16 @@ public static class InvoiceKinds
 
     /// <summary>Storno und Gutschrift ändern eine frühere Rechnung: Sie nennen sie und fordern kein Geld.</summary>
     public static bool IsCorrection(this InvoiceKind kind) => kind is InvoiceKind.Cancellation or InvoiceKind.CreditNote;
+
+    public static string Label(this PaymentMethod method) => method switch
+    {
+        PaymentMethod.Transfer => "Überweisung",
+        PaymentMethod.DirectDebit => "SEPA-Lastschrift",
+        PaymentMethod.Cash => "Schon bar bezahlt",
+        PaymentMethod.Card => "Schon mit Karte bezahlt",
+        PaymentMethod.Online => "Schon online bezahlt, z. B. mit PayPal",
+        _ => throw new ArgumentOutOfRangeException(nameof(method)),
+    };
 
     public static bool IsAlreadyPaid(this PaymentMethod method) => method is PaymentMethod.Cash or PaymentMethod.Card or PaymentMethod.Online;
 }

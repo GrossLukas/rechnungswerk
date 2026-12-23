@@ -1,21 +1,44 @@
-@if (Invoice.SentAt is not null && Invoice.ArchiveDocumentId is null)
-{
-    <span class="status status-warning">Nicht archiviert</span>
-}
-else if (Invoice.SentAt is not null)
-{
-    <span class="status status-done">Versendet</span>
-}
-else if (Invoice.LastMailError is not null)
-{
-    <span class="status status-error">Versand fehlgeschlagen</span>
-}
-else
-{
-    <span class="status">Entwurf</span>
-}
+@* Wo eine Rechnung steht. Was jemand tun muss, geht vor: Eine Rechnung, die nicht ankam, ist nicht einfach „offen“. *@
+<span class="status @Style">@Label</span>
 
 @code {
     [Parameter, EditorRequired]
-    public Invoice Invoice { get; set; } = default!;
+    public InvoiceRow Row { get; set; } = default!;
+
+    private bool IsUnfiled => Row.Invoice is { IsLocked: true, ArchiveDocumentId: null };
+
+    private bool IsUndelivered => Row is { State: not InvoiceState.Paid and not InvoiceState.Cancelled, Invoice: { SentAt: null, LastMailError: not null } };
+
+    private string Label => this switch
+    {
+        { IsUnfiled: true } => "Nicht archiviert",
+        { IsUndelivered: true } => "Versand fehlgeschlagen",
+        _ => Row.State switch
+        {
+            InvoiceState.Draft => "Entwurf",
+            InvoiceState.Open => "Offen",
+            InvoiceState.Overdue => "Überfällig",
+            InvoiceState.Paid => "Bezahlt",
+            InvoiceState.Cancelled => "Storniert",
+            _ => Row.Invoice.Kind switch
+            {
+                InvoiceKind.Cancellation => "Storno",
+                InvoiceKind.CreditNote => "Gutschrift",
+                _ => "Ausgeglichen",
+            },
+        },
+    };
+
+    private string? Style => this switch
+    {
+        { IsUnfiled: true } => "status-warning",
+        { IsUndelivered: true } => "status-error",
+        _ => Row.State switch
+        {
+            InvoiceState.Overdue => "status-error",
+            InvoiceState.Open => "status-warning",
+            InvoiceState.Paid or InvoiceState.Settled => "status-done",
+            _ => null,
+        },
+    };
 }

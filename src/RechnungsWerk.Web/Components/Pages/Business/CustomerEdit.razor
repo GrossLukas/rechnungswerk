@@ -3,6 +3,7 @@
 @rendermode AppRenderModes.Live
 @attribute [Authorize(Roles = AppRoles.Staff)]
 @inject CustomerService Customers
+@inject CompanyService Companies
 @inject NavigationManager Navigation
 
 <DocumentTitle Text="@Title" />
@@ -26,22 +27,51 @@
     <fieldset class="section">
         <legend>Anschrift</legend>
         <Field Label="Name" For="() => form.Name"><InputText @bind-Value="form.Name" /></Field>
+        <Field Label="Adresszusatz" For="() => form.AddressSupplement"><InputText @bind-Value="form.AddressSupplement" placeholder="z. B. Abteilung oder Gebäude" /></Field>
         <Field Label="Straße" For="() => form.Street"><InputText @bind-Value="form.Street" /></Field>
         <div class="field-row">
             <Field Label="PLZ" For="() => form.PostalCode"><InputText @bind-Value="form.PostalCode" inputmode="numeric" /></Field>
             <Field Label="Ort" For="() => form.City"><InputText @bind-Value="form.City" /></Field>
         </div>
-        <Field Label="Land" For="() => form.CountryCode"><InputText @bind-Value="form.CountryCode" maxlength="2" /></Field>
+        <Field Label="Land" For="() => form.CountryCode"><InputSelect @bind-Value="form.CountryCode"><CountryOptions /></InputSelect></Field>
     </fieldset>
 
     <fieldset class="section">
         <legend>Rechnungsempfang</legend>
         <Field Label="E-Mail" For="() => form.Email"><InputText type="email" @bind-Value="form.Email" /></Field>
-        <Field Label="Leitweg-ID" For="() => form.LeitwegId"><InputText @bind-Value="form.LeitwegId" class="mono" spellcheck="false" /></Field>
-        <Field Label="Ansprechperson" For="() => form.ContactName"><InputText @bind-Value="form.ContactName" /></Field>
-        <Field Label="Käuferreferenz" For="() => form.BuyerReference"><InputText @bind-Value="form.BuyerReference" /></Field>
-        <Field Label="USt-IdNr." For="() => form.VatId"><InputText @bind-Value="form.VatId" /></Field>
-        <Field Label="Kundennummer" For="() => form.CustomerNumber"><InputText @bind-Value="form.CustomerNumber" /></Field>
+        <Field Label="Format" For="() => form.PreferredFormat">
+            <InputSelect @bind-Value="form.PreferredFormat">
+                <option value="">Automatisch</option>
+                @foreach (var format in Enum.GetValues<EInvoiceFormat>())
+                {
+                    <option value="@format">@format.Label()</option>
+                }
+            </InputSelect>
+        </Field>
+        <p class="field-note">@FormatHint</p>
+        <Field Label="Leitweg-ID (nur Behörden)" For="() => form.LeitwegId"><InputText @bind-Value="form.LeitwegId" class="mono" spellcheck="false" /></Field>
+        <div class="field-row">
+            <Field Label="Ansprechperson" For="() => form.ContactName"><InputText @bind-Value="form.ContactName" /></Field>
+            <Field Label="Käuferreferenz" For="() => form.BuyerReference"><InputText @bind-Value="form.BuyerReference" /></Field>
+        </div>
+    </fieldset>
+
+    <fieldset class="section">
+        <legend>Nummern</legend>
+        <div class="field-row">
+            <Field Label="Kundennummer" For="() => form.CustomerNumber"><InputText @bind-Value="form.CustomerNumber" /></Field>
+            <Field Label="Deine Nummer beim Kunden" For="() => form.SupplierNumber"><InputText @bind-Value="form.SupplierNumber" /></Field>
+        </div>
+        <div class="field-row">
+            <Field Label="USt-IdNr." For="() => form.VatId"><InputText @bind-Value="form.VatId" /></Field>
+            <Field Label="Registernummer" For="() => form.RegisterNumber"><InputText @bind-Value="form.RegisterNumber" placeholder="z. B. HRB 12345" /></Field>
+        </div>
+    </fieldset>
+
+    <fieldset class="section">
+        <legend>Lastschrift</legend>
+        <Field Label="IBAN" For="() => form.Iban"><InputText @bind-Value="form.Iban" autocomplete="off" spellcheck="false" /></Field>
+        <Field Label="Mandatsreferenz" For="() => form.MandateReference"><InputText @bind-Value="form.MandateReference" autocomplete="off" spellcheck="false" /></Field>
     </fieldset>
 
     <FormErrors Messages="errors" />
@@ -69,6 +99,7 @@
     public int? Id { get; set; }
 
     private CustomerForm form = new();
+    private EInvoiceFormat companyFormat = new CompanyProfile().DefaultFormat;
     private string? name;
     private IReadOnlyList<string>? errors;
     private bool loading = true;
@@ -78,9 +109,22 @@
 
     private string Title => Id is null ? "Neuer Kunde" : name ?? "Kunde";
 
+    /// <summary>Sagt, welches Format „Automatisch“ gerade bedeutet.</summary>
+    private string FormatHint
+    {
+        get
+        {
+            var customer = new Customer();
+            form.ApplyTo(customer);
+            var format = customer.FormatFor(companyFormat);
+            return customer.PreferredFormat is null ? $"Zurzeit {format.Label()}. {format.Hint()}" : format.Hint();
+        }
+    }
+
     protected override async Task OnParametersSetAsync()
     {
         loading = true;
+        companyFormat = (await Companies.GetAsync())?.DefaultFormat ?? companyFormat;
         if (Id is { } id)
         {
             var customer = await Customers.GetAsync(id);

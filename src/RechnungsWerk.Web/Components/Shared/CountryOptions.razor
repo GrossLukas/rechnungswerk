@@ -1,0 +1,5 @@
+@* Länder für eine Auswahlliste: Deutschland zuerst, die übrigen nach Namen. *@
+@foreach (var country in Countries.All)
+{
+    <option value="@country.Code">@country.Name</option>
+}

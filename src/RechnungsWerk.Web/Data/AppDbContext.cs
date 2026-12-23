@@ -13,10 +13,12 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : Ident
     private static readonly JsonSerializerOptions SnapshotJson = new(JsonSerializerDefaults.General);
 
     public DbSet<CompanyProfile> CompanyProfiles => Set<CompanyProfile>();
+    public DbSet<CompanyLogo> CompanyLogos => Set<CompanyLogo>();
     public DbSet<Customer> Customers => Set<Customer>();
     public DbSet<Article> Articles => Set<Article>();
     public DbSet<Invoice> Invoices => Set<Invoice>();
     public DbSet<InvoiceLine> InvoiceLines => Set<InvoiceLine>();
+    public DbSet<InvoiceFile> InvoiceFiles => Set<InvoiceFile>();
     public DbSet<SmtpSettings> SmtpSettings => Set<SmtpSettings>();
     public DbSet<ArchiveDocument> ArchiveDocuments => Set<ArchiveDocument>();
     public DbSet<ArchiveJournalEntry> ArchiveJournal => Set<ArchiveJournalEntry>();
@@ -42,23 +44,45 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : Ident
             entity.Property(p => p.DefaultFormat).HasConversion<string>().HasMaxLength(32);
         });
 
-        builder.Entity<Customer>(entity => entity.HasIndex(c => c.Name));
+        builder.Entity<CompanyLogo>(entity => entity.Property(l => l.Id).ValueGeneratedNever());
 
-        builder.Entity<Article>(entity => entity.HasIndex(a => a.Name));
+        builder.Entity<Customer>(entity =>
+        {
+            entity.HasIndex(c => c.Name);
+            entity.Property(c => c.PreferredFormat).HasConversion<string>().HasMaxLength(32);
+        });
+
+        builder.Entity<Article>(entity =>
+        {
+            entity.HasIndex(a => a.Name);
+            entity.Property(a => a.VatCategory).HasConversion<string>().HasMaxLength(32);
+        });
 
         builder.Entity<Invoice>(entity =>
         {
             entity.HasIndex(i => i.Number).IsUnique();
             entity.HasIndex(i => i.IssueDate);
+            entity.HasIndex(i => i.CorrectedInvoiceId);
             entity.HasOne(i => i.Customer).WithMany().HasForeignKey(i => i.CustomerId).OnDelete(DeleteBehavior.SetNull);
             entity.HasMany(i => i.Lines).WithOne().HasForeignKey(l => l.InvoiceId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasMany(i => i.Files).WithOne().HasForeignKey(f => f.InvoiceId).OnDelete(DeleteBehavior.Cascade);
+            entity.Property(i => i.Kind).HasConversion<string>().HasMaxLength(32);
+            entity.Property(i => i.PaymentMethod).HasConversion<string>().HasMaxLength(32);
             entity.Property(i => i.PreferredFormat).HasConversion<string>().HasMaxLength(32);
-            entity.Property(i => i.SentFormat).HasConversion<string>().HasMaxLength(32);
+            entity.Property(i => i.IssuedFormat).HasConversion<string>().HasMaxLength(32);
             entity.Ignore(i => i.IsLocked);
-            entity.Ignore(i => i.LacksExemptionReason);
+            entity.Ignore(i => i.ExpectsPayment);
             MapSnapshot(entity.Property(i => i.Seller), "SellerJson");
             MapSnapshot(entity.Property(i => i.Buyer), "BuyerJson");
+            MapSnapshot(entity.Property(i => i.DeliverTo), "DeliverToJson");
+            MapSnapshot(entity.Property(i => i.CorrectedInvoice), "CorrectedInvoiceJson");
+            MapSnapshot(entity.Property(i => i.CashDiscounts), "CashDiscountsJson");
+            MapSnapshot(entity.Property(i => i.Prepayments), "PrepaymentsJson");
         });
+
+        builder.Entity<InvoiceLine>(entity => entity.Property(l => l.VatCategory).HasConversion<string>().HasMaxLength(32));
+
+        builder.Entity<InvoiceFile>(entity => entity.ToTable("InvoiceFiles"));
 
         builder.Entity<SmtpSettings>(entity =>
         {
@@ -131,16 +155,19 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : Ident
         });
     }
 
-    /// <summary>Speichert Verkäufer- und Käuferangaben als JSON-Schnappschuss (unveränderliche Records).</summary>
+    /// <summary>
+    /// Speichert zusammengehörige Angaben (Verkäufer, Käufer, Skonto …) als JSON. Es sind unveränderliche Records und
+    /// Listen: Wer etwas ändert, setzt den Wert neu.
+    /// </summary>
     private static void MapSnapshot<T>(PropertyBuilder<T> property, string column)
-        where T : class
+        where T : class?
     {
         property
             .HasColumnName(column)
             .HasConversion(
                 value => JsonSerializer.Serialize(value, SnapshotJson),
                 json => JsonSerializer.Deserialize<T>(json, SnapshotJson)!,
-                new ValueComparer<T>((a, b) => Equals(a, b), value => value.GetHashCode(), value => value));
+                new ValueComparer<T>((a, b) => Equals(a, b), value => value == null ? 0 : value.GetHashCode(), value => value));
     }
 }
 

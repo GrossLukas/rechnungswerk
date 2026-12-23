@@ -250,6 +250,7 @@ try
     builder.Services.AddScoped<CustomerService>();
     builder.Services.AddScoped<ArticleService>();
     builder.Services.AddScoped<InvoiceService>();
+    builder.Services.AddScoped<InvoiceIssueService>();
     builder.Services.AddScoped<SmtpSettingsService>();
     builder.Services.AddScoped<InvoiceMailService>();
     builder.Services.AddScoped<UserService>();

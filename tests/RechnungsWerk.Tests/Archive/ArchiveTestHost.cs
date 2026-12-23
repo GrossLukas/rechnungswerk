@@ -102,6 +102,7 @@ internal sealed class ArchiveTestHost : IDisposable
             .AddEntityFrameworkStores<AppDbContext>()
             .AddDefaultTokenProviders()
             .AddErrorDescriber<GermanIdentityErrorDescriber>();
+        services.AddSingleton<SetupCodeStore>();
         services.AddSingleton<SignOutBroadcast>();
         services.AddSingleton<EInvoiceReader>();
         services.AddSingleton<EInvoiceWriter>();
@@ -117,6 +118,7 @@ internal sealed class ArchiveTestHost : IDisposable
         services.AddSingleton<ExportTickets>();
         services.AddScoped<CompanyService>();
         services.AddScoped<InvoiceService>();
+        services.AddScoped<InvoiceIssueService>();
         services.AddScoped<SmtpSettingsService>();
         services.AddScoped<InvoiceMailService>();
         services.AddScoped<UserService>();

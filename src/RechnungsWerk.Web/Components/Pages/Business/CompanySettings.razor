@@ -1,6 +1,7 @@
 @page "/einstellungen/firma"
 @rendermode AppRenderModes.Live
 @attribute [Authorize(Roles = AppRoles.Admin)]
+@using RechnungsWerk.Core.Pdf
 @inject CompanyService Companies
 
 <DocumentTitle Text="Firma" />
@@ -8,18 +9,43 @@
 <PageHeader Title="Einstellungen" />
 <SettingsNav />
 
-@if (form is not null)
+@if (form is null)
 {
-    <EditForm Model="form" OnValidSubmit="SaveAsync" OnInvalidSubmit="() => saved = false" novalidate class="form">
-        <ModelValidator />
-        <CompanyFields Model="form" />
-        <FormErrors Messages="errors" />
-        <div class="form-actions">
-            <span class="saved" role="status">@(saved ? "Gespeichert" : null)</span>
-            <button type="submit" class="button button-primary" aria-disabled="@(saving ? "true" : null)">Speichern</button>
-        </div>
-    </EditForm>
+    return;
 }
+
+<EditForm Model="form" OnValidSubmit="SaveAsync" OnInvalidSubmit="() => saved = false" novalidate class="form">
+    <ModelValidator />
+    <CompanyFields Model="form" />
+    <FormErrors Messages="errors" />
+    <div class="form-actions">
+        <span class="saved" role="status">@(saved ? "Gespeichert" : null)</span>
+        <button type="submit" class="button button-primary" aria-disabled="@(saving ? "true" : null)">Speichern</button>
+    </div>
+</EditForm>
+
+@* Eigener Abschnitt: Das Logo gilt sofort und wartet nicht auf „Speichern“. *@
+<section class="section form extra-section" aria-labelledby="logo-title">
+    <h2 id="logo-title" class="section-title">Logo auf der Rechnung</h2>
+    @if (hasLogo)
+    {
+        <div class="logo-preview"><img src="@($"firma/logo?v={uploadRound}")" alt="Dein Firmenlogo" /></div>
+    }
+    @* Nach jeder Auswahl eine neue Ablage: Dieselbe Datei ließe sich sonst nicht noch einmal wählen. *@
+    <DropZone @key="uploadRound" Id="company-logo" Compact="true" Accept=".png,.jpg,.jpeg,image/png,image/jpeg" Busy="@logoBusy" BusyLabel="Wird gespeichert …"
+              Label="@(hasLogo ? "Anderes Bild hierher ziehen oder klicken" : "PNG oder JPEG hierher ziehen oder klicken")" OnChange="UploadLogoAsync" />
+    @if (logoError is not null)
+    {
+        <Notice Alert="true">@logoError</Notice>
+    }
+    <div class="form-actions">
+        <span class="saved" role="status">@logoStatus</span>
+        @if (hasLogo)
+        {
+            <button type="button" class="button button-plain button-danger-text" @onclick="() => SaveLogoAsync(null)" aria-disabled="@(logoBusy ? "true" : null)">Logo entfernen</button>
+        }
+    </div>
+</section>
 
 @code {
     private CompanyForm? form;
@@ -27,9 +53,16 @@
     private bool saving;
     private bool saved;
 
+    private bool hasLogo;
+    private bool logoBusy;
+    private string? logoError;
+    private string? logoStatus;
+    private int uploadRound;
+
     protected override async Task OnInitializedAsync()
     {
         var profile = await Companies.GetAsync();
+        hasLogo = await Companies.GetLogoAsync() is not null;
         form = profile is null ? new CompanyForm() : CompanyForm.From(profile);
     }
 
@@ -51,6 +84,54 @@
         finally
         {
             saving = false;
+        }
+    }
+
+    private async Task UploadLogoAsync(InputFileChangeEventArgs e)
+    {
+        if (logoBusy || e.FileCount == 0)
+        {
+            return;
+        }
+
+        try
+        {
+            await SaveLogoAsync(await BrowserFiles.ReadAsync(e.File, LogoImage.MaxBytes));
+        }
+        catch (EInvoiceReadException ex)
+        {
+            (logoError, logoStatus) = (ex.Message, null);
+            uploadRound++;
+        }
+    }
+
+    private async Task SaveLogoAsync(byte[]? content)
+    {
+        if (logoBusy)
+        {
+            return;
+        }
+
+        logoBusy = true;
+        (logoError, logoStatus) = (null, null);
+        try
+        {
+            var result = await Companies.SaveLogoAsync(content, await ActorAsync());
+            if (result.Succeeded)
+            {
+                hasLogo = content is not null;
+                logoStatus = hasLogo ? "Gespeichert" : "Entfernt";
+            }
+            else
+            {
+                logoError = string.Join(" ", result.Errors);
+            }
+        }
+        finally
+        {
+            logoBusy = false;
+            uploadRound++;
+            FocusAfterRender("#company-logo");
         }
     }
 }

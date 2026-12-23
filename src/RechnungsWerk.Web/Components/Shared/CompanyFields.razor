@@ -7,7 +7,18 @@
         <Field Label="PLZ" For="() => Model.PostalCode"><InputText @bind-Value="Model.PostalCode" autocomplete="postal-code" inputmode="numeric" /></Field>
         <Field Label="Ort" For="() => Model.City"><InputText @bind-Value="Model.City" autocomplete="address-level2" /></Field>
     </div>
-    <Field Label="Land" For="() => Model.CountryCode"><InputText @bind-Value="Model.CountryCode" maxlength="2" autocomplete="country" /></Field>
+    <Field Label="Land" For="() => Model.CountryCode"><InputSelect @bind-Value="Model.CountryCode" autocomplete="country"><CountryOptions /></InputSelect></Field>
+
+    @* Pflicht auf Geschäftsbriefen eingetragener Firmen (§ 35a GmbHG, § 37a HGB); alle anderen lassen es zugeklappt. *@
+    <details class="more" open="@IsRegistered">
+        <summary>Eingetragene Firma (GmbH, UG, OHG, KG, e. K. …)</summary>
+        <div class="field-row">
+            <Field Label="Registergericht" For="() => Model.RegisterCourt"><InputText @bind-Value="Model.RegisterCourt" placeholder="z. B. Amtsgericht Stuttgart" /></Field>
+            <Field Label="Registernummer" For="() => Model.RegisterNumber"><InputText @bind-Value="Model.RegisterNumber" placeholder="z. B. HRB 12345" /></Field>
+        </div>
+        <Field Label="Geschäftsführung" For="() => Model.Management"><InputText @bind-Value="Model.Management" placeholder="z. B. Geschäftsführerin: Anna Beispiel" /></Field>
+        <Field Label="@($"Sitz, wenn er nicht in {CityName} ist")" For="() => Model.LegalSeat"><InputText @bind-Value="Model.LegalSeat" /></Field>
+    </details>
 </fieldset>
 
 <fieldset class="section">
@@ -18,6 +29,14 @@
         <InputCheckbox @bind-Value="Model.IsSmallBusiness" />
         <span>Kleinunternehmer (§ 19 UStG)</span>
     </label>
+    @if (!Model.IsSmallBusiness)
+    {
+        <label class="check">
+            <InputCheckbox @bind-Value="Model.UsesCashAccounting" />
+            <span>Versteuerung nach vereinnahmten Entgelten (Ist-Versteuerung)</span>
+        </label>
+        <p class="check-note">Steht dann auf jeder Rechnung. Ab 2028 ist die Angabe Pflicht.</p>
+    }
 </fieldset>
 
 <fieldset class="section">
@@ -32,6 +51,7 @@
     <Field Label="IBAN" For="() => Model.Iban"><InputText @bind-Value="Model.Iban" autocomplete="off" spellcheck="false" /></Field>
     <Field Label="BIC" For="() => Model.Bic"><InputText @bind-Value="Model.Bic" autocomplete="off" spellcheck="false" /></Field>
     <Field Label="Bank" For="() => Model.BankName"><InputText @bind-Value="Model.BankName" /></Field>
+    <Field Label="Gläubiger-ID (nur für Lastschriften)" For="() => Model.CreditorId"><InputText @bind-Value="Model.CreditorId" autocomplete="off" spellcheck="false" /></Field>
 </fieldset>
 
 <fieldset class="section">
@@ -59,4 +79,11 @@
 @code {
     [Parameter, EditorRequired]
     public CompanyForm Model { get; set; } = default!;
+
+    private bool IsRegistered { get; set; }
+
+    private string CityName => string.IsNullOrWhiteSpace(Model.City) ? "diesem Ort" : Model.City.Trim();
+
+    protected override void OnInitialized() => IsRegistered =
+        new[] { Model.RegisterCourt, Model.RegisterNumber, Model.Management, Model.LegalSeat }.Any(v => !string.IsNullOrWhiteSpace(v));
 }

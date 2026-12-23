@@ -1,0 +1,38 @@
+@* Was vor dem Stellen noch fehlt – jeweils mit dem Weg dorthin, wo es sich ergänzen lässt. *@
+@if (Problems.Count > 0)
+{
+    <Notice Kind="NoticeKind.Warning" Class="no-print">
+        Bevor du @(Invoice.Kind == InvoiceKind.CreditNote ? "die Gutschrift" : "die Rechnung") stellen kannst:
+        <ul class="problem-list">
+            @foreach (var problem in Problems)
+            {
+                <li>
+                    @problem.Message
+                    @if (Target(problem.Source) is { } target)
+                    {
+                        <a href="@target.Href">@target.Text</a>
+                    }
+                </li>
+            }
+        </ul>
+    </Notice>
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public Invoice Invoice { get; set; } = default!;
+
+    [Parameter, EditorRequired]
+    public IReadOnlyList<InvoiceProblem> Problems { get; set; } = [];
+
+    /// <summary>Das Firmenprofil öffnet nur ein Administrator; allen anderen hülfe der Verweis nicht.</summary>
+    [Parameter]
+    public bool CanEditCompany { get; set; }
+
+    private (string Href, string Text)? Target(InvoiceProblemSource source) => source switch
+    {
+        InvoiceProblemSource.Company => CanEditCompany ? ("einstellungen/firma", "Zum Firmenprofil") : null,
+        InvoiceProblemSource.Customer => Invoice.CustomerId is { } id ? ($"kunden/{id}", "Zum Kunden") : null,
+        _ => ($"rechnungen/{Invoice.Id}/bearbeiten", "Bearbeiten"),
+    };
+}

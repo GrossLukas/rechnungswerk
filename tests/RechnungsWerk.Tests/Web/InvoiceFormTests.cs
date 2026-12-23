@@ -1,0 +1,134 @@
+using RechnungsWerk.Core.Invoicing;
+using RechnungsWerk.Web.Components.Pages.Business;
+using RechnungsWerk.Web.Data;
+using RechnungsWerk.Web.Services;
+
+namespace RechnungsWerk.Tests.Web;
+
+/// <summary>Was das Rechnungsformular annimmt und meldet – ohne Datenbank.</summary>
+public sealed class InvoiceFormTests
+{
+    private static InvoiceForm Valid() => new()
+    {
+        CustomerId = 1,
+        IssueDate = new DateOnly(2026, 12, 22),
+        DeliveryDate = new DateOnly(2026, 12, 22),
+        DueDate = new DateOnly(2027, 1, 5),
+        Lines = [new InvoiceLineForm { Name = "Montage", UnitPrice = 100m }],
+    };
+
+    private static List<string?> Fields(Action<InvoiceForm> change, bool smallBusiness = false)
+    {
+        var form = Valid();
+        change(form);
+        return form.Validate(smallBusiness).Select(e => e.Field).ToList();
+    }
+
+    [Fact]
+    public void A_plain_invoice_is_fine() => Assert.Empty(Fields(_ => { }));
+
+    [Fact]
+    public void Every_wrong_entry_is_reported_at_its_field()
+    {
+        Assert.Equal(["CustomerId"], Fields(f => f.CustomerId = null));
+        Assert.Equal(["Lines"], Fields(f => f.Lines.Clear()));
+        Assert.Equal(["DeliveryDate"], Fields(f => f.DeliveryDate = null));
+        Assert.Equal(["DueDate"], Fields(f => f.DueDate = f.IssueDate.AddDays(-1)));
+        Assert.Equal(["ServicePeriodStart"], Fields(f => (f.ServiceMode, f.ServicePeriodStart) = (ServiceDateMode.Period, f.IssueDate)));
+        Assert.Equal(["ServicePeriodEnd"], Fields(f => (f.ServiceMode, f.ServicePeriodStart, f.ServicePeriodEnd) = (ServiceDateMode.Period, f.IssueDate, f.IssueDate.AddDays(-1))));
+        Assert.Equal(["DiscountPercent"], Fields(f => f.DiscountPercent = 101m));
+        Assert.Equal(["Lines[0].DiscountPercent"], Fields(f => f.Lines[0].DiscountPercent = 1.234m));
+        Assert.Equal(["Lines[0].Quantity"], Fields(f => f.Lines[0].Quantity = 0m));
+        Assert.Equal(["Lines[0].UnitPrice"], Fields(f => f.Lines[0].UnitPrice = -1m));
+        Assert.Equal(["TaxExemptionReason"], Fields(f => f.Lines[0].Tax = TaxChoice.Exempt));
+        Assert.Equal(["Note"], Fields(f => f.Note = new string('x', 2001)));
+        Assert.Equal(["CashDiscounts[0].Percent", "CashDiscounts[1].Days", "CashDiscounts[2].Days"], Fields(f => f.CashDiscounts =
+        [
+            new CashDiscountForm { Days = 7, Percent = 0m }, new CashDiscountForm { Days = 15, Percent = 2m }, new CashDiscountForm { Days = 7, Percent = 1m },
+        ]));
+        Assert.Equal(["DeliveryStreet", "DeliveryPostalCode", "DeliveryCity", "DeliveryCountryCode"],
+            Fields(f => (f.HasDeliveryAddress, f.DeliveryCountryCode) = (true, "UK")));
+    }
+
+    [Fact]
+    public void Some_rules_do_not_apply_to_every_kind_of_invoice()
+    {
+        // Bei einem Abschlag steht die Leistung noch aus.
+        Assert.Empty(Fields(f => (f.Kind, f.DeliveryDate) = (InvoiceKind.Partial, null)));
+        // Schon bezahlt: Fälligkeit und Skonto fragt niemand mehr.
+        Assert.Empty(Fields(f => (f.PaymentMethod, f.DueDate, f.CashDiscounts) = (PaymentMethod.Card, f.IssueDate.AddDays(-9), [new CashDiscountForm { Days = 0 }])));
+        // Beim Kleinunternehmer steht der Grund der Befreiung fest.
+        Assert.Empty(Fields(f => f.Lines[0].Tax = TaxChoice.Exempt, smallBusiness: true));
+        // Eine negative Menge ist ein Abzug.
+        Assert.Empty(Fields(f => f.Lines.Add(new InvoiceLineForm { Name = "Rückgabe", Quantity = -1m, UnitPrice = 20m })));
+    }
+
+    [Fact]
+    public void Services_outside_the_scope_of_vat_need_their_own_invoice()
+    {
+        var mixed = Fields(f => f.Lines.Add(new InvoiceLineForm { Name = "Beratung", UnitPrice = 1m, Tax = TaxChoice.OutOfScope }));
+
+        Assert.Equal(["Lines"], mixed);
+        Assert.Empty(Fields(f => f.Lines[0].Tax = TaxChoice.OutOfScope));
+    }
+
+    [Fact]
+    public void Tax_choices_survive_the_way_into_the_database_and_back()
+    {
+        Assert.All(TaxChoices.All, choice => Assert.Equal(choice, TaxChoices.From(choice.Category(), choice.Rate())));
+        Assert.All(TaxChoices.All, choice => Assert.StartsWith(RechnungsWerk.Core.Formatting.GermanFormat.Percent(choice.Rate()).Replace('\u00a0', ' '), choice.Label().Replace('\u00a0', ' ')));
+    }
+
+    [Fact]
+    public void Only_files_that_may_travel_with_an_invoice_are_attached()
+    {
+        var form = Valid();
+
+        Assert.Contains("kann nicht beiliegen", form.AddFile("programm.exe", "MZ"u8.ToArray()));
+        Assert.Contains("ist leer", form.AddFile("leer.pdf", []));
+        Assert.Contains("passt nicht zur Endung", form.AddFile("bild.pdf", TestInvoices.Pixel));
+        Assert.Null(form.AddFile("Aufmaß 1. OG.pdf", "%PDF-1.7"u8.ToArray()));
+        Assert.Null(form.AddFile("Aufmaß 1. OG.PDF", "%PDF-1.7"u8.ToArray()));
+        Assert.Equal([("Aufmass_1._OG.pdf", "Aufmaß 1. OG"), ("Aufmass_1._OG-2.pdf", "Aufmaß 1. OG")], form.Files.Select(f => (f.FileName, f.Description)));
+        Assert.All(form.Files, f => Assert.Equal("application/pdf", f.MimeType));
+
+        var big = new byte[OutgoingAttachments.MaxTotalBytes];
+        "%PDF-1.7"u8.CopyTo(big);
+        Assert.Contains("10 MB", form.AddFile("groß.pdf", big));
+        while (form.Files.Count < OutgoingAttachments.MaxCount)
+        {
+            Assert.Null(form.AddFile("a.csv", "x"u8.ToArray()));
+        }
+
+        Assert.Contains("Mehr als 20", form.AddFile("a.csv", "x"u8.ToArray()));
+        Assert.Equal(OutgoingAttachments.MaxCount, form.Files.Select(f => f.FileName).Distinct(StringComparer.OrdinalIgnoreCase).Count());
+    }
+
+    [Fact]
+    public void The_list_filter_lives_in_the_address()
+    {
+        static InvoiceRow Row(string number, string customer, InvoiceState state) => new(
+            new Invoice { Number = number, CustomerName = customer, Seller = TestInvoices.Seller(), Buyer = TestInvoices.Sample().Buyer }, state, 0m);
+        InvoiceRow[] rows =
+        [
+            Row("RE-1", "Huber GmbH", InvoiceState.Draft), Row("RE-2", "Müller KG", InvoiceState.Open), Row("RE-3", "Huber GmbH", InvoiceState.Overdue),
+            Row("RE-4", "Huber GmbH", InvoiceState.Paid), Row("RE-5", "Müller KG", InvoiceState.Cancelled), Row("RE-6", "Müller KG", InvoiceState.Settled),
+        ];
+        string Numbers(string? q, string? status) => string.Join(' ', InvoiceListState.Parse(q, status).Apply(rows).Select(r => r.Invoice.Number[3..]));
+
+        Assert.Equal("1 2 3 4 5 6", Numbers(null, null));
+        Assert.Equal("1 2 3 4 5 6", Numbers("  ", "unsinn"));
+        Assert.Equal("1", Numbers(null, "entwurf"));
+        Assert.Equal("2 3", Numbers(null, "offen"));
+        Assert.Equal("3", Numbers(null, "UEBERFAELLIG"));
+        Assert.Equal("4", Numbers(null, "bezahlt"));
+        Assert.Equal("5", Numbers(null, "storniert"));
+        Assert.Equal("3", Numbers("huber", "offen"));
+        Assert.Equal("3", Numbers("re-3 hub", null));
+
+        Assert.Equal("", InvoiceListState.Parse(null, null).ToQueryString());
+        Assert.Equal("?status=ueberfaellig&q=M%C3%BCller%20%26%20Co", new InvoiceListState(" Müller & Co ", InvoiceFilter.Overdue).ToQueryString());
+        Assert.All(Enum.GetValues<InvoiceFilter>().Skip(1), filter =>
+            Assert.Equal(filter, InvoiceListState.Parse(null, new InvoiceListState("", filter).ToQueryString()["?status=".Length..]).Filter));
+    }
+}

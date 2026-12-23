@@ -1,14 +1,18 @@
 @page "/rechnungen/{Id:int}"
 @rendermode AppRenderModes.Live
 @attribute [Authorize(Roles = AppRoles.Staff)]
+@using RechnungsWerk.Core.Archive
+@using RechnungsWerk.Core.Mail
 @inject InvoiceService Invoices
+@inject InvoiceIssueService Issuer
 @inject InvoiceMailService Mail
 @inject EInvoiceReader Reader
 @inject KositValidatorClient Validator
+@inject TimeProvider Time
 @inject NavigationManager Navigation
 @inject ILogger<InvoiceDetails> Logger
 
-<DocumentTitle Text="@(invoice?.Number ?? "Rechnung")" />
+<DocumentTitle Text="@(row?.Invoice.Number ?? "Rechnung")" />
 
 @* Von Anfang an da und leer: Nur so sagen Screenreader spätere Meldungen sicher an. *@
 <p class="visually-hidden" role="status">@announcement</p>
@@ -18,41 +22,67 @@
     return;
 }
 
-@if (invoice is null)
+@if (row is null || document is null || links is null)
 {
     <PageHeader Title="Rechnung nicht gefunden" />
     <EmptyState Text="Diese Rechnung gibt es nicht mehr." ActionText="Zu den Rechnungen" ActionHref="rechnungen" />
     return;
 }
 
-<PageHeader Title="@invoice.Number">
+<PageHeader Title="@Invoice.Number">
     <Action>
-        @if (!sendOpen)
+        @if (Invoice.ArchiveDocumentId is not null)
         {
-            <button type="button" class="button button-primary" @onclick="OpenSend">@(invoice.SentAt is null ? "Senden" : "Erneut senden")</button>
+            <a class="button button-primary" href="@FileHref" download data-enhance-nav="false">Herunterladen</a>
+        }
+        else if (!Invoice.IsLocked && open != Panel.Issue)
+        {
+            <button type="button" class="button button-primary" @onclick="() => OpenAsync(Panel.Issue)">@IssueLabel</button>
         }
     </Action>
 </PageHeader>
 
 <div class="toolbar no-print">
-    @if (!invoice.IsLocked)
+    @if (Invoice.IsLocked)
     {
-        <a class="button button-plain" href="@($"rechnungen/{invoice.Id}/bearbeiten")">Bearbeiten</a>
-    }
-    @if (renderError is null)
-    {
-        @foreach (var format in Enum.GetValues<EInvoiceFormat>())
+        <a class="button button-plain" href="@ViewHref" target="_blank" data-enhance-nav="false">PDF ansehen</a>
+        @if (open != Panel.Issue && Invoice.ArchiveDocumentId is not null)
         {
-            <a class="button button-plain" href="@($"rechnungen/{invoice.Id}/datei/{format}")" download data-enhance-nav="false">@ShortLabel(format)</a>
+            <button type="button" class="button button-plain" data-panel="@Panel.Issue" @onclick="() => OpenAsync(Panel.Issue)">@(Invoice.SentAt is null ? "Per E-Mail senden" : "Erneut senden")</button>
+        }
+        @if (open != Panel.Payment && row.State is InvoiceState.Open or InvoiceState.Overdue)
+        {
+            <button type="button" class="button button-plain" data-panel="@Panel.Payment" @onclick="() => OpenAsync(Panel.Payment)">Als bezahlt markieren</button>
+        }
+        else if (row.State == InvoiceState.Paid && Invoice.PaidAt is not null)
+        {
+            <button type="button" class="button button-plain" @onclick="UndoPaymentAsync" aria-disabled="@(busy ? "true" : null)">Zahlung zurücknehmen</button>
+        }
+        @if (!Invoice.Kind.IsCorrection())
+        {
+            <a class="button button-plain" href="@($"rechnungen/neu?vorlage={Invoice.Id}")">Kopieren</a>
+            @if (links.Cancellation is null)
+            {
+                <a class="button button-plain" href="@($"rechnungen/neu?gutschrift={Invoice.Id}")">Gutschreiben</a>
+                @if (open != Panel.Cancel && !links.CreditNotes.Any(i => i.IsIssued))
+                {
+                    <button type="button" class="button button-plain button-danger-text" data-panel="@Panel.Cancel" @onclick="() => OpenAsync(Panel.Cancel)">Stornieren</button>
+                }
+            }
         }
     }
-    @if (Validator.IsConfigured && renderError is null)
+    else
     {
-        <button type="button" class="button button-plain" @onclick="ValidateAllAsync" aria-disabled="@(checking ? "true" : null)">Prüfen</button>
-    }
-    <button type="button" class="button button-plain" data-print>Drucken</button>
-    @if (!invoice.IsLocked)
-    {
+        <a class="button button-plain" href="@($"rechnungen/{Invoice.Id}/bearbeiten")">Bearbeiten</a>
+        <a class="button button-plain" href="@ViewHref" target="_blank" data-enhance-nav="false">Entwurf als PDF</a>
+        @if (Invoice.Kind != InvoiceKind.CreditNote)
+        {
+            <a class="button button-plain" href="@($"rechnungen/neu?vorlage={Invoice.Id}")">Kopieren</a>
+        }
+        @if (Validator.IsConfigured && problems.Count == 0)
+        {
+            <button type="button" class="button button-plain" @onclick="CheckAsync" aria-disabled="@(busy ? "true" : null)">Prüfen</button>
+        }
         @if (confirmDelete)
         {
             <span class="confirm">
@@ -67,179 +97,336 @@
     }
 </div>
 
-@if (invoice.SentAt is not null)
-{
-    <p class="status-line no-print">
-        <span class="status status-done">Versendet</span> @Display.Timestamp(invoice.SentAt) an @invoice.SentTo · @invoice.SentFormat?.Label()
-        @if (invoice.ArchiveDocumentId is { } documentId)
-        {
-            <text> · </text><a href="@($"archiv/{documentId}")">Beleg @documentId im Archiv</a>
-        }
-    </p>
-    @if (invoice.ArchiveDocumentId is null)
+<p class="status-line no-print">
+    <InvoiceStatus Row="row" />
+    @foreach (var fact in Facts)
     {
-        <Notice Kind="NoticeKind.Warning" Class="no-print">
-            <ChildContent>Diese Rechnung liegt noch nicht im Archiv.</ChildContent>
-            <Action>
-                <button type="button" class="button button-plain" @onclick="ArchiveAsync" aria-disabled="@(archiving ? "true" : null)">Archivieren</button>
-            </Action>
-        </Notice>
-        @if (archiveError is not null)
-        {
-            <Notice Class="no-print" Alert="true">@archiveError</Notice>
-        }
+        <text> · @fact</text>
     }
+    @if (Invoice.ArchiveDocumentId is { } documentId)
+    {
+        <text> · </text><a href="@($"archiv/{documentId}")">Beleg @documentId im Archiv</a>
+    }
+</p>
+<InvoiceRelations Invoice="Invoice" Links="links" />
+
+@if (success is not null)
+{
+    <Notice Kind="NoticeKind.Success" Class="no-print">
+        <ChildContent>@success.Text</ChildContent>
+        <Action>
+            @if (success.Href is not null)
+            {
+                <a href="@success.Href">@success.LinkText</a>
+            }
+        </Action>
+    </Notice>
 }
 
-@if (sendOpen)
+@if (hint is not null)
 {
-    <section class="panel no-print" aria-label="Rechnung senden">
-        <div class="field-row">
-            <div class="field">
-                <label>
-                    <span class="field-label">An</span>
-                    <input type="email" @bind="recipient" autocomplete="email" />
-                </label>
-                @if (sendResult?.ErrorFor(InvoiceMailService.RecipientField) is { } recipientError)
-                {
-                    <p class="field-error" role="alert">@recipientError</p>
-                }
-            </div>
-            <div class="field">
-                <label>
-                    <span class="field-label">Format</span>
-                    <select @bind="sendFormat">
-                        @foreach (var format in Enum.GetValues<EInvoiceFormat>())
-                        {
-                            <option value="@format">@format.Label()</option>
-                        }
-                    </select>
-                </label>
-            </div>
-        </div>
-        <FormErrors Messages="sendResult?.GeneralErrors" />
-        <div class="form-actions">
-            <button type="button" class="button button-plain" @onclick="CloseSend">Abbrechen</button>
-            <button type="button" class="button button-primary" @onclick="SendAsync" aria-disabled="@(sending ? "true" : null)">@(sending ? "Wird gesendet …" : "Senden")</button>
-        </div>
-    </section>
-}
-else if (invoice.LastMailError is not null && invoice.SentAt is null)
-{
-    <Notice Class="no-print" Alert="true">@invoice.LastMailError</Notice>
+    <Notice Kind="NoticeKind.Info" Class="no-print" Alert="true">@hint</Notice>
 }
 
-@if (checkError is not null)
+@if (Invoice.IsLocked && Invoice.ArchiveDocumentId is null)
 {
-    <Notice Class="no-print" Alert="true">@checkError</Notice>
+    @* Aus der Zeit vor dem Archiv, oder die Ablage ist damals gescheitert. *@
+    <Notice Kind="NoticeKind.Warning" Class="no-print">
+        <ChildContent>Diese Rechnung liegt noch nicht im Archiv.</ChildContent>
+        <Action>
+            <button type="button" class="button button-plain" @onclick="ArchiveAsync" aria-disabled="@(busy ? "true" : null)">Archivieren</button>
+        </Action>
+    </Notice>
 }
 
-@if (reports.Count > 0)
+@switch (open)
+{
+    case Panel.Issue:
+        <IssuePanel Invoice="Invoice" Document="document" Today="Display.Today(Time)" Suggestion="suggestion" Result="result" Busy="busy"
+                    CanEditCompany="canEditCompany" OnConfirm="IssueAsync" OnCancel="Close" />
+        break;
+    case Panel.Payment:
+        <PaymentPanel Today="Display.Today(Time)" Result="result" Busy="busy" OnConfirm="date => PayAsync(date)" OnCancel="Close" />
+        break;
+    case Panel.Cancel:
+        <CancelPanel Result="result" Busy="busy" OnConfirm="CancelInvoiceAsync" OnCancel="Close" />
+        break;
+    default:
+        <InvoiceProblems Invoice="Invoice" Problems="problems" CanEditCompany="canEditCompany" />
+        @if (Invoice is { LastMailError: { } mailError, SentAt: null })
+        {
+            <Notice Class="no-print">@mailError</Notice>
+        }
+        <FormErrors Messages="result?.Errors" />
+        break;
+}
+
+@if (report is not null)
 {
     <section class="checks no-print" aria-label="Prüfergebnis">
-        <ul class="list" role="list">
-            @foreach (var (format, report) in reports)
-            {
-                <li class="check-row">
-                    <span>@format.Label()</span>
-                    <span class="status @(report.IsAcceptable ? "status-done" : "status-error")">@(report.IsAcceptable ? "Gültig" : "Nicht gültig")</span>
-                </li>
-            }
-        </ul>
-        @foreach (var (format, report) in reports.Where(r => !r.Value.IsAcceptable || r.Value.WarningCount > 0))
-        {
-            <h2 class="section-title">@format.Label()</h2>
-            <ValidationReportView Report="report" HeadingLevel="3" />
-        }
+        <ValidationReportView Report="report" />
     </section>
 }
 
 @if (preview is not null)
 {
+    @if (!Invoice.IsLocked)
+    {
+        @* Auch ein Ausdruck über den Browser darf nicht wie eine Rechnung aussehen. *@
+        <p class="print-only draft-mark">Entwurf – keine Rechnung</p>
+    }
     <InvoiceViewer View="preview" TitleOnlyInPrint="true" />
 }
-else if (renderError is not null)
+else if (previewError is not null)
 {
-    <Notice Alert="true">@renderError</Notice>
+    <Notice Class="no-print">
+        <ChildContent>@previewError</ChildContent>
+        <Action>
+            @if (Invoice.ArchiveDocumentId is { } brokenId)
+            {
+                <a href="@($"archiv/{brokenId}")">Zum Beleg</a>
+            }
+        </Action>
+    </Notice>
 }
 
 @code {
+    private enum Panel
+    {
+        None,
+
+        /// <summary>Entwurf stellen – oder eine gestellte Rechnung (noch einmal) senden.</summary>
+        Issue,
+        Payment,
+        Cancel,
+    }
+
+    private sealed record SuccessMessage(string Text, string? Href = null, string? LinkText = null);
+
     [Parameter]
     public int Id { get; set; }
 
-    private Invoice? invoice;
+    private InvoiceRow? row;
+    private InvoiceLinks? links;
+    private InvoiceDocument? document;
     private InvoiceView? preview;
-    private readonly Dictionary<EInvoiceFormat, ValidationReport> reports = [];
-    private ServiceResult? sendResult;
-    private string? checkError;
-    private string? renderError;
+    private string? previewError;
+    private IReadOnlyList<InvoiceProblem> problems = [];
+
+    private Panel open;
+    private MailText? suggestion;
+    private ServiceResult? result;
+    private ValidationReport? report;
+    private SuccessMessage? success;
+    private string? hint;
     private string? announcement;
-    private string? recipient;
-    private EInvoiceFormat sendFormat;
+    private bool canEditCompany;
     private bool loading = true;
-    private bool sendOpen;
-    private bool sending;
-    private bool checking;
-    private bool deleting;
+    private bool busy;
     private bool confirmDelete;
-    private bool archiving;
-    private string? archiveError;
+
+    private Invoice Invoice => row!.Invoice;
+
+    private string FileHref => $"rechnungen/{Invoice.Id}/datei";
+
+    private string ViewHref => $"rechnungen/{Invoice.Id}/ansicht.pdf";
+
+    private string IssueLabel => $"{Invoice.Kind.Label()} stellen";
+
+    private IEnumerable<string> Facts
+    {
+        get
+        {
+            if (Invoice.Kind is InvoiceKind.Partial or InvoiceKind.Final || (Invoice.Kind == InvoiceKind.CreditNote && !Invoice.IsLocked))
+            {
+                yield return Invoice.Kind.Label();
+            }
+
+            if (row!.State is InvoiceState.Open or InvoiceState.Overdue && Invoice.DueDate is { } due)
+            {
+                yield return $"fällig am {GermanFormat.Date(due)}";
+            }
+
+            if (row.OpenAmount > 0m && row.OpenAmount != Invoice.GrandTotal)
+            {
+                yield return $"noch offen: {GermanFormat.Money(row.OpenAmount, Invoice.Currency)}";
+            }
+
+            if (Invoice.PaidAt is { } paidAt)
+            {
+                yield return $"bezahlt am {GermanFormat.Date(paidAt)}";
+            }
+
+            if (Invoice.IssuedAt is { } issuedAt)
+            {
+                yield return $"gestellt am {Display.Timestamp(issuedAt)}";
+            }
+
+            if (Invoice.SentAt is { } sentAt)
+            {
+                yield return $"gesendet am {Display.Timestamp(sentAt)} an {Invoice.SentTo}";
+            }
+
+            yield return (Invoice.IssuedFormat ?? Invoice.PreferredFormat).Label();
+        }
+    }
 
     protected override async Task OnParametersSetAsync()
     {
         loading = true;
+        (open, result, report, success, hint, confirmDelete) = (Panel.None, null, null, null, null, false);
+        canEditCompany = (await ActorAsync()).IsAdmin;
         await LoadAsync();
         loading = false;
     }
 
-    private static string ShortLabel(EInvoiceFormat format) => format switch
-    {
-        EInvoiceFormat.XRechnungUbl => "XRechnung UBL",
-        EInvoiceFormat.XRechnungCii => "XRechnung CII",
-        _ => "ZUGFeRD-PDF",
-    };
-
     private async Task LoadAsync()
     {
-        invoice = await Invoices.GetAsync(Id);
-        if (invoice is null)
+        var invoice = await Invoices.GetAsync(Id);
+        document = invoice is null ? null : await Invoices.DocumentAsync(Id);
+        if (invoice is null || document is null)
         {
+            row = null;
             return;
         }
 
-        renderError = null;
+        links = await Invoices.LinksAsync(invoice);
+        row = Invoices.Row(invoice, links);
+        problems = invoice.IsLocked ? [] : InvoiceRules.Check(document, invoice.PreferredFormat);
+        await LoadPreviewAsync(document);
+    }
+
+    /// <summary>Gestellte Rechnungen zeigt die Seite aus der archivierten Datei – so, wie sie beim Kunden ankommen.</summary>
+    private async Task LoadPreviewAsync(InvoiceDocument draft)
+    {
+        (preview, previewError) = (null, null);
         try
         {
-            // Vorschau aus der erzeugten XRechnung – so, wie sie beim Empfänger ankommt.
-            preview = Reader.Read(Invoices.Render(invoice, EInvoiceFormat.XRechnungUbl).Content).View;
+            var content = (await Issuer.FileAsync(Id))?.Content ?? EInvoiceWriter.WritePreview(draft);
+            preview = Reader.Read(content, ArchiveFileInspector.MaxFileBytes).View;
         }
-        catch (EInvoiceWriteException ex)
+        catch (ArchiveIntegrityException ex)
         {
-            // Z. B. ein Ländercode aus älteren Daten, den keine E-Rechnung kennt.
-            preview = null;
-            renderError = ex.Message;
+            previewError = ex.Message;
         }
         catch (Exception ex) when (ex is EInvoiceReadException or InvalidOperationException or ArgumentException)
         {
             Logger.LogWarning(ex, "Vorschau für Rechnung {InvoiceId} konnte nicht erzeugt werden", Id);
-            preview = null;
-            renderError = "Die Vorschau dieser Rechnung lässt sich nicht erzeugen.";
+            previewError = "Die Vorschau dieser Rechnung lässt sich nicht erzeugen.";
         }
     }
 
-    private void OpenSend()
+    private async Task OpenAsync(Panel panel)
     {
-        recipient ??= invoice?.Buyer.Email;
-        sendFormat = invoice?.SentFormat ?? invoice?.PreferredFormat ?? EInvoiceFormat.XRechnungUbl;
-        sendResult = null;
-        sendOpen = true;
-        FocusAfterRender(".panel input[type=email]");
+        (result, report, success, hint) = (null, null, null, null);
+        CancelDelete();
+        suggestion = panel == Panel.Issue ? await Mail.SuggestAsync(Invoice) : null;
+        open = panel;
+        FocusAfterRender(".panel :is(select, input, textarea, button)");
     }
 
-    private void CloseSend()
+    private void Close()
     {
-        sendOpen = false;
-        FocusAfterRender(".page-action .button-primary");
+        var closed = open;
+        (open, result) = (Panel.None, null);
+        FocusAfterRender(closed == Panel.Issue && !Invoice.IsLocked ? ".page-action .button" : $".toolbar [data-panel={closed}]");
+    }
+
+    /// <summary>Führt eine Aktion aus und lädt die Rechnung danach neu; ein Doppelklick kommt nicht zweimal an.</summary>
+    private async Task RunAsync(Func<Actor, Task<ServiceResult>> action, Action<ServiceResult> whenDone)
+    {
+        if (busy)
+        {
+            return;
+        }
+
+        busy = true;
+        (result, report, success, hint, announcement) = (null, null, null, null, null);
+        try
+        {
+            result = await action(await ActorAsync());
+            await LoadAsync();
+            if (result.Succeeded && row is not null)
+            {
+                open = Panel.None;
+                hint = result.Notice;
+                whenDone(result);
+                announcement ??= success?.Text;
+            }
+            else
+            {
+                FocusFirstErrorAfterRender();
+            }
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private Task IssueAsync(IssueRequest request)
+    {
+        var wasDraft = !Invoice.IsLocked;
+        return RunAsync(
+            actor => request.ByMail
+                ? Mail.SendInvoiceAsync(Id, request.Format, request.Recipient, request.Text, actor)
+                : Issuer.IssueAsync(Id, request.Format, actor),
+            _ =>
+            {
+                success = request.ByMail
+                    ? new SuccessMessage($"{(wasDraft ? "Gestellt und gesendet" : "Gesendet")} an {Invoice.SentTo}.")
+                    : new SuccessMessage("Gestellt und archiviert. Lade die Datei herunter und schick sie deinem Kunden.");
+                FocusAfterRender(".page-action .button");
+            });
+    }
+
+    private Task PayAsync(DateOnly paidAt) => RunAsync(
+        actor => Invoices.SetPaidAsync(Id, paidAt, actor),
+        _ =>
+        {
+            announcement = "Als bezahlt markiert";
+            FocusAfterRender(".page-action .button");
+        });
+
+    private Task UndoPaymentAsync() => RunAsync(
+        actor => Invoices.SetPaidAsync(Id, null, actor),
+        _ => FocusAfterRender($".toolbar [data-panel={Panel.Payment}]"));
+
+    private Task CancelInvoiceAsync(string? reason) => RunAsync(
+        actor => Issuer.CancelAsync(Id, reason, actor),
+        done =>
+        {
+            success = new SuccessMessage("Storniert. Schick das Storno jetzt deinem Kunden.", $"rechnungen/{done.Id}", "Zum Storno");
+            FocusAfterRender(".notice-success a");
+        });
+
+    private Task ArchiveAsync() => RunAsync(
+        actor => Issuer.ArchiveLaterAsync(Id, actor),
+        _ =>
+        {
+            success = new SuccessMessage("Archiviert.");
+            FocusAfterRender(".status-line a");
+        });
+
+    private async Task CheckAsync()
+    {
+        if (busy)
+        {
+            return;
+        }
+
+        busy = true;
+        (result, report, success, hint, announcement) = (null, null, null, null, null);
+        try
+        {
+            result = await Issuer.CheckAsync(Id, Invoice.PreferredFormat);
+            report = result.Report;
+            announcement = report is null ? null : report.IsAcceptable ? "Gültig" : "Nicht gültig";
+        }
+        finally
+        {
+            busy = false;
+        }
     }
 
     private void AskDelete()
@@ -250,110 +437,22 @@ else if (renderError is not null)
 
     private void CancelDelete()
     {
-        confirmDelete = false;
-        FocusAfterRender(".toolbar .button-danger-text");
-    }
-
-    private async Task SendAsync()
-    {
-        // Der Knopf sperrt nur per aria-disabled, damit er den Fokus behält – ein Doppelklick schickte sonst zwei Mails.
-        if (sending)
+        if (confirmDelete)
         {
-            return;
-        }
-
-        sending = true;
-        announcement = null;
-        try
-        {
-            sendResult = await Mail.SendInvoiceAsync(Id, sendFormat, recipient, await ActorAsync());
-            await LoadAsync();
-            sendOpen = !sendResult.Succeeded;
-            if (sendResult.Succeeded)
-            {
-                // Versendet, aber nicht abgelegt: Das steht dann neben dem Knopf „Archivieren“.
-                archiveError = sendResult.Notice;
-                announcement = sendResult.Notice ?? "Rechnung versendet";
-                // Der Versandbereich ist zu – weiter geht es am Knopf „Erneut senden“.
-                FocusAfterRender(".page-action .button-primary");
-            }
-        }
-        finally
-        {
-            sending = false;
-        }
-    }
-
-    private async Task ArchiveAsync()
-    {
-        if (archiving)
-        {
-            return;
-        }
-
-        archiving = true;
-        archiveError = null;
-        try
-        {
-            var result = await Mail.ArchiveSentAsync(Id, await ActorAsync());
-            await LoadAsync();
-            if (result.Succeeded)
-            {
-                announcement = "Rechnung archiviert";
-                // Der Knopf ist verschwunden; an seiner Stelle steht jetzt der Verweis auf den Beleg.
-                FocusAfterRender(".status-line a");
-            }
-            else
-            {
-                archiveError = string.Join(" ", result.Errors);
-            }
-        }
-        finally
-        {
-            archiving = false;
-        }
-    }
-
-    private async Task ValidateAllAsync()
-    {
-        if (invoice is null || checking)
-        {
-            return;
-        }
-
-        checking = true;
-        checkError = null;
-        announcement = null;
-        reports.Clear();
-        try
-        {
-            foreach (var format in Enum.GetValues<EInvoiceFormat>())
-            {
-                var file = Invoices.Render(invoice, format);
-                reports[format] = await Validator.ValidateAsync(Reader.ExtractXml(file.Content));
-            }
-
-            announcement = string.Join(", ", reports.Select(r => $"{r.Key.Label()}: {(r.Value.IsAcceptable ? "gültig" : "nicht gültig")}"));
-        }
-        catch (Exception ex) when (ex is ValidatorUnavailableException or EInvoiceWriteException)
-        {
-            checkError = ex.Message;
-        }
-        finally
-        {
-            checking = false;
+            confirmDelete = false;
+            FocusAfterRender(".toolbar .button-danger-text");
         }
     }
 
     private async Task DeleteAsync()
     {
-        if (deleting)
+        if (busy)
         {
             return;
         }
 
-        deleting = true;
-        var result = await Invoices.DeleteAsync(Id, await ActorAsync());
+        busy = true;
+        result = await Invoices.DeleteAsync(Id, await ActorAsync());
         if (result.Succeeded)
         {
             Navigation.NavigateTo("rechnungen");
@@ -361,7 +460,7 @@ else if (renderError is not null)
         }
 
         CancelDelete();
-        checkError = string.Join(" ", result.Errors);
-        deleting = false;
+        await LoadAsync();
+        busy = false;
     }
 }

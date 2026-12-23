@@ -212,6 +212,12 @@ public enum ArchiveAction
 
     /// <summary>Der Zugang für den Versand wurde geändert.</summary>
     MailSettingsChanged,
+
+    /// <summary>Eine gestellte Rechnung ging per E-Mail an den Kunden.</summary>
+    InvoiceSent,
+
+    /// <summary>Ein Entwurf mit Rechnungsnummer wurde gelöscht; seine Nummer fehlt im Nummernkreis.</summary>
+    DraftDeleted,
 }
 
 /// <summary>Einstellungen und letzter Zustand des Archivs. Es gibt genau einen Datensatz.</summary>

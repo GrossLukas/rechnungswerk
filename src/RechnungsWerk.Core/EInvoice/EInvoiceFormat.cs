@@ -1,4 +1,4 @@
-using System.Text;
+using RechnungsWerk.Core.Formatting;
 
 namespace RechnungsWerk.Core.EInvoice;
 
@@ -10,7 +10,7 @@ public enum EInvoiceFormat
     /// <summary>XRechnung 3.0 in CII-Syntax.</summary>
     XRechnungCii,
 
-    /// <summary>ZUGFeRD 2.3 / Factur-X, Profil EN 16931: PDF/A-3 mit eingebettetem CII-XML.</summary>
+    /// <summary>ZUGFeRD / Factur-X, Profil EN 16931: PDF/A-3 mit eingebettetem CII-XML.</summary>
     ZugferdPdf,
 }
 
@@ -37,29 +37,13 @@ public static class EInvoiceFormats
 
     public static string FileName(this EInvoiceFormat format, string invoiceNumber)
     {
-        var safe = SafeFileStem(invoiceNumber);
+        var stem = PortableFileName.Stem(invoiceNumber, "Rechnung");
         return format switch
         {
-            EInvoiceFormat.XRechnungUbl => $"{safe}_xrechnung.xml",
-            EInvoiceFormat.XRechnungCii => $"{safe}_xrechnung-cii.xml",
-            EInvoiceFormat.ZugferdPdf => $"{safe}.pdf",
+            EInvoiceFormat.XRechnungUbl => $"{stem}_xrechnung.xml",
+            EInvoiceFormat.XRechnungCii => $"{stem}_xrechnung-cii.xml",
+            EInvoiceFormat.ZugferdPdf => $"{stem}.pdf",
             _ => throw new ArgumentOutOfRangeException(nameof(format)),
         };
     }
-
-    /// <summary>Dateiname ohne Zeichen, die in Downloads oder Mail-Anhängen Ärger machen.</summary>
-    public static string SafeFileStem(string value)
-    {
-        var builder = new StringBuilder(value.Length);
-        foreach (var c in value.Trim())
-        {
-            builder.Append(char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.' ? c : '_');
-        }
-
-        var result = builder.ToString().Trim('.', '_');
-        return result.Length == 0 ? "rechnung" : result;
-    }
-
-    public static bool TryParse(string? value, out EInvoiceFormat format) =>
-        Enum.TryParse(value, ignoreCase: true, out format) && Enum.IsDefined(format);
 }

@@ -3,6 +3,7 @@ using System.Text.RegularExpressions;
 using RechnungsWerk.Core.EInvoice;
 using RechnungsWerk.Core.Invoicing;
 using RechnungsWerk.Core.Mail;
+using RechnungsWerk.Core.Validation;
 using RechnungsWerk.Web.Data;
 
 namespace RechnungsWerk.Web.Services;
@@ -13,8 +14,11 @@ public sealed record FieldError(string? Field, string Message);
 /// <summary>Ergebnis einer Aktion mit verständlichen Fehlermeldungen für die Oberfläche.</summary>
 public sealed record ServiceResult(bool Succeeded, IReadOnlyList<FieldError> Problems, int? Id = null)
 {
-    /// <summary>Hat geklappt, aber etwas daneben nicht – z. B. versendet, aber nicht archiviert.</summary>
+    /// <summary>Hat geklappt, aber etwas daneben nicht – z. B. gestellt, aber nicht amtlich geprüft.</summary>
     public string? Notice { get; init; }
+
+    /// <summary>Prüfbericht, wenn die amtliche Prüfung der Grund für das Scheitern ist.</summary>
+    public ValidationReport? Report { get; init; }
 
     public IReadOnlyList<string> Errors => Problems.Select(p => p.Message).ToList();
 
@@ -40,7 +44,12 @@ internal static partial class FormRules
     public const string Required = "Bitte fülle „{0}“ aus.";
     public const string TooLong = "„{0}“ darf höchstens {1} Zeichen lang sein.";
     public const string InvalidEmail = "Bitte gib eine gültige E-Mail-Adresse ein.";
-    public const string UnknownCountry = "Gib das Land als zweistelligen Ländercode an, z. B. DE, AT oder GB.";
+    public const string InvalidIban = "Die IBAN ist ungültig. Bitte prüfe sie noch einmal.";
+    public const string UnknownCountry = "Bitte wähle ein Land aus der Liste.";
+    public const string UnknownTax = "Bitte wähle eine Umsatzsteuer aus der Liste.";
+    public const string InvalidPercent = "Gib einen Satz zwischen 0 und 100 % an (höchstens zwei Nachkommastellen).";
+
+    public static bool IsPercent(decimal value) => value is >= 0m and <= 100m && decimal.Round(value, 2) == value;
 
     public static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
@@ -102,6 +111,23 @@ public sealed class CompanyForm : IValidatableObject
 
     public bool IsSmallBusiness { get; set; }
 
+    [Display(Name = "Sitz der Gesellschaft"), StringLength(100, ErrorMessage = FormRules.TooLong)]
+    public string? LegalSeat { get; set; }
+
+    [Display(Name = "Registergericht"), StringLength(100, ErrorMessage = FormRules.TooLong)]
+    public string? RegisterCourt { get; set; }
+
+    [Display(Name = "Registernummer"), StringLength(50, ErrorMessage = FormRules.TooLong)]
+    public string? RegisterNumber { get; set; }
+
+    [Display(Name = "Geschäftsführung"), StringLength(300, ErrorMessage = FormRules.TooLong)]
+    public string? Management { get; set; }
+
+    [Display(Name = "Gläubiger-ID"), StringLength(42, ErrorMessage = FormRules.TooLong)]
+    public string? CreditorId { get; set; }
+
+    public bool UsesCashAccounting { get; set; }
+
     [Display(Name = "Vorsatz der Rechnungsnummer"), StringLength(30, ErrorMessage = FormRules.TooLong)]
     public string? InvoiceNumberPrefix { get; set; } = "RE-{Jahr}-";
 
@@ -111,7 +137,7 @@ public sealed class CompanyForm : IValidatableObject
     [Display(Name = "Zahlungsziel in Tagen"), Range(0, 365, ErrorMessage = "Das Zahlungsziel muss zwischen {1} und {2} Tagen liegen.")]
     public int DefaultPaymentDays { get; set; } = 14;
 
-    public EInvoiceFormat DefaultFormat { get; set; } = EInvoiceFormat.XRechnungUbl;
+    public EInvoiceFormat DefaultFormat { get; set; } = EInvoiceFormat.ZugferdPdf;
 
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
@@ -122,7 +148,20 @@ public sealed class CompanyForm : IValidatableObject
 
         if (FormRules.Clean(Iban) is { } iban && !Core.Invoicing.Iban.IsValid(iban))
         {
-            yield return new ValidationResult("Die IBAN ist ungültig. Bitte prüfe sie noch einmal.", [nameof(Iban)]);
+            yield return new ValidationResult(FormRules.InvalidIban, [nameof(Iban)]);
+        }
+
+        if (FormRules.Clean(CreditorId) is { } creditorId && !Core.Invoicing.CreditorId.IsValid(creditorId))
+        {
+            yield return new ValidationResult("Die Gläubiger-ID ist ungültig. Sie sieht so aus: DE98ZZZ09999999999.", [nameof(CreditorId)]);
+        }
+
+        // Beides zusammen macht den Eintrag erst auffindbar; das Gesetz verlangt auch beides (§ 35a GmbHG, § 37a HGB).
+        if (FormRules.Clean(RegisterNumber) is null != FormRules.Clean(RegisterCourt) is null)
+        {
+            yield return FormRules.Clean(RegisterNumber) is null
+                ? new ValidationResult("Gib zum Registergericht auch die Registernummer an.", [nameof(RegisterNumber)])
+                : new ValidationResult("Gib zur Registernummer auch das Registergericht an.", [nameof(RegisterCourt)]);
         }
 
         // Dieselbe Codeliste wie beim Schreiben der E-Rechnung – sonst ließe sich die Rechnung später nicht erzeugen.
@@ -148,6 +187,12 @@ public sealed class CompanyForm : IValidatableObject
         Bic = profile.Bic,
         BankName = profile.BankName,
         IsSmallBusiness = profile.IsSmallBusiness,
+        LegalSeat = profile.LegalSeat,
+        RegisterCourt = profile.RegisterCourt,
+        RegisterNumber = profile.RegisterNumber,
+        Management = profile.Management,
+        CreditorId = profile.CreditorId,
+        UsesCashAccounting = profile.UsesCashAccounting,
         InvoiceNumberPrefix = profile.InvoiceNumberPrefix,
         NextInvoiceNumber = profile.NextInvoiceNumber,
         DefaultPaymentDays = profile.DefaultPaymentDays,
@@ -170,6 +215,12 @@ public sealed class CompanyForm : IValidatableObject
         profile.Bic = FormRules.Clean(Bic)?.ToUpperInvariant();
         profile.BankName = FormRules.Clean(BankName);
         profile.IsSmallBusiness = IsSmallBusiness;
+        profile.LegalSeat = FormRules.Clean(LegalSeat);
+        profile.RegisterCourt = FormRules.Clean(RegisterCourt);
+        profile.RegisterNumber = FormRules.Clean(RegisterNumber);
+        profile.Management = FormRules.Clean(Management);
+        profile.CreditorId = FormRules.Clean(CreditorId) is { } creditorId ? Core.Invoicing.CreditorId.Normalize(creditorId) : null;
+        profile.UsesCashAccounting = UsesCashAccounting;
         profile.InvoiceNumberPrefix = InvoiceNumberPrefix?.Trim() ?? "";
         profile.NextInvoiceNumber = NextInvoiceNumber;
         profile.DefaultPaymentDays = DefaultPaymentDays;
@@ -181,6 +232,9 @@ public sealed class CustomerForm : IValidatableObject
 {
     [Display(Name = "Name"), Required(ErrorMessage = FormRules.Required), StringLength(200, ErrorMessage = FormRules.TooLong)]
     public string Name { get; set; } = "";
+
+    [Display(Name = "Adresszusatz"), StringLength(200, ErrorMessage = FormRules.TooLong)]
+    public string? AddressSupplement { get; set; }
 
     [Display(Name = "Straße und Hausnummer"), Required(ErrorMessage = FormRules.Required), StringLength(200, ErrorMessage = FormRules.TooLong)]
     public string Street { get; set; } = "";
@@ -209,15 +263,37 @@ public sealed class CustomerForm : IValidatableObject
     [Display(Name = "USt-IdNr."), StringLength(30, ErrorMessage = FormRules.TooLong)]
     public string? VatId { get; set; }
 
+    [Display(Name = "Registernummer"), StringLength(50, ErrorMessage = FormRules.TooLong)]
+    public string? RegisterNumber { get; set; }
+
     [Display(Name = "Kundennummer"), StringLength(50, ErrorMessage = FormRules.TooLong)]
     public string? CustomerNumber { get; set; }
 
+    [Display(Name = "Lieferantennummer"), StringLength(50, ErrorMessage = FormRules.TooLong)]
+    public string? SupplierNumber { get; set; }
+
+    [Display(Name = "IBAN"), StringLength(42, ErrorMessage = FormRules.TooLong)]
+    public string? Iban { get; set; }
+
+    [Display(Name = "Mandatsreferenz"), StringLength(35, ErrorMessage = FormRules.TooLong)]
+    public string? MandateReference { get; set; }
+
+    /// <summary>Leer: das Format aus dem Firmenprofil.</summary>
+    public EInvoiceFormat? PreferredFormat { get; set; }
+
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
-        if (FormRules.Clean(Email) is null && FormRules.Clean(LeitwegId) is null)
+        // Ohne beides bleibt ZUGFeRD: Eine XRechnung muss die elektronische Adresse des Empfängers nennen.
+        if (PreferredFormat is EInvoiceFormat.XRechnungUbl or EInvoiceFormat.XRechnungCii
+            && FormRules.Clean(Email) is null && FormRules.Clean(LeitwegId) is null)
         {
-            yield return new ValidationResult("Gib eine E-Mail-Adresse oder eine Leitweg-ID an – sonst kann die E-Rechnung nicht zugestellt werden.",
-                [nameof(Email), nameof(LeitwegId)]);
+            yield return new ValidationResult("Eine XRechnung braucht eine E-Mail-Adresse oder Leitweg-ID. Trag eine ein, oder wähle ZUGFeRD.",
+                [nameof(PreferredFormat)]);
+        }
+
+        if (FormRules.Clean(Iban) is { } iban && !Core.Invoicing.Iban.IsValid(iban))
+        {
+            yield return new ValidationResult(FormRules.InvalidIban, [nameof(Iban)]);
         }
 
         if (FormRules.Clean(LeitwegId) is { } leitwegId && !FormRules.LeitwegId().IsMatch(leitwegId))
@@ -235,6 +311,7 @@ public sealed class CustomerForm : IValidatableObject
     public static CustomerForm From(Customer customer) => new()
     {
         Name = customer.Name,
+        AddressSupplement = customer.AddressSupplement,
         Street = customer.Street,
         PostalCode = customer.PostalCode,
         City = customer.City,
@@ -244,12 +321,18 @@ public sealed class CustomerForm : IValidatableObject
         LeitwegId = customer.LeitwegId,
         BuyerReference = customer.BuyerReference,
         VatId = customer.VatId,
+        RegisterNumber = customer.RegisterNumber,
         CustomerNumber = customer.CustomerNumber,
+        SupplierNumber = customer.SupplierNumber,
+        Iban = customer.Iban,
+        MandateReference = customer.MandateReference,
+        PreferredFormat = customer.PreferredFormat,
     };
 
     public void ApplyTo(Customer customer)
     {
         customer.Name = Name.Trim();
+        customer.AddressSupplement = FormRules.Clean(AddressSupplement);
         customer.Street = Street.Trim();
         customer.PostalCode = PostalCode.Trim();
         customer.City = City.Trim();
@@ -259,7 +342,12 @@ public sealed class CustomerForm : IValidatableObject
         customer.LeitwegId = FormRules.Clean(LeitwegId);
         customer.BuyerReference = FormRules.Clean(BuyerReference);
         customer.VatId = FormRules.Clean(VatId)?.Replace(" ", "", StringComparison.Ordinal).ToUpperInvariant();
+        customer.RegisterNumber = FormRules.Clean(RegisterNumber);
         customer.CustomerNumber = FormRules.Clean(CustomerNumber);
+        customer.SupplierNumber = FormRules.Clean(SupplierNumber);
+        customer.Iban = FormRules.Clean(Iban) is { } iban ? Core.Invoicing.Iban.Normalize(iban) : null;
+        customer.MandateReference = FormRules.Clean(MandateReference);
+        customer.PreferredFormat = PreferredFormat;
     }
 }
 
@@ -277,7 +365,7 @@ public sealed class ArticleForm : IValidatableObject
     [Display(Name = "Nettopreis"), Range(typeof(decimal), "0", "999999999", ErrorMessage = "Der Preis muss zwischen 0 und 999.999.999 liegen.")]
     public decimal UnitPrice { get; set; }
 
-    public int VatRate { get; set; } = 19;
+    public TaxChoice Tax { get; set; } = TaxChoice.Full;
 
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
@@ -286,9 +374,9 @@ public sealed class ArticleForm : IValidatableObject
             yield return new ValidationResult("Bitte wähle eine Einheit aus der Liste.", [nameof(UnitCode)]);
         }
 
-        if (!VatRates.IsAllowed(VatRate))
+        if (!Enum.IsDefined(Tax))
         {
-            yield return new ValidationResult("Bitte wähle 19 %, 7 % oder 0 %.", [nameof(VatRate)]);
+            yield return new ValidationResult(FormRules.UnknownTax, [nameof(Tax)]);
         }
 
         if (decimal.Round(UnitPrice, 4) != UnitPrice)
@@ -303,7 +391,7 @@ public sealed class ArticleForm : IValidatableObject
         Description = article.Description,
         UnitCode = article.UnitCode,
         UnitPrice = Decimals.Normalize(article.UnitPrice),
-        VatRate = VatRates.ToPercent(article.VatRate),
+        Tax = TaxChoices.From(article.VatCategory, article.VatRate),
     };
 
     public void ApplyTo(Article article)
@@ -312,18 +400,72 @@ public sealed class ArticleForm : IValidatableObject
         article.Description = FormRules.Clean(Description);
         article.UnitCode = UnitCode.Trim().ToUpperInvariant();
         article.UnitPrice = UnitPrice;
-        article.VatRate = VatRate;
+        article.VatCategory = Tax.Category();
+        article.VatRate = Tax.Rate();
     }
 }
 
-public static class VatRates
+/// <summary>Umsatzsteuer, wie man sie im Formular wählt: ein Satz – oder der Grund, warum keine anfällt.</summary>
+public enum TaxChoice
 {
-    public static readonly IReadOnlyList<int> Allowed = [19, 7, 0];
+    Full,
+    Reduced,
+    Exempt,
+    ZeroRated,
+    ReverseCharge,
+    IntraCommunity,
+    Export,
+    OutOfScope,
+}
 
-    public static bool IsAllowed(int rate) => Allowed.Contains(rate);
+public static class TaxChoices
+{
+    public static readonly IReadOnlyList<TaxChoice> All = Enum.GetValues<TaxChoice>();
 
-    /// <summary>Gespeicherte Sätze sind ganze Prozente (19, 7, 0).</summary>
-    public static int ToPercent(decimal rate) => (int)decimal.Round(rate, MidpointRounding.AwayFromZero);
+    // Der Satz steht vorn: In der schmalen Spalte der Positionen ist nur der Anfang zu sehen.
+    public static string Label(this TaxChoice choice) => choice switch
+    {
+        TaxChoice.Full => "19 %",
+        TaxChoice.Reduced => "7 %",
+        TaxChoice.Exempt => "0 % – steuerfrei (§ 4 UStG)",
+        TaxChoice.ZeroRated => "0 % – Photovoltaik (§ 12 Abs. 3 UStG)",
+        TaxChoice.ReverseCharge => "0 % – Kunde schuldet die Steuer (§ 13b UStG)",
+        TaxChoice.IntraCommunity => "0 % – Lieferung in ein anderes EU-Land",
+        TaxChoice.Export => "0 % – Ausfuhr in ein Land außerhalb der EU",
+        TaxChoice.OutOfScope => "0 % – in Deutschland nicht steuerbar",
+        _ => throw new ArgumentOutOfRangeException(nameof(choice)),
+    };
+
+    public static VatCategory Category(this TaxChoice choice) => choice switch
+    {
+        TaxChoice.Full or TaxChoice.Reduced => VatCategory.Standard,
+        TaxChoice.Exempt => VatCategory.Exempt,
+        TaxChoice.ZeroRated => VatCategory.ZeroRated,
+        TaxChoice.ReverseCharge => VatCategory.ReverseCharge,
+        TaxChoice.IntraCommunity => VatCategory.IntraCommunity,
+        TaxChoice.Export => VatCategory.Export,
+        TaxChoice.OutOfScope => VatCategory.OutOfScope,
+        _ => throw new ArgumentOutOfRangeException(nameof(choice)),
+    };
+
+    public static decimal Rate(this TaxChoice choice) => choice switch
+    {
+        TaxChoice.Full => 19m,
+        TaxChoice.Reduced => 7m,
+        _ => 0m,
+    };
+
+    public static TaxChoice From(VatCategory category, decimal rate) => category switch
+    {
+        VatCategory.Standard => rate == 7m ? TaxChoice.Reduced : TaxChoice.Full,
+        VatCategory.ZeroRated => TaxChoice.ZeroRated,
+        VatCategory.Exempt => TaxChoice.Exempt,
+        VatCategory.ReverseCharge => TaxChoice.ReverseCharge,
+        VatCategory.IntraCommunity => TaxChoice.IntraCommunity,
+        VatCategory.Export => TaxChoice.Export,
+        VatCategory.OutOfScope => TaxChoice.OutOfScope,
+        _ => throw new ArgumentOutOfRangeException(nameof(category)),
+    };
 }
 
 public enum ServiceDateMode
@@ -334,7 +476,19 @@ public enum ServiceDateMode
 
 public sealed class InvoiceForm
 {
+    public const int MaxCashDiscounts = 3;
+
     public int? Id { get; set; }
+
+    /// <summary>Rechnung, Abschlags- oder Schlussrechnung; bei einer Gutschrift steht sie von Anfang an fest.</summary>
+    public InvoiceKind Kind { get; set; } = InvoiceKind.Invoice;
+
+    /// <summary>Bei einer Gutschrift: die Rechnung, die sie korrigiert.</summary>
+    public int? CorrectedInvoiceId { get; set; }
+
+    /// <summary>Bei einer Schlussrechnung: die Abschlagsrechnungen, die abgezogen werden.</summary>
+    public List<int> PartialInvoiceIds { get; set; } = [];
+
     public int? CustomerId { get; set; }
     public DateOnly IssueDate { get; set; }
     public ServiceDateMode ServiceMode { get; set; } = ServiceDateMode.Date;
@@ -342,13 +496,61 @@ public sealed class InvoiceForm
     public DateOnly? ServicePeriodStart { get; set; }
     public DateOnly? ServicePeriodEnd { get; set; }
     public DateOnly? DueDate { get; set; }
+    public PaymentMethod PaymentMethod { get; set; } = PaymentMethod.Transfer;
     public string? PaymentTerms { get; set; }
+    public List<CashDiscountForm> CashDiscounts { get; set; } = [];
     public string? BuyerReference { get; set; }
     public string? OrderReference { get; set; }
+    public string? ContractReference { get; set; }
+    public string? ProjectReference { get; set; }
     public string? Note { get; set; }
     public string? TaxExemptionReason { get; set; }
-    public EInvoiceFormat PreferredFormat { get; set; } = EInvoiceFormat.XRechnungUbl;
+    public bool RetentionNotice { get; set; }
+    public decimal DiscountPercent { get; set; }
+
+    public bool HasDeliveryAddress { get; set; }
+    public string? DeliveryName { get; set; }
+    public string? DeliveryStreet { get; set; }
+    public string? DeliveryPostalCode { get; set; }
+    public string? DeliveryCity { get; set; }
+    public string DeliveryCountryCode { get; set; } = "DE";
+
     public List<InvoiceLineForm> Lines { get; set; } = [];
+    public List<InvoiceFileForm> Files { get; set; } = [];
+
+    /// <summary>
+    /// Nimmt eine Datei als Beilage auf. Zurück kommt eine Meldung, wenn sie nicht beiliegen kann.
+    /// </summary>
+    public string? AddFile(string fileName, byte[] content)
+    {
+        if (OutgoingAttachments.Problem(fileName, content) is { } problem)
+        {
+            return problem;
+        }
+
+        if (Files.Count >= OutgoingAttachments.MaxCount)
+        {
+            return $"Mehr als {OutgoingAttachments.MaxCount} Dateien können nicht beiliegen.";
+        }
+
+        if (Files.Sum(f => f.Size) + content.LongLength > OutgoingAttachments.MaxTotalBytes)
+        {
+            return $"„{fileName}“ passt nicht mehr dazu: Alle Dateien zusammen dürfen höchstens {OutgoingAttachments.MaxTotalBytes / (1024 * 1024)} MB groß sein.";
+        }
+
+        var name = OutgoingAttachments.PortableName(fileName, Files.Select(f => f.FileName).ToList());
+        var title = Path.GetFileNameWithoutExtension(fileName);
+        Files.Add(new InvoiceFileForm
+        {
+            FileName = name,
+            // Umlaute und Leerzeichen, die im Dateinamen nicht stehen dürfen, liest der Empfänger hier.
+            Description = title == Path.GetFileNameWithoutExtension(name) ? null : title[..Math.Min(title.Length, 200)],
+            MimeType = InvoiceRules.AttachmentTypes[Path.GetExtension(fileName)],
+            Size = content.LongLength,
+            Content = content,
+        });
+        return null;
+    }
 
     public IEnumerable<InvoiceLineItem> ToItems(bool smallBusiness) =>
         Lines.Select(l => new InvoiceLineItem
@@ -358,8 +560,9 @@ public sealed class InvoiceForm
             Quantity = l.Quantity,
             UnitCode = l.UnitCode,
             UnitPrice = l.UnitPrice,
-            VatCategory = !smallBusiness && l.VatRate > 0m ? VatCategory.Standard : VatCategory.Exempt,
-            VatRate = smallBusiness ? 0m : l.VatRate,
+            DiscountPercent = l.DiscountPercent,
+            VatCategory = smallBusiness ? VatCategory.Exempt : l.Tax.Category(),
+            VatRate = smallBusiness ? 0m : l.Tax.Rate(),
         });
 
     /// <summary>Fachliche Prüfung vor dem Speichern; jede Meldung gehört zu einem Feld (Schlüssel wie „Lines[0].Name“).</summary>
@@ -368,32 +571,14 @@ public sealed class InvoiceForm
         var errors = new List<FieldError>();
         void Add(string field, string message) => errors.Add(new FieldError(field, message));
 
-        if (CustomerId is null)
+        if (CustomerId is null && Kind != InvoiceKind.CreditNote)
         {
             Add(nameof(CustomerId), "Bitte wähle einen Kunden.");
         }
 
-        if (ServiceMode == ServiceDateMode.Date && DeliveryDate is null)
-        {
-            Add(nameof(DeliveryDate), "Bitte gib das Leistungsdatum an.");
-        }
-
-        if (ServiceMode == ServiceDateMode.Period)
-        {
-            if (ServicePeriodStart is null || ServicePeriodEnd is null)
-            {
-                Add(nameof(ServicePeriodStart), "Bitte gib Beginn und Ende der Leistung an.");
-            }
-            else if (ServicePeriodStart > ServicePeriodEnd)
-            {
-                Add(nameof(ServicePeriodEnd), "Das Ende liegt vor dem Beginn.");
-            }
-        }
-
-        if (DueDate is { } due && due < IssueDate)
-        {
-            Add(nameof(DueDate), "Die Fälligkeit liegt vor dem Rechnungsdatum.");
-        }
+        ValidateDates(Add);
+        ValidatePayment(Add);
+        ValidateDelivery(Add);
 
         if (Lines.Count == 0)
         {
@@ -402,41 +587,22 @@ public sealed class InvoiceForm
 
         for (var i = 0; i < Lines.Count; i++)
         {
-            var line = Lines[i];
-            var prefix = $"{nameof(Lines)}[{i}].";
-            if (string.IsNullOrWhiteSpace(line.Name))
-            {
-                Add(prefix + nameof(line.Name), "Bitte gib eine Bezeichnung ein.");
-            }
-            else if (line.Name.Trim().Length > 200)
-            {
-                Add(prefix + nameof(line.Name), "Die Bezeichnung darf höchstens 200 Zeichen lang sein.");
-            }
-
-            if (line.Quantity <= 0 || line.Quantity > 1_000_000_000m || decimal.Round(line.Quantity, 4) != line.Quantity)
-            {
-                Add(prefix + nameof(line.Quantity), "Die Menge muss größer als 0 sein (höchstens vier Nachkommastellen).");
-            }
-
-            if (line.UnitPrice < 0 || line.UnitPrice > 999_999_999m || decimal.Round(line.UnitPrice, 4) != line.UnitPrice)
-            {
-                Add(prefix + nameof(line.UnitPrice), "Der Preis darf nicht negativ sein (höchstens vier Nachkommastellen).");
-            }
-
-            if (!UnitCodes.IsKnown(line.UnitCode))
-            {
-                Add(prefix + nameof(line.UnitCode), "Bitte wähle eine Einheit aus der Liste.");
-            }
-
-            if (!smallBusiness && !VatRates.IsAllowed(line.VatRate))
-            {
-                Add(prefix + nameof(line.VatRate), "Bitte wähle 19 %, 7 % oder 0 %.");
-            }
+            Lines[i].Validate($"{nameof(Lines)}[{i}].", smallBusiness, Add);
         }
 
-        if (!smallBusiness && Lines.Any(l => l.VatRate == 0) && FormRules.Clean(TaxExemptionReason) is null)
+        if (!FormRules.IsPercent(DiscountPercent))
         {
-            Add(nameof(TaxExemptionReason), "Für 0 % Umsatzsteuer brauchst du einen Befreiungsgrund, z. B. „Steuerfrei nach § 4 Nr. 21 UStG“.");
+            Add(nameof(DiscountPercent), FormRules.InvalidPercent);
+        }
+
+        if (!smallBusiness && Lines.Any(l => l.Tax == TaxChoice.Exempt) && FormRules.Clean(TaxExemptionReason) is null)
+        {
+            Add(nameof(TaxExemptionReason), "Für steuerfreie Positionen brauchst du einen Befreiungsgrund, z. B. „Steuerfrei nach § 4 Nr. 21 UStG“.");
+        }
+
+        if (!smallBusiness && Lines.Select(l => l.Tax == TaxChoice.OutOfScope).Distinct().Count() > 1)
+        {
+            Add(nameof(Lines), "Nicht steuerbare Leistungen dürfen nicht mit anderen auf einer Rechnung stehen. Schreib dafür zwei Rechnungen.");
         }
 
         foreach (var (field, value, max) in new[]
@@ -445,6 +611,8 @@ public sealed class InvoiceForm
                      (nameof(PaymentTerms), PaymentTerms, 500),
                      (nameof(BuyerReference), BuyerReference, 100),
                      (nameof(OrderReference), OrderReference, 100),
+                     (nameof(ContractReference), ContractReference, 100),
+                     (nameof(ProjectReference), ProjectReference, 100),
                      (nameof(TaxExemptionReason), TaxExemptionReason, 300),
                  })
         {
@@ -457,9 +625,118 @@ public sealed class InvoiceForm
         return errors;
     }
 
+    private void ValidateDates(Action<string, string> add)
+    {
+        // Bei einem Abschlag steht die Leistung oft noch aus.
+        var optional = Kind == InvoiceKind.Partial;
+        if (ServiceMode == ServiceDateMode.Date && DeliveryDate is null && !optional)
+        {
+            add(nameof(DeliveryDate), "Bitte gib das Leistungsdatum an.");
+        }
+
+        if (ServiceMode == ServiceDateMode.Period)
+        {
+            if (ServicePeriodStart is null != ServicePeriodEnd is null || (ServicePeriodStart is null && !optional))
+            {
+                add(nameof(ServicePeriodStart), "Bitte gib Beginn und Ende der Leistung an.");
+            }
+            else if (ServicePeriodStart > ServicePeriodEnd)
+            {
+                add(nameof(ServicePeriodEnd), "Das Ende liegt vor dem Beginn.");
+            }
+        }
+
+        if (DueDate is { } due && due < IssueDate && AsksForPayment)
+        {
+            add(nameof(DueDate), "Die Fälligkeit liegt vor dem Rechnungsdatum.");
+        }
+    }
+
+    private void ValidatePayment(Action<string, string> add)
+    {
+        if (!AsksForPayment)
+        {
+            return;
+        }
+
+        for (var i = 0; i < CashDiscounts.Count; i++)
+        {
+            var discount = CashDiscounts[i];
+            var prefix = $"{nameof(CashDiscounts)}[{i}].";
+            if (discount.Percent is <= 0m or >= 100m || decimal.Round(discount.Percent, 2) != discount.Percent)
+            {
+                add(prefix + nameof(discount.Percent), "Gib den Skontosatz in Prozent an, z. B. 2.");
+            }
+
+            if (discount.Days is < 1 or > 365)
+            {
+                add(prefix + nameof(discount.Days), "Gib die Frist in Tagen an, z. B. 10.");
+            }
+            else if (DueDate is { } due && IssueDate.AddDays(discount.Days) > due)
+            {
+                add(prefix + nameof(discount.Days), "Die Skontofrist endet nach der Fälligkeit.");
+            }
+            else if (CashDiscounts.Take(i).Any(d => d.Days == discount.Days))
+            {
+                add(prefix + nameof(discount.Days), "Diese Frist gibt es schon.");
+            }
+        }
+    }
+
+    private void ValidateDelivery(Action<string, string> add)
+    {
+        if (!HasDeliveryAddress)
+        {
+            return;
+        }
+
+        foreach (var (field, value, max) in new[]
+                 {
+                     (nameof(DeliveryStreet), DeliveryStreet, 200),
+                     (nameof(DeliveryPostalCode), DeliveryPostalCode, 20),
+                     (nameof(DeliveryCity), DeliveryCity, 100),
+                 })
+        {
+            if (FormRules.Clean(value) is not { } text)
+            {
+                add(field, "Bitte ausfüllen.");
+            }
+            else if (text.Length > max)
+            {
+                add(field, $"Höchstens {max} Zeichen.");
+            }
+        }
+
+        if (DeliveryName?.Length > 200)
+        {
+            add(nameof(DeliveryName), "Höchstens 200 Zeichen.");
+        }
+
+        if (!Countries.IsKnown(DeliveryCountryCode))
+        {
+            add(nameof(DeliveryCountryCode), FormRules.UnknownCountry);
+        }
+    }
+
+    /// <summary>Fälligkeit und Skonto gibt es nur, wenn der Kunde noch zahlen muss.</summary>
+    public bool AsksForPayment => !Kind.IsCorrection() && !PaymentMethod.IsAlreadyPaid();
+
+    public DeliveryAddress? DeliverTo => HasDeliveryAddress
+        ? new DeliveryAddress
+        {
+            Name = FormRules.Clean(DeliveryName),
+            Street = FormRules.Clean(DeliveryStreet) ?? "",
+            PostalCode = FormRules.Clean(DeliveryPostalCode) ?? "",
+            City = FormRules.Clean(DeliveryCity) ?? "",
+            CountryCode = DeliveryCountryCode.Trim().ToUpperInvariant(),
+        }
+        : null;
+
     public static InvoiceForm From(Invoice invoice) => new()
     {
         Id = invoice.Id,
+        Kind = invoice.Kind,
+        CorrectedInvoiceId = invoice.CorrectedInvoiceId,
         CustomerId = invoice.CustomerId,
         IssueDate = invoice.IssueDate,
         ServiceMode = invoice.ServicePeriodStart is not null ? ServiceDateMode.Period : ServiceDateMode.Date,
@@ -467,13 +744,24 @@ public sealed class InvoiceForm
         ServicePeriodStart = invoice.ServicePeriodStart,
         ServicePeriodEnd = invoice.ServicePeriodEnd,
         DueDate = invoice.DueDate,
-        // Der gespeicherte Vorschlag ist keine eigene Eingabe: leer laden, damit er beim Speichern zur Fälligkeit passt.
+        PaymentMethod = invoice.PaymentMethod,
+        // Bis Version 1.1 stand auch der Vorschlag in der Datenbank; er ist keine eigene Eingabe.
         PaymentTerms = invoice.PaymentTerms == InvoiceTexts.DefaultPaymentTerms(invoice.DueDate) ? null : invoice.PaymentTerms,
+        CashDiscounts = invoice.CashDiscounts.Select(d => new CashDiscountForm { Days = d.Days, Percent = Decimals.Normalize(d.Percent) }).ToList(),
         BuyerReference = invoice.BuyerReference,
         OrderReference = invoice.OrderReference,
+        ContractReference = invoice.ContractReference,
+        ProjectReference = invoice.ProjectReference,
         Note = invoice.Note,
         TaxExemptionReason = invoice.TaxExemptionReason,
-        PreferredFormat = invoice.PreferredFormat,
+        RetentionNotice = invoice.RetentionNotice,
+        DiscountPercent = Decimals.Normalize(invoice.DiscountPercent),
+        HasDeliveryAddress = invoice.DeliverTo is not null,
+        DeliveryName = invoice.DeliverTo?.Name,
+        DeliveryStreet = invoice.DeliverTo?.Street,
+        DeliveryPostalCode = invoice.DeliverTo?.PostalCode,
+        DeliveryCity = invoice.DeliverTo?.City,
+        DeliveryCountryCode = invoice.DeliverTo?.CountryCode ?? "DE",
         Lines = invoice.Lines.OrderBy(l => l.Position).Select(l => new InvoiceLineForm
         {
             Name = l.Name,
@@ -481,9 +769,27 @@ public sealed class InvoiceForm
             Quantity = Decimals.Normalize(l.Quantity),
             UnitCode = l.UnitCode,
             UnitPrice = Decimals.Normalize(l.UnitPrice),
-            VatRate = VatRates.ToPercent(l.VatRate),
+            DiscountPercent = Decimals.Normalize(l.DiscountPercent),
+            Tax = TaxChoices.From(l.VatCategory, l.VatRate),
         }).ToList(),
     };
+}
+
+/// <summary>Beilage im Formular. Der Inhalt fehlt bei Dateien, die schon gespeichert sind.</summary>
+public sealed class InvoiceFileForm
+{
+    public int? Id { get; set; }
+    public string FileName { get; set; } = "";
+    public string MimeType { get; set; } = "";
+    public string? Description { get; set; }
+    public long Size { get; set; }
+    public byte[]? Content { get; set; }
+}
+
+public sealed class CashDiscountForm
+{
+    public int Days { get; set; } = 10;
+    public decimal Percent { get; set; } = 2m;
 }
 
 public sealed class InvoiceLineForm
@@ -493,7 +799,51 @@ public sealed class InvoiceLineForm
     public decimal Quantity { get; set; } = 1m;
     public string UnitCode { get; set; } = "C62";
     public decimal UnitPrice { get; set; }
-    public int VatRate { get; set; } = 19;
+    public decimal DiscountPercent { get; set; }
+    public TaxChoice Tax { get; set; } = TaxChoice.Full;
+
+    internal void Validate(string prefix, bool smallBusiness, Action<string, string> add)
+    {
+        if (string.IsNullOrWhiteSpace(Name))
+        {
+            add(prefix + nameof(Name), "Bitte gib eine Bezeichnung ein.");
+        }
+        else if (Name.Trim().Length > 200)
+        {
+            add(prefix + nameof(Name), "Die Bezeichnung darf höchstens 200 Zeichen lang sein.");
+        }
+
+        if (Description?.Length > 4000)
+        {
+            add(prefix + nameof(Description), "Höchstens 4000 Zeichen.");
+        }
+
+        // Eine negative Menge ist ein Abzug, etwa für eine Rückgabe; der Gesamtbetrag darf nur nicht negativ werden.
+        if (Quantity is 0m or > 1_000_000_000m or < -1_000_000_000m || decimal.Round(Quantity, 4) != Quantity)
+        {
+            add(prefix + nameof(Quantity), "Die Menge darf nicht 0 sein (höchstens vier Nachkommastellen).");
+        }
+
+        if (UnitPrice is < 0m or > 999_999_999m || decimal.Round(UnitPrice, 4) != UnitPrice)
+        {
+            add(prefix + nameof(UnitPrice), "Der Preis darf nicht negativ sein (höchstens vier Nachkommastellen).");
+        }
+
+        if (!UnitCodes.IsKnown(UnitCode))
+        {
+            add(prefix + nameof(UnitCode), "Bitte wähle eine Einheit aus der Liste.");
+        }
+
+        if (!FormRules.IsPercent(DiscountPercent))
+        {
+            add(prefix + nameof(DiscountPercent), FormRules.InvalidPercent);
+        }
+
+        if (!smallBusiness && !Enum.IsDefined(Tax))
+        {
+            add(prefix + nameof(Tax), FormRules.UnknownTax);
+        }
+    }
 
     public static InvoiceLineForm FromArticle(Article article) => new()
     {
@@ -502,7 +852,7 @@ public sealed class InvoiceLineForm
         Quantity = 1m,
         UnitCode = article.UnitCode,
         UnitPrice = Decimals.Normalize(article.UnitPrice),
-        VatRate = VatRates.ToPercent(article.VatRate),
+        Tax = TaxChoices.From(article.VatCategory, article.VatRate),
     };
 }
 

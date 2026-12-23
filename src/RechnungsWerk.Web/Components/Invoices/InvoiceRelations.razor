@@ -1,0 +1,30 @@
+@* Rechnungen, die mit dieser zusammenhängen: Storno, Gutschriften, Abschläge. *@
+@if (Entries.Count > 0)
+{
+    <ul class="relations no-print" role="list" aria-label="Zugehörige Rechnungen">
+        @foreach (var (label, invoice) in Entries)
+        {
+            <li>
+                @label <a href="@($"rechnungen/{invoice.Id}")">@invoice.Number</a>
+                <span class="muted">vom @GermanFormat.Date(invoice.IssueDate) · @GermanFormat.Money(invoice.GrandTotal)@(invoice.IsIssued ? null : " · Entwurf")</span>
+            </li>
+        }
+    </ul>
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public Invoice Invoice { get; set; } = default!;
+
+    [Parameter, EditorRequired]
+    public InvoiceLinks Links { get; set; } = default!;
+
+    private List<(string Label, RelatedInvoice Invoice)> Entries =>
+    [
+        .. Links.Corrected is { } corrected ? [(Invoice.Kind == InvoiceKind.Cancellation ? "Storniert die Rechnung" : "Gutschrift zur Rechnung", corrected)] : Array.Empty<(string, RelatedInvoice)>(),
+        .. Links.Cancellation is { } cancellation ? [("Storniert mit", cancellation)] : Array.Empty<(string, RelatedInvoice)>(),
+        .. Links.CreditNotes.Select(i => ("Gutschrift", i)),
+        .. Links.FinalInvoices.Select(i => ("Abgezogen in der Schlussrechnung", i)),
+        .. Links.PartialInvoices.Select(i => ("Zieht ab: Abschlagsrechnung", i)),
+    ];
+}

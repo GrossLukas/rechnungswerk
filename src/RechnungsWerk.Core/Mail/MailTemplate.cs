@@ -4,7 +4,7 @@ namespace RechnungsWerk.Core.Mail;
 
 /// <param name="InvoiceNumber">Nummer der Rechnung.</param>
 /// <param name="CustomerName">Name des Kunden.</param>
-/// <param name="Amount">Gesamtbetrag, schon formatiert.</param>
+/// <param name="Amount">Was zu zahlen ist, schon formatiert.</param>
 /// <param name="DueDate">Fälligkeitsdatum, schon formatiert; ohne Fälligkeit <c>null</c>.</param>
 /// <param name="CompanyName">Name der eigenen Firma.</param>
 public sealed record MailTemplateValues(string InvoiceNumber, string CustomerName, string Amount, string? DueDate, string CompanyName);
@@ -31,7 +31,7 @@ public static partial class MailTemplate
     [
         ("{Rechnungsnummer}", "Nummer der Rechnung"),
         ("{Kunde}", "Name des Kunden"),
-        ("{Betrag}", "Gesamtbetrag, z. B. 1.190,00 €"),
+        ("{Betrag}", "Was zu zahlen ist, z. B. 1.190,00 €"),
         ("{Fälligkeit}", "Fälligkeitsdatum, z. B. 17.11.2026"),
         ("{Firma}", "Name deiner Firma"),
     ];

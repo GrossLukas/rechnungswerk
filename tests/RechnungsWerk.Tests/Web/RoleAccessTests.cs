@@ -117,12 +117,77 @@ public sealed class RoleAccessTests(RechnungsWerkAppFactory factory) : IClassFix
         using var reader = await SignedInClientAsync(Reader, ct);
         using var accountant = await SignedInClientAsync(Accountant, ct);
 
-        using var denied = await reader.GetAsync("/rechnungen/1/datei/XRechnungUbl", ct);
-        using var missing = await accountant.GetAsync("/rechnungen/1/datei/XRechnungUbl", ct);
+        foreach (var path in new[] { "/rechnungen/999/datei", "/rechnungen/999/ansicht.pdf" })
+        {
+            using var denied = await reader.GetAsync(path, ct);
+            using var missing = await accountant.GetAsync(path, ct);
 
-        Assert.Equal(HttpStatusCode.Redirect, denied.StatusCode);
-        Assert.Equal("/", PathOf(denied));
-        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+            Assert.Equal(HttpStatusCode.Redirect, denied.StatusCode);
+            Assert.Equal("/", PathOf(denied));
+            Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+        }
+    }
+
+    [Fact]
+    public async Task Issued_invoices_are_downloaded_and_viewed_as_filed()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var client = await SignedInClientAsync(Accountant, ct);
+        using var admin = await SignedInClientAsync(Admin, ct);
+        var actor = new Actor(Accountant, UserRole.Accountant);
+        using var scope = factory.Services.CreateScope();
+        var invoices = scope.ServiceProvider.GetRequiredService<InvoiceService>();
+        var issuer = scope.ServiceProvider.GetRequiredService<InvoiceIssueService>();
+        var companies = scope.ServiceProvider.GetRequiredService<CompanyService>();
+        InvoiceScenario.Succeed(await companies.SaveAsync(new CompanyForm
+        {
+            Name = "Müller & Söhne", Street = "Hafenstraße 1", PostalCode = "20095", City = "Hamburg", TaxNumber = "12/345/67890", ContactName = "Erika Müller",
+            Phone = "+49 40 1234567", Email = "post@mueller.example", Iban = "DE02120300000000202051", InvoiceNumberPrefix = "Müller {Jahr}/",
+        }, new Actor(Admin, UserRole.Admin), ct));
+        var customer = InvoiceScenario.Succeed(await scope.ServiceProvider.GetRequiredService<CustomerService>().SaveAsync(null,
+            new CustomerForm { Name = "Holzbau OHG", Street = "Sägeweg 12", PostalCode = "79098", City = "Freiburg", Email = "post@holzbau.example" }, actor, ct));
+        var form = invoices.NewForm((await companies.GetAsync(ct))!);
+        (form.CustomerId, form.Lines) = (customer, [new InvoiceLineForm { Name = "Montage", UnitPrice = 100m }]);
+        var id = InvoiceScenario.Succeed(await invoices.SaveAsync(form, actor, ct));
+
+        // Einen Entwurf gibt es nicht als Datei zum Weitergeben, nur als gekennzeichnete Ansicht.
+        using (var none = await client.GetAsync($"/rechnungen/{id}/datei", ct))
+        {
+            Assert.Equal(HttpStatusCode.NotFound, none.StatusCode);
+        }
+
+        InvoiceScenario.Succeed(await issuer.IssueAsync(id, RechnungsWerk.Core.EInvoice.EInvoiceFormat.XRechnungUbl, actor, ct));
+        using var file = await client.GetAsync($"/rechnungen/{id}/datei", ct);
+        using var view = await client.GetAsync($"/rechnungen/{id}/ansicht.pdf", ct);
+
+        Assert.Equal(("application/xml", "attachment"), (file.Content.Headers.ContentType!.MediaType, file.Content.Headers.ContentDisposition!.DispositionType));
+        // Umlaute, Leerzeichen und Schrägstriche aus dem Nummernkreis stehen nicht im Dateinamen.
+        Assert.Matches(@"^Mueller_2\d{3}_0001_xrechnung\.xml$", file.Content.Headers.ContentDisposition.FileNameStar);
+        Assert.Equal((await issuer.FileAsync(id, ct))!.Content, await file.Content.ReadAsByteArrayAsync(ct));
+        Assert.True(file.Headers.CacheControl!.NoStore);
+        Assert.Equal(("application/pdf", "inline"), (view.Content.Headers.ContentType!.MediaType, view.Content.Headers.ContentDisposition!.DispositionType));
+        Assert.True((await view.Content.ReadAsByteArrayAsync(ct)).AsSpan().StartsWith("%PDF-"u8));
+
+        // Fehlt die Datei im Archiv, sagt die Antwort das – statt still eine neue zu erzeugen.
+        var storage = Path.Combine(factory.DataPath, "archive");
+        foreach (var stored in Directory.EnumerateFiles(storage, "*", SearchOption.AllDirectories))
+        {
+            File.SetAttributes(stored, FileAttributes.Normal);
+            File.Delete(stored);
+        }
+
+        using var broken = await client.GetAsync($"/rechnungen/{id}/datei", ct);
+        Assert.Equal(HttpStatusCode.Conflict, broken.StatusCode);
+        Assert.Contains("Archiv", await broken.Content.ReadAsStringAsync(ct));
+
+        // Das Logo sieht nur, wer es auch ändern darf.
+        using var noLogo = await admin.GetAsync("/firma/logo", ct);
+        InvoiceScenario.Succeed(await companies.SaveLogoAsync(TestInvoices.Pixel, new Actor(Admin, UserRole.Admin), ct));
+        using var logo = await admin.GetAsync("/firma/logo", ct);
+        using var denied = await client.GetAsync("/firma/logo", ct);
+        Assert.Equal((HttpStatusCode.NotFound, HttpStatusCode.OK, HttpStatusCode.Redirect), (noLogo.StatusCode, logo.StatusCode, denied.StatusCode));
+        Assert.Equal("image/png", logo.Content.Headers.ContentType!.MediaType);
+        Assert.Equal(TestInvoices.Pixel, await logo.Content.ReadAsByteArrayAsync(ct));
     }
 
     [Theory]
@@ -193,7 +258,7 @@ public sealed class RoleAccessTests(RechnungsWerkAppFactory factory) : IClassFix
         var ct = TestContext.Current.CancellationToken;
         using var client = await SignedInClientAsync(Fresh, ct);
 
-        foreach (var path in new[] { "/", "/archiv", "/archiv/1/datei", "/archiv/1/anhang/0", "/archiv/protokoll/protokoll.csv", "/rechnungen", "/rechnungen/1/datei/XRechnungUbl", "/einstellungen/firma" })
+        foreach (var path in new[] { "/", "/archiv", "/archiv/1/datei", "/archiv/1/anhang/0", "/archiv/protokoll/protokoll.csv", "/rechnungen", "/rechnungen/1/datei", "/einstellungen/firma" })
         {
             using var response = await client.GetAsync(path, ct);
             Assert.True(response.StatusCode == HttpStatusCode.Redirect, $"{path}: {(int)response.StatusCode}");

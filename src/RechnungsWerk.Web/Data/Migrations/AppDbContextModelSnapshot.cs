@@ -504,6 +504,11 @@ namespace RechnungsWerk.Web.Data.Migrations
                     b.Property<decimal>("UnitPrice")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("VatCategory")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT");
+
                     b.Property<decimal>("VatRate")
                         .HasColumnType("TEXT");
 
@@ -512,6 +517,20 @@ namespace RechnungsWerk.Web.Data.Migrations
                     b.HasIndex("Name");
 
                     b.ToTable("Articles");
+                });
+
+            modelBuilder.Entity("RechnungsWerk.Web.Data.CompanyLogo", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<byte[]>("Content")
+                        .IsRequired()
+                        .HasColumnType("BLOB");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("CompanyLogos");
                 });
 
             modelBuilder.Entity("RechnungsWerk.Web.Data.CompanyProfile", b =>
@@ -537,6 +556,9 @@ namespace RechnungsWerk.Web.Data.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("CreditorId")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("DefaultFormat")
                         .IsRequired()
                         .HasMaxLength(32)
@@ -559,6 +581,12 @@ namespace RechnungsWerk.Web.Data.Migrations
                     b.Property<bool>("IsSmallBusiness")
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("LegalSeat")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Management")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -574,6 +602,12 @@ namespace RechnungsWerk.Web.Data.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("RegisterCourt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RegisterNumber")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("Street")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -583,6 +617,9 @@ namespace RechnungsWerk.Web.Data.Migrations
 
                     b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("TEXT");
+
+                    b.Property<bool>("UsesCashAccounting")
+                        .HasColumnType("INTEGER");
 
                     b.Property<string>("VatId")
                         .HasColumnType("TEXT");
@@ -597,6 +634,9 @@ namespace RechnungsWerk.Web.Data.Migrations
                     b.Property<int>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER");
+
+                    b.Property<string>("AddressSupplement")
+                        .HasColumnType("TEXT");
 
                     b.Property<string>("BuyerReference")
                         .HasColumnType("TEXT");
@@ -621,7 +661,13 @@ namespace RechnungsWerk.Web.Data.Migrations
                     b.Property<string>("Email")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("Iban")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("LeitwegId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("MandateReference")
                         .HasColumnType("TEXT");
 
                     b.Property<string>("Name")
@@ -632,8 +678,18 @@ namespace RechnungsWerk.Web.Data.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("PreferredFormat")
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RegisterNumber")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("Street")
                         .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SupplierNumber")
                         .HasColumnType("TEXT");
 
                     b.Property<string>("VatId")
@@ -663,6 +719,21 @@ namespace RechnungsWerk.Web.Data.Migrations
                     b.Property<string>("BuyerReference")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("CashDiscounts")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("CashDiscountsJson");
+
+                    b.Property<string>("ContractReference")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CorrectedInvoice")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("CorrectedInvoiceJson");
+
+                    b.Property<int?>("CorrectedInvoiceId")
+                        .HasColumnType("INTEGER");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("TEXT");
 
@@ -677,16 +748,38 @@ namespace RechnungsWerk.Web.Data.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("DeliverTo")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("DeliverToJson");
+
                     b.Property<DateOnly?>("DeliveryDate")
                         .HasColumnType("TEXT");
 
+                    b.Property<decimal>("DiscountPercent")
+                        .HasColumnType("TEXT");
+
                     b.Property<DateOnly?>("DueDate")
+                        .HasColumnType("TEXT");
+
+                    b.Property<decimal>("DuePayable")
                         .HasColumnType("TEXT");
 
                     b.Property<decimal>("GrandTotal")
                         .HasColumnType("TEXT");
 
                     b.Property<DateOnly>("IssueDate")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("IssuedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("IssuedFormat")
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(32)
                         .HasColumnType("TEXT");
 
                     b.Property<DateTime?>("LastMailAttemptAt")
@@ -708,6 +801,14 @@ namespace RechnungsWerk.Web.Data.Migrations
                     b.Property<string>("OrderReference")
                         .HasColumnType("TEXT");
 
+                    b.Property<DateOnly?>("PaidAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PaymentMethod")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("PaymentTerms")
                         .HasColumnType("TEXT");
 
@@ -716,16 +817,23 @@ namespace RechnungsWerk.Web.Data.Migrations
                         .HasMaxLength(32)
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("Prepayments")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("PrepaymentsJson");
+
+                    b.Property<string>("ProjectReference")
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("RetentionNotice")
+                        .HasColumnType("INTEGER");
+
                     b.Property<string>("Seller")
                         .IsRequired()
                         .HasColumnType("TEXT")
                         .HasColumnName("SellerJson");
 
                     b.Property<DateTime?>("SentAt")
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("SentFormat")
-                        .HasMaxLength(32)
                         .HasColumnType("TEXT");
 
                     b.Property<string>("SentTo")
@@ -745,6 +853,8 @@ namespace RechnungsWerk.Web.Data.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("CorrectedInvoiceId");
+
                     b.HasIndex("CustomerId");
 
                     b.HasIndex("IssueDate");
@@ -755,6 +865,43 @@ namespace RechnungsWerk.Web.Data.Migrations
                     b.ToTable("Invoices");
                 });
 
+            modelBuilder.Entity("RechnungsWerk.Web.Data.InvoiceFile", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<byte[]>("Content")
+                        .IsRequired()
+                        .HasColumnType("BLOB");
+
+                    b.Property<string>("Description")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("FileName")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("InvoiceId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("MimeType")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("Size")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("InvoiceId");
+
+                    b.ToTable("InvoiceFiles", (string)null);
+                });
+
             modelBuilder.Entity("RechnungsWerk.Web.Data.InvoiceLine", b =>
                 {
                     b.Property<int>("Id")
@@ -762,6 +909,9 @@ namespace RechnungsWerk.Web.Data.Migrations
                         .HasColumnType("INTEGER");
 
                     b.Property<string>("Description")
+                        .HasColumnType("TEXT");
+
+                    b.Property<decimal>("DiscountPercent")
                         .HasColumnType("TEXT");
 
                     b.Property<int>("InvoiceId")
@@ -782,6 +932,11 @@ namespace RechnungsWerk.Web.Data.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<decimal>("UnitPrice")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("VatCategory")
+                        .IsRequired()
+                        .HasMaxLength(32)
                         .HasColumnType("TEXT");
 
                     b.Property<decimal>("VatRate")
@@ -902,6 +1057,15 @@ namespace RechnungsWerk.Web.Data.Migrations
                     b.Navigation("Customer");
                 });
 
+            modelBuilder.Entity("RechnungsWerk.Web.Data.InvoiceFile", b =>
+                {
+                    b.HasOne("RechnungsWerk.Web.Data.Invoice", null)
+                        .WithMany("Files")
+                        .HasForeignKey("InvoiceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("RechnungsWerk.Web.Data.InvoiceLine", b =>
                 {
                     b.HasOne("RechnungsWerk.Web.Data.Invoice", null)
@@ -913,6 +1077,8 @@ namespace RechnungsWerk.Web.Data.Migrations
 
             modelBuilder.Entity("RechnungsWerk.Web.Data.Invoice", b =>
                 {
+                    b.Navigation("Files");
+
                     b.Navigation("Lines");
                 });
 #pragma warning restore 612, 618

@@ -1,4 +1,7 @@
 using Microsoft.EntityFrameworkCore;
+using RechnungsWerk.Core.EInvoice;
+using RechnungsWerk.Core.Invoicing;
+using RechnungsWerk.Core.Pdf;
 using RechnungsWerk.Web.Data;
 using RechnungsWerk.Web.Infrastructure;
 
@@ -12,8 +15,77 @@ public sealed class CompanyService(IDbContextFactory<AppDbContext> dbFactory, Ar
         return await db.CompanyProfiles.AsNoTracking().FirstOrDefaultAsync(p => p.Id == CompanyProfile.SingletonId, cancellationToken);
     }
 
+    public async Task<byte[]?> GetLogoAsync(CancellationToken cancellationToken = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
+        return await db.CompanyLogos.AsNoTracking().Select(l => l.Content).FirstOrDefaultAsync(cancellationToken);
+    }
+
+    /// <summary>Setzt das Logo für neue Rechnungen; ohne Bild wird es entfernt. Gestellte Rechnungen behalten ihres.</summary>
+    public async Task<ServiceResult> SaveLogoAsync(byte[]? content, Actor actor, CancellationToken cancellationToken = default)
+    {
+        if (content is not null && LogoImage.Problem(content) is { } problem)
+        {
+            return ServiceResult.FailAt(LogoField, problem);
+        }
+
+        await InvoiceService.Gate.WaitAsync(cancellationToken);
+        try
+        {
+            await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
+            if (!await ArchiveService.IsStillAdminAsync(db, actor, cancellationToken))
+            {
+                return ServiceResult.Fail(ArchiveService.NotAllowed);
+            }
+
+            var logo = await db.CompanyLogos.FirstOrDefaultAsync(cancellationToken);
+            if (content is null && logo is null || content is not null && logo is not null && content.AsSpan().SequenceEqual(logo.Content))
+            {
+                return ServiceResult.Ok();
+            }
+
+            if (content is null)
+            {
+                db.CompanyLogos.Remove(logo!);
+            }
+            else if (logo is null)
+            {
+                db.CompanyLogos.Add(new CompanyLogo { Content = content });
+            }
+            else
+            {
+                logo.Content = content;
+            }
+
+            var changes = new ChangeLog();
+            changes.Add("logo", null, content is null ? "entfernt" : "neu gesetzt");
+            await ledger.SaveAsync(db, actor, ArchiveAction.CompanyChanged, changes.Data, cancellationToken);
+            return ServiceResult.Ok();
+        }
+        finally
+        {
+            InvoiceService.Gate.Release();
+        }
+    }
+
+    public const string LogoField = "Logo";
+
     /// <summary>Firmendaten ändert nur ein Administrator – sie stehen auf jeder Rechnung. Jede Änderung kommt ins Protokoll.</summary>
     public async Task<ServiceResult> SaveAsync(CompanyForm form, Actor actor, CancellationToken cancellationToken = default)
+    {
+        // Die Entwürfe ändern sich mit – nicht gerade dann, wenn einer von ihnen gestellt wird.
+        await InvoiceService.Gate.WaitAsync(cancellationToken);
+        try
+        {
+            return await SaveCoreAsync(form, actor, cancellationToken);
+        }
+        finally
+        {
+            InvoiceService.Gate.Release();
+        }
+    }
+
+    private async Task<ServiceResult> SaveCoreAsync(CompanyForm form, Actor actor, CancellationToken cancellationToken)
     {
         await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
         if (!await ArchiveService.IsStillAdminAsync(db, actor, cancellationToken))
@@ -34,10 +106,14 @@ public sealed class CompanyService(IDbContextFactory<AppDbContext> dbFactory, Ar
         var changes = ChangeLog.Between(before, Facts(profile));
 
         // Entwürfe sind noch keine gestellten Rechnungen: Sie tragen den aktuellen Firmenstand (Anschrift, Bank, Steuerstatus).
-        var seller = profile.ToSellerInfo();
-        foreach (var draft in await db.Invoices.Include(i => i.Lines).Where(i => i.SentAt == null).ToListAsync(cancellationToken))
+        foreach (var draft in await db.Invoices.Include(i => i.Lines).Include(i => i.Customer).Where(i => i.IssuedAt == null).ToListAsync(cancellationToken))
         {
-            draft.Seller = seller;
+            draft.Seller = draft.Kind.IsCorrection() ? InvoiceService.SellerFor(profile, draft.Seller) : profile.ToSellerInfo();
+            if (draft is { Customer: { } customer, Kind: not InvoiceKind.CreditNote })
+            {
+                draft.PreferredFormat = customer.FormatFor(profile.DefaultFormat);
+            }
+
             draft.UpdateTotals();
         }
 
@@ -70,6 +146,12 @@ public sealed class CompanyService(IDbContextFactory<AppDbContext> dbFactory, Ar
         ["bic"] = profile.Bic,
         ["bankName"] = profile.BankName,
         ["isSmallBusiness"] = profile.IsSmallBusiness,
+        ["legalSeat"] = profile.LegalSeat,
+        ["registerCourt"] = profile.RegisterCourt,
+        ["registerNumber"] = profile.RegisterNumber,
+        ["management"] = profile.Management,
+        ["creditorId"] = profile.CreditorId,
+        ["usesCashAccounting"] = profile.UsesCashAccounting,
         ["invoiceNumberPrefix"] = profile.InvoiceNumberPrefix,
         ["nextInvoiceNumber"] = profile.NextInvoiceNumber,
         ["defaultPaymentDays"] = profile.DefaultPaymentDays,
@@ -99,28 +181,46 @@ public sealed class CustomerService(IDbContextFactory<AppDbContext> dbFactory, T
             return ServiceResult.Fail(ArchiveService.NotAllowed);
         }
 
-        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
-        Customer? customer;
-        if (id is null)
+        await InvoiceService.Gate.WaitAsync(cancellationToken);
+        try
         {
-            customer = new Customer { CreatedAt = time.GetUtcNow().UtcDateTime };
-            db.Customers.Add(customer);
-        }
-        else
-        {
-            customer = await db.Customers.FirstOrDefaultAsync(c => c.Id == id, cancellationToken);
+            await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
+            if (id is null)
+            {
+                var added = new Customer { CreatedAt = time.GetUtcNow().UtcDateTime };
+                form.ApplyTo(added);
+                db.Customers.Add(added);
+                await db.SaveChangesAsync(cancellationToken);
+                return ServiceResult.Ok(added.Id);
+            }
+
+            var customer = await db.Customers.FirstOrDefaultAsync(c => c.Id == id, cancellationToken);
             if (customer is null)
             {
                 return ServiceResult.Fail("Diesen Kunden gibt es nicht mehr.");
             }
-        }
 
-        form.ApplyTo(customer);
-        await db.SaveChangesAsync(cancellationToken);
-        return ServiceResult.Ok(customer.Id);
+            form.ApplyTo(customer);
+
+            // Entwürfe folgen dem Kunden wie dem Firmenprofil. Eine Gutschrift nicht: Sie geht an den Empfänger ihrer Rechnung.
+            var companyDefault = await db.CompanyProfiles.Select(p => (EInvoiceFormat?)p.DefaultFormat).FirstOrDefaultAsync(cancellationToken);
+            foreach (var draft in await db.Invoices.Where(i => i.CustomerId == id && i.IssuedAt == null && i.Kind != InvoiceKind.CreditNote).ToListAsync(cancellationToken))
+            {
+                draft.Buyer = customer.ToBuyerInfo();
+                draft.CustomerName = customer.Name;
+                draft.PreferredFormat = customer.FormatFor(companyDefault ?? EInvoiceFormat.ZugferdPdf);
+            }
+
+            await db.SaveChangesAsync(cancellationToken);
+            return ServiceResult.Ok(customer.Id);
+        }
+        finally
+        {
+            InvoiceService.Gate.Release();
+        }
     }
 
-    /// <summary>Bestehende Rechnungen behalten ihre eingefrorenen Kundendaten.</summary>
+    /// <summary>Bestehende Rechnungen behalten ihre Kundendaten.</summary>
     public async Task<ServiceResult> DeleteAsync(int id, Actor actor, CancellationToken cancellationToken = default)
     {
         if (!actor.CanWrite)

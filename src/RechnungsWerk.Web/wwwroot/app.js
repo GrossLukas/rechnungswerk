@@ -92,6 +92,8 @@ window.rechnungsWerk = {
         const field = document.querySelector(
             'main :is(input, select, textarea).invalid, main .has-error :is(input, select, textarea), main .line:has(.field-error) input');
         if (field) {
+            // In einem zugeklappten Bereich ließe sich das Feld weder sehen noch ansteuern.
+            field.closest('details')?.setAttribute('open', '');
             field.focus();
         } else {
             document.querySelector('main .notice-error')?.scrollIntoView({ block: 'nearest' });

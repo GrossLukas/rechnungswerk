@@ -27,9 +27,15 @@ public sealed class RechnungsWerkAppFactory : WebApplicationFactory<Program>
         SqliteConnection.ClearAllPools();
         try
         {
+            foreach (var file in Directory.EnumerateFiles(DataPath, "*", SearchOption.AllDirectories))
+            {
+                // Belege im Archiv sind schreibgeschützt.
+                File.SetAttributes(file, FileAttributes.Normal);
+            }
+
             Directory.Delete(DataPath, recursive: true);
         }
-        catch (IOException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // Aufräumen ist nur nett – ein Rest im Temp-Ordner bricht keinen Test.
         }
@@ -67,7 +73,9 @@ public sealed class WebSecurityTests(RechnungsWerkAppFactory factory) : IClassFi
     [InlineData("/rechnungen")]
     [InlineData("/rechnungen/neu")]
     [InlineData("/rechnungen/1")]
-    [InlineData("/rechnungen/1/datei/XRechnungUbl")]
+    [InlineData("/rechnungen/1/datei")]
+    [InlineData("/rechnungen/1/ansicht.pdf")]
+    [InlineData("/firma/logo")]
     [InlineData("/kunden")]
     [InlineData("/artikel")]
     [InlineData("/einstellungen/firma")]

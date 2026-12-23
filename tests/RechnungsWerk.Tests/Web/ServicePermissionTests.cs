@@ -27,7 +27,7 @@ public sealed class ServicePermissionTests
         var customers = new CustomerService(host.DbFactory, host.Clock);
         var articles = new ArticleService(host.DbFactory, host.Clock);
         var customer = new CustomerForm { Name = "Stadt Musterhausen", Street = "Rathausplatz 1", PostalCode = "20095", City = "Hamburg" };
-        var article = new ArticleForm { Name = "Beratung", UnitCode = "HUR", UnitPrice = 95m, VatRate = 19 };
+        var article = new ArticleForm { Name = "Beratung", UnitCode = "HUR", UnitPrice = 95m };
         var customerId = (await customers.SaveAsync(null, customer, ArchiveTestHost.Accountant, Ct)).Id!.Value;
         var articleId = (await articles.SaveAsync(null, article, ArchiveTestHost.Accountant, Ct)).Id!.Value;
 

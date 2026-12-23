@@ -1,0 +1,239 @@
+@inherits PageBase
+@* Positionen, Rabatt und Summen im Rechnungseditor. *@
+@{ var calculation = Calculate(); }
+<section class="lines @(SmallBusiness ? "no-vat" : null) @(showDiscounts ? "has-discount" : null)" aria-label="Positionen">
+    <div class="lines-head" aria-hidden="true">
+        <span>Position</span>
+        <span class="num over-field">Menge</span>
+        <span>Einheit</span>
+        <span class="num over-field">Preis netto</span>
+        @if (showDiscounts)
+        {
+            <span class="num over-field">Rabatt %</span>
+        }
+        @if (!SmallBusiness)
+        {
+            <span>USt</span>
+        }
+        <span class="num">Betrag</span>
+        <span></span>
+    </div>
+    <ol class="lines-list">
+        @for (var i = 0; i < Form.Lines.Count; i++)
+        {
+            var index = i;
+            var line = Form.Lines[index];
+            var number = index + 1;
+            <li class="line" @key="line">
+                <div class="line-texts">
+                    <label><span class="line-label">Bezeichnung</span><InputText @bind-Value="line.Name" placeholder="Bezeichnung" /></label>
+                    <label><span class="line-label">Beschreibung</span><InputTextArea @bind-Value="line.Description" placeholder="Beschreibung" class="line-desc-input" rows="1" /></label>
+                </div>
+                <label class="line-cell"><span class="line-label">Menge</span><DecimalInput @bind-Value="line.Quantity" DisplayName="Menge" class="num" /></label>
+                <label class="line-cell"><span class="line-label">Einheit</span><InputSelect @bind-Value="line.UnitCode">
+                    @foreach (var (unitCode, unitLabel) in UnitCodes.Common)
+                    {
+                        <option value="@unitCode">@unitLabel</option>
+                    }
+                </InputSelect></label>
+                <label class="line-cell"><span class="line-label">Preis netto</span><DecimalInput @bind-Value="line.UnitPrice" MinDecimals="2" DisplayName="Preis" class="num" /></label>
+                @if (showDiscounts)
+                {
+                    <label class="line-cell"><span class="line-label">Rabatt %</span><DecimalInput @bind-Value="line.DiscountPercent" DisplayName="Rabatt" class="num" /></label>
+                }
+                @if (!SmallBusiness)
+                {
+                    <label class="line-cell"><span class="line-label">USt</span><InputSelect @bind-Value="line.Tax">
+                        @foreach (var tax in TaxChoices.All)
+                        {
+                            <option value="@tax">@tax.Label()</option>
+                        }
+                    </InputSelect></label>
+                }
+                <span class="line-cell"><span class="line-label">Betrag</span><output class="num line-amount">@GermanFormat.Money(calculation.Lines[index].NetAmount)</output></span>
+                <button type="button" class="button button-icon" @onclick="() => RemoveLineAsync(index)" disabled="@(Form.Lines.Count == 1)"
+                        aria-label="@($"Position {number} entfernen")">✕</button>
+                @if (LineError(index) is { } lineError)
+                {
+                    <p class="field-error line-error" role="alert">@lineError</p>
+                }
+                <ValidationMessage For="() => line.Quantity" />
+                <ValidationMessage For="() => line.UnitPrice" />
+                <ValidationMessage For="() => line.DiscountPercent" />
+            </li>
+        }
+    </ol>
+    <div class="lines-actions">
+        <button type="button" class="button button-plain add-line" @onclick="AddLine">+ Position</button>
+        @if (Articles.Count > 0)
+        {
+            <button type="button" class="button button-plain article-toggle" aria-expanded="@(articleMenuOpen ? "true" : "false")"
+                    aria-controls="article-menu" @onclick="ToggleArticleMenu">+ Artikel</button>
+        }
+        <button type="button" class="button button-plain" @onclick="ToggleDiscounts">@(showDiscounts ? "Ohne Rabatt" : "+ Rabatt")</button>
+    </div>
+    @if (articleMenuOpen)
+    {
+        @* Übernommen wird erst per Klick oder Enter – eine Auswahlliste übernähme unter Windows schon beim Blättern mit
+           den Pfeiltasten. *@
+        <ul id="article-menu" class="article-menu" aria-label="Artikel" @onkeydown="CloseArticleMenuOnEscape">
+            @foreach (var article in Articles)
+            {
+                <li><button type="button" @onclick="() => AddArticle(article)">@article.Name</button></li>
+            }
+        </ul>
+    }
+    <FormErrors Messages="@(Result?.ErrorFor(nameof(InvoiceForm.Lines)) is { } linesError ? [linesError] : null)" />
+
+    <dl class="totals-list editor-totals">
+        @if (showDiscounts)
+        {
+            <div><dt>Summe</dt><dd>@GermanFormat.Money(calculation.LineTotal)</dd></div>
+            <div class="total-discount">
+                <dt>
+                    <label for="invoice-discount">Rabatt auf alles (%)</label>
+                    @if (DiscountError is not null)
+                    {
+                        <p class="field-error" role="alert">@DiscountError</p>
+                    }
+                    <ValidationMessage For="() => Form.DiscountPercent" />
+                </dt>
+                <dd class="@(DiscountError is null ? null : "has-error")"><DecimalInput id="invoice-discount" @bind-Value="Form.DiscountPercent" DisplayName="Rabatt" class="num" /></dd>
+            </div>
+            @if (calculation.DiscountTotal != 0m)
+            {
+                <div><dt>Rabatt</dt><dd>@GermanFormat.Money(-calculation.DiscountTotal)</dd></div>
+            }
+        }
+        <div><dt>Netto</dt><dd>@GermanFormat.Money(calculation.NetTotal)</dd></div>
+        @foreach (var tax in calculation.Taxes.Where(t => t.VatCategory == VatCategory.Standard))
+        {
+            <div><dt>USt @GermanFormat.Percent(tax.Rate)</dt><dd>@GermanFormat.Money(tax.TaxAmount)</dd></div>
+        }
+        <div class="total-due"><dt>Gesamt</dt><dd>@GermanFormat.Money(calculation.GrandTotal)</dd></div>
+        @if (Prepaid != 0m)
+        {
+            <div><dt>Abschläge</dt><dd>@GermanFormat.Money(-Prepaid)</dd></div>
+            <div class="total-due"><dt>Noch zu zahlen</dt><dd>@GermanFormat.Money(calculation.DuePayable)</dd></div>
+        }
+    </dl>
+</section>
+
+@if (!SmallBusiness && Form.Lines.Any(l => l.Tax == TaxChoice.Exempt))
+{
+    <Field Label="Grund der Steuerbefreiung" For="() => Form.TaxExemptionReason" Error="@Result?.ErrorFor(nameof(InvoiceForm.TaxExemptionReason))">
+        <InputText @bind-Value="Form.TaxExemptionReason" placeholder="z. B. Steuerfrei nach § 4 Nr. 21 UStG" />
+    </Field>
+}
+@foreach (var reason in calculation.Taxes.Where(t => t.VatCategory != VatCategory.Exempt && t.ExemptionReason is not null).Select(t => t.ExemptionReason))
+{
+    <p class="tax-note">Auf der Rechnung steht dazu: „@reason“.</p>
+}
+
+@code {
+    private bool articleMenuOpen;
+    private bool showDiscounts;
+
+    [Parameter, EditorRequired]
+    public InvoiceForm Form { get; set; } = default!;
+
+    [Parameter]
+    public IReadOnlyList<Article> Articles { get; set; } = [];
+
+    [Parameter]
+    public bool SmallBusiness { get; set; }
+
+    /// <summary>Summe der Abschlagsrechnungen, die abgezogen werden, brutto.</summary>
+    [Parameter]
+    public decimal Prepaid { get; set; }
+
+    [Parameter]
+    public ServiceResult? Result { get; set; }
+
+    /// <summary>Eine Position ist weg: Die Meldungen des letzten Speicherns gehören zu Zeilen, die jetzt anders zählen.</summary>
+    [Parameter]
+    public EventCallback OnLineRemoved { get; set; }
+
+    private string? DiscountError => Result?.ErrorFor(nameof(InvoiceForm.DiscountPercent));
+
+    protected override void OnInitialized() => showDiscounts = Form.DiscountPercent != 0m || Form.Lines.Any(l => l.DiscountPercent != 0m);
+
+    private InvoiceCalculation Calculate() => InvoiceCalculator.Calculate(Form.ToItems(SmallBusiness), SmallBusiness, Form.TaxExemptionReason,
+        Form.DiscountPercent, Prepaid);
+
+    private string? LineError(int index)
+    {
+        var prefix = $"{nameof(InvoiceForm.Lines)}[{index}].";
+        var messages = Result?.Problems.Where(p => p.Field?.StartsWith(prefix, StringComparison.Ordinal) == true).Select(p => p.Message).ToList();
+        return messages is { Count: > 0 } ? string.Join(" ", messages) : null;
+    }
+
+    private void AddLine()
+    {
+        // Wer eben § 13b gewählt hat, braucht es in aller Regel auch für die nächste Zeile.
+        Form.Lines.Add(new InvoiceLineForm { Tax = Form.Lines.LastOrDefault()?.Tax ?? TaxChoice.Full });
+        FocusAfterRender(".lines-list > li:last-child input");
+    }
+
+    private async Task RemoveLineAsync(int index)
+    {
+        if (Form.Lines.Count > 1)
+        {
+            Form.Lines.RemoveAt(index);
+            // Weiter an der Nachbarzeile; bleibt nur eine (ohne Entfernen), an „+ Position“.
+            FocusAfterRender(Form.Lines.Count > 1
+                ? $".lines-list > li:nth-child({Math.Min(index, Form.Lines.Count - 1) + 1}) .button-icon"
+                : ".add-line");
+            await OnLineRemoved.InvokeAsync();
+        }
+    }
+
+    private void ToggleDiscounts()
+    {
+        showDiscounts = !showDiscounts;
+        if (showDiscounts)
+        {
+            FocusAfterRender("#invoice-discount");
+            return;
+        }
+
+        // Was nicht mehr zu sehen ist, darf auch nicht mehr abgezogen werden.
+        Form.DiscountPercent = 0m;
+        foreach (var line in Form.Lines)
+        {
+            line.DiscountPercent = 0m;
+        }
+    }
+
+    private void ToggleArticleMenu()
+    {
+        articleMenuOpen = !articleMenuOpen;
+        if (articleMenuOpen)
+        {
+            FocusAfterRender(".article-menu button");
+        }
+    }
+
+    private void CloseArticleMenuOnEscape(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape")
+        {
+            articleMenuOpen = false;
+            FocusAfterRender(".article-toggle");
+        }
+    }
+
+    private void AddArticle(Article article)
+    {
+        // Eine leere Startposition ersetzen statt eine zweite anzuhängen.
+        if (Form.Lines is [{ Name: "" or null, UnitPrice: 0 }])
+        {
+            Form.Lines.Clear();
+        }
+
+        Form.Lines.Add(InvoiceLineForm.FromArticle(article));
+        articleMenuOpen = false;
+        // Zurück an den Knopf – so lassen sich mehrere Artikel nacheinander übernehmen.
+        FocusAfterRender(".article-toggle");
+    }
+}

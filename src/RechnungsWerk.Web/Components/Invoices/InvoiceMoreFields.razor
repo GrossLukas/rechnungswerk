@@ -1,0 +1,204 @@
+@inherits PageBase
+@using RechnungsWerk.Web.Components.Pages.Archive
+@* Angaben, die nicht jede Rechnung braucht. *@
+<details class="more" open="@startsOpen">
+    <summary>Weitere Angaben</summary>
+
+    @if (!Form.Kind.IsCorrection())
+    {
+        <fieldset class="section">
+            <legend>Zahlung</legend>
+            <Field Label="Zahlungsart" For="() => Form.PaymentMethod">
+                <InputSelect @bind-Value="Form.PaymentMethod" @bind-Value:after="OnPaymentChanged.InvokeAsync">
+                    @foreach (var method in Enum.GetValues<PaymentMethod>())
+                    {
+                        <option value="@method">@method.Label()</option>
+                    }
+                </InputSelect>
+            </Field>
+            @if (Form.AsksForPayment)
+            {
+                @for (var i = 0; i < Form.CashDiscounts.Count; i++)
+                {
+                    var index = i;
+                    var discount = Form.CashDiscounts[index];
+                    <div class="cash-discount" @key="discount">
+                        <Field Label="Skonto (%)" For="() => discount.Percent" Error="@DiscountError(index, nameof(CashDiscountForm.Percent))">
+                            <DecimalInput @bind-Value="discount.Percent" />
+                        </Field>
+                        <Field Label="bei Zahlung in Tagen" For="() => discount.Days" Error="@DiscountError(index, nameof(CashDiscountForm.Days))">
+                            <InputNumber @bind-Value="discount.Days" min="1" max="365" ParsingErrorMessage="Bitte gib eine ganze Zahl ein." />
+                        </Field>
+                        <button type="button" class="button button-icon" aria-label="@($"Skonto {index + 1} entfernen")" @onclick="() => RemoveDiscount(discount)">✕</button>
+                    </div>
+                }
+                @if (Form.CashDiscounts.Count < InvoiceForm.MaxCashDiscounts)
+                {
+                    <p class="field-action"><button type="button" class="button button-plain button-flush add-discount" @onclick="AddDiscount">+ Skonto</button></p>
+                }
+                <Field Label="Zahlungsbedingungen" For="() => Form.PaymentTerms" Error="@Error(nameof(InvoiceForm.PaymentTerms))">
+                    <InputText @bind-Value="Form.PaymentTerms" placeholder="@DefaultTerms" />
+                </Field>
+            }
+        </fieldset>
+    }
+
+    <fieldset class="section">
+        <legend>Bezug</legend>
+        <div class="field-row">
+            <Field Label="Bestellnummer" For="() => Form.OrderReference" Error="@Error(nameof(InvoiceForm.OrderReference))"><InputText @bind-Value="Form.OrderReference" /></Field>
+            <Field Label="Käuferreferenz" For="() => Form.BuyerReference" Error="@Error(nameof(InvoiceForm.BuyerReference))"><InputText @bind-Value="Form.BuyerReference" /></Field>
+        </div>
+        <div class="field-row">
+            <Field Label="Vertragsnummer" For="() => Form.ContractReference" Error="@Error(nameof(InvoiceForm.ContractReference))"><InputText @bind-Value="Form.ContractReference" /></Field>
+            <Field Label="Projekt" For="() => Form.ProjectReference" Error="@Error(nameof(InvoiceForm.ProjectReference))"><InputText @bind-Value="Form.ProjectReference" /></Field>
+        </div>
+    </fieldset>
+
+    <fieldset class="section">
+        <legend>Ort der Leistung</legend>
+        <label class="check">
+            <InputCheckbox @bind-Value="Form.HasDeliveryAddress" />
+            <span>Geliefert oder gearbeitet wurde an einer anderen Anschrift</span>
+        </label>
+        @if (Form.HasDeliveryAddress)
+        {
+            <Field Label="Name oder Baustelle" For="() => Form.DeliveryName" Error="@Error(nameof(InvoiceForm.DeliveryName))"><InputText @bind-Value="Form.DeliveryName" /></Field>
+            <Field Label="Straße" For="() => Form.DeliveryStreet" Error="@Error(nameof(InvoiceForm.DeliveryStreet))"><InputText @bind-Value="Form.DeliveryStreet" /></Field>
+            <div class="field-row">
+                <Field Label="PLZ" For="() => Form.DeliveryPostalCode" Error="@Error(nameof(InvoiceForm.DeliveryPostalCode))"><InputText @bind-Value="Form.DeliveryPostalCode" /></Field>
+                <Field Label="Ort" For="() => Form.DeliveryCity" Error="@Error(nameof(InvoiceForm.DeliveryCity))"><InputText @bind-Value="Form.DeliveryCity" /></Field>
+            </div>
+            <Field Label="Land" For="() => Form.DeliveryCountryCode" Error="@Error(nameof(InvoiceForm.DeliveryCountryCode))">
+                <InputSelect @bind-Value="Form.DeliveryCountryCode"><CountryOptions /></InputSelect>
+            </Field>
+        }
+    </fieldset>
+
+    <fieldset class="section">
+        <legend>Hinweise und Anhänge</legend>
+        <Field Label="Hinweis" For="() => Form.Note" Error="@Error(nameof(InvoiceForm.Note))"><InputTextArea @bind-Value="Form.Note" rows="3" /></Field>
+        @if (!Form.Kind.IsCorrection())
+        {
+            <label class="check">
+                <InputCheckbox @bind-Value="Form.RetentionNotice" />
+                <span>Arbeiten an Haus oder Grundstück einer Privatperson</span>
+            </label>
+            <p class="check-note">Die Rechnung muss dann auf die Aufbewahrungspflicht von zwei Jahren hinweisen.</p>
+        }
+
+        <div class="invoice-files">
+            @* Nach jeder Auswahl eine neue Ablage: Dieselbe Datei ließe sich sonst nicht noch einmal wählen. *@
+            <DropZone @key="uploadRound" Id="invoice-files" Compact="true" Multiple="true" Accept="@AcceptedFiles" Busy="@reading"
+                      Label="Anhänge hierher ziehen oder klicken" OnChange="AddFilesAsync" />
+            @foreach (var problem in fileProblems)
+            {
+                <p class="field-error" role="alert">@problem</p>
+            }
+            @if (Form.Files.Count > 0)
+            {
+                <ul class="attachment-list" role="list">
+                    @foreach (var file in Form.Files)
+                    {
+                        <li @key="file">
+                            <span>@file.FileName <span class="muted">· @ArchiveDisplay.FileSize(file.Size)</span></span>
+                            <button type="button" class="button button-icon" aria-label="@($"{file.FileName} entfernen")" @onclick="() => RemoveFile(file)">✕</button>
+                        </li>
+                    }
+                </ul>
+            }
+        </div>
+    </fieldset>
+</details>
+
+@code {
+    private static readonly string AcceptedFiles = string.Join(',', InvoiceRules.AttachmentTypes.Keys);
+
+    private List<string> fileProblems = [];
+    private bool startsOpen;
+    private bool reading;
+    private int uploadRound;
+
+    [Parameter, EditorRequired]
+    public InvoiceForm Form { get; set; } = default!;
+
+    [Parameter]
+    public ServiceResult? Result { get; set; }
+
+    /// <summary>Von der Zahlungsart hängt ab, ob die Rechnung oben nach der Fälligkeit fragt.</summary>
+    [Parameter]
+    public EventCallback OnPaymentChanged { get; set; }
+
+    private string DefaultTerms => Form.PaymentMethod == PaymentMethod.DirectDebit
+        ? InvoiceTexts.DefaultDirectDebitTerms(Form.DueDate)
+        : InvoiceTexts.DefaultPaymentTerms(Form.DueDate);
+
+    // Was schon ausgefüllt ist, soll beim Bearbeiten nicht zugeklappt verschwinden.
+    protected override void OnInitialized() => startsOpen = Form is not
+    {
+        PaymentMethod: PaymentMethod.Transfer or PaymentMethod.DirectDebit, CashDiscounts.Count: 0, PaymentTerms: null, OrderReference: null,
+        ContractReference: null, ProjectReference: null, HasDeliveryAddress: false, Note: null, RetentionNotice: false, Files.Count: 0,
+    };
+
+    private string? Error(string field) => Result?.ErrorFor(field);
+
+    private string? DiscountError(int index, string field) => Error($"{nameof(InvoiceForm.CashDiscounts)}[{index}].{field}");
+
+    private void AddDiscount()
+    {
+        Form.CashDiscounts.Add(new CashDiscountForm());
+        FocusAfterRender(".cash-discount:not(:has(~ .cash-discount)) input");
+    }
+
+    private void RemoveDiscount(CashDiscountForm discount)
+    {
+        Form.CashDiscounts.Remove(discount);
+        FocusAfterRender(".add-discount");
+    }
+
+    private void RemoveFile(InvoiceFileForm file)
+    {
+        Form.Files.Remove(file);
+        FocusAfterRender("#invoice-files");
+    }
+
+    private async Task AddFilesAsync(InputFileChangeEventArgs e)
+    {
+        if (reading || e.FileCount == 0)
+        {
+            return;
+        }
+
+        reading = true;
+        fileProblems = [];
+        try
+        {
+            // Vorher prüfen: Der Baustein selbst bräche bei mehr Dateien mit einem Fehler ab.
+            if (e.FileCount > OutgoingAttachments.MaxCount)
+            {
+                fileProblems.Add($"Mehr als {OutgoingAttachments.MaxCount} Dateien können nicht beiliegen.");
+                return;
+            }
+
+            foreach (var file in e.GetMultipleFiles(OutgoingAttachments.MaxCount))
+            {
+                try
+                {
+                    if (Form.AddFile(file.Name, await BrowserFiles.ReadAsync(file, (int)OutgoingAttachments.MaxTotalBytes)) is { } problem)
+                    {
+                        fileProblems.Add(problem);
+                    }
+                }
+                catch (EInvoiceReadException ex)
+                {
+                    fileProblems.Add($"„{file.Name}“: {ex.Message}");
+                }
+            }
+        }
+        finally
+        {
+            reading = false;
+            uploadRound++;
+        }
+    }
+}

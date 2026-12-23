@@ -36,244 +36,228 @@
 }
 
 <EditForm Model="form" OnSubmit="SaveAsync" novalidate class="form form-invoice">
-    <Field Label="Kunde" For="() => form.CustomerId" Error="@Error(nameof(InvoiceForm.CustomerId))">
-        <InputSelect Value="form.CustomerId" ValueChanged="(int? id) => SelectCustomer(id)" ValueExpression="() => form.CustomerId">
-            <option value=""></option>
-            @foreach (var customer in customers)
-            {
-                <option value="@customer.Id">@customer.Name</option>
-            }
-        </InputSelect>
-    </Field>
+    @if (corrected is not null)
+    {
+        <p class="form-intro">
+            Zur Rechnung <a href="@($"rechnungen/{corrected.Id}")">@corrected.Number</a> vom @GermanFormat.Date(corrected.IssueDate) an
+            @corrected.CustomerName. Lass nur stehen, was du gutschreibst; Mengen und Preise kannst du ändern.
+        </p>
+    }
+    else
+    {
+        <div class="field-row">
+            <Field Label="Kunde" For="() => form.CustomerId" Error="@Error(nameof(InvoiceForm.CustomerId))">
+                <InputSelect Value="form.CustomerId" ValueChanged="(int? id) => SelectCustomerAsync(id)" ValueExpression="() => form.CustomerId">
+                    <option value=""></option>
+                    @foreach (var customer in customers)
+                    {
+                        <option value="@customer.Id">@customer.Name</option>
+                    }
+                </InputSelect>
+            </Field>
+            <Field Label="Art" For="() => form.Kind">
+                <InputSelect Value="form.Kind" ValueChanged="(InvoiceKind kind) => ChangeKind(kind)" ValueExpression="() => form.Kind">
+                    @foreach (var kind in Kinds)
+                    {
+                        <option value="@kind">@kind.Label()</option>
+                    }
+                </InputSelect>
+            </Field>
+        </div>
+    }
 
-    <Field Label="Rechnungsdatum" For="() => form.IssueDate"><InputDate @bind-Value="form.IssueDate" ParsingErrorMessage="Bitte gib ein Datum ein." /></Field>
+    @if (form.Kind == InvoiceKind.Final)
+    {
+        <fieldset class="choice choice-stacked">
+            <legend class="field-label">Abschläge abziehen</legend>
+            @foreach (var partial in partials)
+            {
+                <label class="check">
+                    <input type="checkbox" checked="@form.PartialInvoiceIds.Contains(partial.Id)" @onchange="e => ChoosePartial(partial.Id, e.Value is true)" />
+                    <span>@partial.Number vom @GermanFormat.Date(partial.IssueDate) · @GermanFormat.Money(partial.GrandTotal)</span>
+                </label>
+            }
+            @if (partials.Count == 0)
+            {
+                <p class="choice-empty">@(form.CustomerId is null ? "Wähle zuerst den Kunden." : "Zu diesem Kunden gibt es keine gestellte Abschlagsrechnung.")</p>
+            }
+            @if (Error(nameof(InvoiceForm.PartialInvoiceIds)) is { } partialError)
+            {
+                <p class="field-error" role="alert">@partialError</p>
+            }
+        </fieldset>
+    }
+    else if (form.Kind == InvoiceKind.Invoice && partials.Count > 0)
+    {
+        <Notice Kind="NoticeKind.Info">
+            <ChildContent>Für diesen Kunden @(partials.Count == 1 ? "ist noch eine Abschlagsrechnung" : $"sind noch {partials.Count} Abschlagsrechnungen") nicht abgezogen.</ChildContent>
+            <Action><button type="button" class="button button-plain" @onclick="() => ChangeKind(InvoiceKind.Final)">Schlussrechnung schreiben</button></Action>
+        </Notice>
+    }
+
+    <div class="field-row">
+        <Field Label="@(form.Kind == InvoiceKind.CreditNote ? "Datum" : "Rechnungsdatum")" For="() => form.IssueDate">
+            <InputDate Value="form.IssueDate" ValueChanged="(DateOnly date) => ChangeIssueDate(date)" ValueExpression="() => form.IssueDate" ParsingErrorMessage="Bitte gib ein Datum ein." />
+        </Field>
+        @if (form.AsksForPayment)
+        {
+            <Field Label="@(form.PaymentMethod == PaymentMethod.DirectDebit ? "Abbuchung am" : "Fällig am")" For="() => form.DueDate" Error="@Error(nameof(InvoiceForm.DueDate))">
+                <InputDate @bind-Value="form.DueDate" ParsingErrorMessage="Bitte gib ein Datum ein." />
+            </Field>
+        }
+    </div>
 
     <fieldset class="choice">
-        <legend class="field-label">Leistung</legend>
+        <legend class="field-label">@(form.Kind == InvoiceKind.Partial ? "Leistung (kann bei einem Abschlag offen bleiben)" : "Leistung")</legend>
         <InputRadioGroup @bind-Value="form.ServiceMode">
             <label class="check"><InputRadio Value="ServiceDateMode.Date" /><span>an einem Tag</span></label>
             <label class="check"><InputRadio Value="ServiceDateMode.Period" /><span>über einen Zeitraum</span></label>
         </InputRadioGroup>
     </fieldset>
-    @if (form.ServiceMode == ServiceDateMode.Date)
-    {
-        <Field Label="Leistungsdatum" For="() => form.DeliveryDate" Error="@Error(nameof(InvoiceForm.DeliveryDate))">
-            <InputDate @bind-Value="form.DeliveryDate" ParsingErrorMessage="Bitte gib ein Datum ein." />
-        </Field>
-    }
-    else
-    {
-        <div class="field-row">
+    <div class="field-row">
+        @if (form.ServiceMode == ServiceDateMode.Date)
+        {
+            <Field Label="Leistungsdatum" For="() => form.DeliveryDate" Error="@Error(nameof(InvoiceForm.DeliveryDate))">
+                <InputDate @bind-Value="form.DeliveryDate" ParsingErrorMessage="Bitte gib ein Datum ein." />
+            </Field>
+        }
+        else
+        {
             <Field Label="Von" For="() => form.ServicePeriodStart" Error="@Error(nameof(InvoiceForm.ServicePeriodStart))">
                 <InputDate @bind-Value="form.ServicePeriodStart" ParsingErrorMessage="Bitte gib ein Datum ein." />
             </Field>
             <Field Label="Bis" For="() => form.ServicePeriodEnd" Error="@Error(nameof(InvoiceForm.ServicePeriodEnd))">
                 <InputDate @bind-Value="form.ServicePeriodEnd" ParsingErrorMessage="Bitte gib ein Datum ein." />
             </Field>
-        </div>
-    }
-
-    <Field Label="Fällig am" For="() => form.DueDate" Error="@Error(nameof(InvoiceForm.DueDate))"><InputDate @bind-Value="form.DueDate" ParsingErrorMessage="Bitte gib ein Datum ein." /></Field>
-
-    <section class="lines @(smallBusiness ? "no-vat" : null)" aria-label="Positionen">
-        <div class="lines-head" aria-hidden="true">
-            <span>Position</span>
-            <span class="num over-field">Menge</span>
-            <span>Einheit</span>
-            <span class="num over-field">Preis</span>
-            @if (!smallBusiness)
-            {
-                <span>USt</span>
-            }
-            <span class="num">Betrag</span>
-            <span></span>
-        </div>
-        <ol class="lines-list">
-            @for (var i = 0; i < form.Lines.Count; i++)
-            {
-                var index = i;
-                var line = form.Lines[index];
-                var number = index + 1;
-                <li class="line" @key="line">
-                    <div class="line-texts">
-                        <label><span class="line-label">Bezeichnung</span><InputText @bind-Value="line.Name" placeholder="Bezeichnung" /></label>
-                        <label><span class="line-label">Beschreibung</span><InputText @bind-Value="line.Description" placeholder="Beschreibung" class="line-desc-input" /></label>
-                    </div>
-                    <label class="line-cell"><span class="line-label">Menge</span><DecimalInput @bind-Value="line.Quantity" DisplayName="Menge" class="num" /></label>
-                    <label class="line-cell"><span class="line-label">Einheit</span><InputSelect @bind-Value="line.UnitCode">
-                        @foreach (var (unitCode, unitLabel) in UnitCodes.Common)
-                        {
-                            <option value="@unitCode">@unitLabel</option>
-                        }
-                    </InputSelect></label>
-                    <label class="line-cell"><span class="line-label">Preis</span><DecimalInput @bind-Value="line.UnitPrice" MinDecimals="2" DisplayName="Preis" class="num" /></label>
-                    @if (!smallBusiness)
-                    {
-                        <label class="line-cell"><span class="line-label">USt</span><InputSelect @bind-Value="line.VatRate">
-                            @foreach (var rate in VatRates.Allowed)
-                            {
-                                <option value="@rate">@rate %</option>
-                            }
-                        </InputSelect></label>
-                    }
-                    <span class="line-cell"><span class="line-label">Betrag</span><output class="num line-amount">@GermanFormat.Money(Money.Round(line.Quantity * line.UnitPrice))</output></span>
-                    <button type="button" class="button button-icon" @onclick="() => RemoveLine(index)" disabled="@(form.Lines.Count == 1)"
-                            aria-label="@($"Position {number} entfernen")">✕</button>
-                    @if (LineError(index) is { } lineError)
-                    {
-                        <p class="field-error line-error" role="alert">@lineError</p>
-                    }
-                    <ValidationMessage For="() => line.Quantity" />
-                    <ValidationMessage For="() => line.UnitPrice" />
-                </li>
-            }
-        </ol>
-        <div class="lines-actions">
-            <button type="button" class="button button-plain" @onclick="AddLine">+ Position</button>
-            @if (articles.Count > 0)
-            {
-                <button type="button" class="button button-plain article-toggle" aria-expanded="@(articleMenuOpen ? "true" : "false")"
-                        aria-controls="article-menu" @onclick="ToggleArticleMenu">+ Artikel</button>
-            }
-        </div>
-        @if (articleMenuOpen)
-        {
-            @* Übernommen wird erst per Klick oder Enter – eine Auswahlliste übernähme unter Windows schon beim Blättern mit
-               den Pfeiltasten. *@
-            <ul id="article-menu" class="article-menu" aria-label="Artikel" @onkeydown="CloseArticleMenuOnEscape">
-                @foreach (var article in articles)
-                {
-                    <li><button type="button" @onclick="() => AddArticle(article)">@article.Name</button></li>
-                }
-            </ul>
         }
-        <FormErrors Messages="@(Error(nameof(InvoiceForm.Lines)) is { } linesError ? [linesError] : null)" />
+    </div>
 
-        <dl class="totals-list editor-totals">
-            <div><dt>Netto</dt><dd>@GermanFormat.Money(Calculation.LineTotal)</dd></div>
-            @foreach (var tax in Calculation.Taxes.Where(t => t.VatCategory == VatCategory.Standard))
-            {
-                <div><dt>USt @GermanFormat.Percent(tax.Rate)</dt><dd>@GermanFormat.Money(tax.TaxAmount)</dd></div>
-            }
-            <div class="total-due"><dt>Gesamt</dt><dd>@GermanFormat.Money(Calculation.GrandTotal)</dd></div>
-        </dl>
-    </section>
+    <InvoiceLinesEditor @key="form" Form="form" Articles="articles" SmallBusiness="smallBusiness" Prepaid="Prepaid" Result="result" OnLineRemoved="() => result = null" />
 
-    @if (!smallBusiness && form.Lines.Any(l => l.VatRate == 0))
-    {
-        <Field Label="Grund der Steuerbefreiung" For="() => form.TaxExemptionReason" Error="@Error(nameof(InvoiceForm.TaxExemptionReason))">
-            <InputText @bind-Value="form.TaxExemptionReason" />
-        </Field>
-    }
-
-    <details class="more" open="@moreOpen">
-        <summary>Weitere Angaben</summary>
-        <Field Label="Käuferreferenz" For="() => form.BuyerReference" Error="@Error(nameof(InvoiceForm.BuyerReference))"><InputText @bind-Value="form.BuyerReference" /></Field>
-        <Field Label="Bestellnummer" For="() => form.OrderReference" Error="@Error(nameof(InvoiceForm.OrderReference))"><InputText @bind-Value="form.OrderReference" /></Field>
-        <Field Label="Zahlungsbedingungen" For="() => form.PaymentTerms" Error="@Error(nameof(InvoiceForm.PaymentTerms))">
-            <InputText @bind-Value="form.PaymentTerms" placeholder="@InvoiceTexts.DefaultPaymentTerms(form.DueDate)" />
-        </Field>
-        <Field Label="Hinweis" For="() => form.Note" Error="@Error(nameof(InvoiceForm.Note))"><InputTextArea @bind-Value="form.Note" rows="3" /></Field>
-        <Field Label="Versandformat" For="() => form.PreferredFormat">
-            <InputSelect @bind-Value="form.PreferredFormat">
-                @foreach (var format in Enum.GetValues<EInvoiceFormat>())
-                {
-                    <option value="@format">@format.Label()</option>
-                }
-            </InputSelect>
-        </Field>
-    </details>
+    <InvoiceMoreFields @key="moreKey" Form="form" Result="result" OnPaymentChanged="StateHasChanged" />
 
     <FormErrors Messages="result?.GeneralErrors" />
     <div class="form-actions">
-        <button type="submit" class="button button-primary" aria-disabled="@(saving ? "true" : null)">Speichern</button>
+        <button type="submit" class="button button-primary" aria-disabled="@(saving ? "true" : null)">@(Id is null ? "Entwurf speichern" : "Speichern")</button>
     </div>
 </EditForm>
 
 @code {
+    private static readonly InvoiceKind[] Kinds = [InvoiceKind.Invoice, InvoiceKind.Partial, InvoiceKind.Final];
+
     [Parameter]
     public int? Id { get; set; }
 
-    private static readonly string[] MoreFields =
-        [nameof(InvoiceForm.BuyerReference), nameof(InvoiceForm.OrderReference), nameof(InvoiceForm.PaymentTerms), nameof(InvoiceForm.Note)];
+    /// <summary>Neue Rechnung mit den Angaben einer vorhandenen.</summary>
+    [SupplyParameterFromQuery(Name = "vorlage")]
+    private int? TemplateId { get; set; }
+
+    /// <summary>Gutschrift zu dieser Rechnung.</summary>
+    [SupplyParameterFromQuery(Name = "gutschrift")]
+    private int? CreditedInvoiceId { get; set; }
 
     private InvoiceForm form = new();
+    private object moreKey = new();
+    private CompanyProfile? profile;
     private List<Customer> customers = [];
     private List<Article> articles = [];
+    private List<RelatedInvoice> partials = [];
+    private Invoice? corrected;
     private ServiceResult? result;
     private (string Text, string ActionText, string ActionHref)? blocker;
     private string? number;
     private string? numberToCheck;
-    private bool articleMenuOpen;
     private bool smallBusiness;
     private bool loading = true;
     private bool saving;
-    private bool moreOpen;
 
-    private string Title => Id is null ? "Neue Rechnung" : number ?? "Rechnung";
+    private string Title => number ?? (CreditedInvoiceId is null ? "Neue Rechnung" : "Neue Gutschrift");
 
-    private InvoiceCalculation Calculation =>
-        InvoiceCalculator.Calculate(form.ToItems(smallBusiness), smallBusiness, form.TaxExemptionReason);
+    private decimal Prepaid => form.Kind == InvoiceKind.Final ? partials.Where(p => form.PartialInvoiceIds.Contains(p.Id)).Sum(p => p.GrandTotal) : 0m;
 
     protected override async Task OnParametersSetAsync()
     {
-        loading = true;
-        blocker = null;
-        numberToCheck = null;
-        var profile = await Companies.GetAsync();
-        if (profile is null)
+        // Beim Wechsel zur gespeicherten Rechnung ändert sich die Adresse schon; diese Seite ist dann fertig.
+        if (saving)
         {
-            blocker = ("Lege zuerst dein Firmenprofil an.", "Zum Firmenprofil", "einstellungen/firma");
-            loading = false;
             return;
         }
 
-        smallBusiness = profile.IsSmallBusiness;
-        customers = await Customers.ListAsync();
-        articles = await Articles.ListAsync();
-
-        if (Id is { } id)
+        loading = true;
+        (blocker, number, numberToCheck, corrected, result, partials) = (null, null, null, null, null, []);
+        profile = await Companies.GetAsync();
+        if (profile is null)
         {
-            var invoice = await Invoices.GetAsync(id);
-            if (invoice is null)
-            {
-                blocker = ("Diese Rechnung gibt es nicht mehr.", "Zu den Rechnungen", "rechnungen");
-            }
-            else if (invoice.IsLocked)
-            {
-                // Versendete Rechnungen sind festgeschrieben.
-                blocker = ("Versendete Rechnungen lassen sich nicht mehr ändern.", "Zur Rechnung", $"rechnungen/{invoice.Id}");
-                number = invoice.Number;
-            }
-            else
-            {
-                form = InvoiceForm.From(invoice);
-                number = invoice.Number;
-            }
-        }
-        else if (customers.Count == 0)
-        {
-            blocker = ("Lege zuerst einen Kunden an.", "Neuer Kunde", "kunden/neu");
+            blocker = ("Lege zuerst dein Firmenprofil an.", "Zum Firmenprofil", "einstellungen/firma");
         }
         else
         {
-            form = Invoices.NewForm(profile);
-            numberToCheck = await Invoices.NumberToCheckAfterRestoreAsync();
+            customers = await Customers.ListAsync();
+            articles = await Articles.ListAsync();
+            await LoadFormAsync(profile);
         }
 
         loading = false;
     }
 
-    private string? Error(string field) => result?.ErrorFor(field);
-
-    private string? LineError(int index)
+    private async Task LoadFormAsync(CompanyProfile company)
     {
-        var prefix = $"{nameof(InvoiceForm.Lines)}[{index}].";
-        var messages = result?.Problems.Where(p => p.Field?.StartsWith(prefix, StringComparison.Ordinal) == true).Select(p => p.Message).ToList();
-        return messages is { Count: > 0 } ? string.Join(" ", messages) : null;
+        InvoiceForm? loaded;
+        if (Id is { } id)
+        {
+            var invoice = await Invoices.GetAsync(id);
+            number = invoice?.Number;
+            loaded = invoice is { IsLocked: false } ? await Invoices.EditFormAsync(id) : null;
+            if (loaded is null)
+            {
+                blocker = invoice is null
+                    ? (InvoiceService.Gone, "Zu den Rechnungen", "rechnungen")
+                    : (InvoiceService.Locked, "Zur Rechnung", $"rechnungen/{id}");
+                return;
+            }
+        }
+        else if (CreditedInvoiceId is { } creditedId)
+        {
+            (loaded, var problem) = await Invoices.CreditNoteFormAsync(creditedId);
+            if (loaded is null)
+            {
+                blocker = (problem!, "Zu den Rechnungen", "rechnungen");
+                return;
+            }
+        }
+        else if (customers.Count == 0)
+        {
+            blocker = ("Lege zuerst einen Kunden an.", "Neuer Kunde", "kunden/neu");
+            return;
+        }
+        else
+        {
+            loaded = TemplateId is { } templateId ? await Invoices.CopyFormAsync(templateId, company) : Invoices.NewForm(company);
+            if (loaded is null)
+            {
+                blocker = (InvoiceService.Gone, "Zu den Rechnungen", "rechnungen");
+                return;
+            }
+
+            numberToCheck = await Invoices.NumberToCheckAfterRestoreAsync();
+        }
+
+        form = loaded;
+        moreKey = new object();
+        corrected = form.CorrectedInvoiceId is { } correctedId ? await Invoices.GetAsync(correctedId) : null;
+        // Eine Gutschrift rechnet mit dem Steuerstatus ihrer Rechnung, auch wenn sich der eigene inzwischen geändert hat.
+        smallBusiness = corrected?.Seller.IsSmallBusiness ?? company.IsSmallBusiness;
+        await LoadPartialsAsync();
+        // Was inzwischen storniert ist oder in einer anderen Schlussrechnung steht, lässt sich nicht mehr abziehen.
+        form.PartialInvoiceIds.RemoveAll(chosen => partials.All(p => p.Id != chosen));
     }
 
-    private void SelectCustomer(int? id)
+    private string? Error(string field) => result?.ErrorFor(field);
+
+    private async Task LoadPartialsAsync() =>
+        partials = form is { CustomerId: { } customerId, Kind: not InvoiceKind.CreditNote } ? await Invoices.OpenPartialInvoicesAsync(customerId, Id) : [];
+
+    private async Task SelectCustomerAsync(int? id)
     {
         var previous = customers.FirstOrDefault(c => c.Id == form.CustomerId);
         form.CustomerId = id;
@@ -285,68 +269,50 @@
             form.BuyerReference = customer?.BuyerReference;
         }
 
-        if (customer is not null && Id is null && !string.IsNullOrWhiteSpace(customer.LeitwegId))
+        if (!form.PaymentMethod.IsAlreadyPaid())
         {
-            // Behörden erwarten in aller Regel XRechnung.
-            form.PreferredFormat = EInvoiceFormat.XRechnungUbl;
+            var canDebit = customer is { Iban: not null, MandateReference: not null } && profile?.CreditorId is not null;
+            form.PaymentMethod = canDebit ? PaymentMethod.DirectDebit : PaymentMethod.Transfer;
+        }
+
+        await LoadPartialsAsync();
+        form.PartialInvoiceIds = form.Kind == InvoiceKind.Final ? partials.Select(p => p.Id).ToList() : [];
+    }
+
+    private void ChangeKind(InvoiceKind kind)
+    {
+        form.Kind = kind;
+        form.PartialInvoiceIds = kind == InvoiceKind.Final ? partials.Select(p => p.Id).ToList() : [];
+        // Bei einem Abschlag steht die Leistung meist noch aus; der Vorschlag „heute“ wäre dann falsch.
+        if (kind == InvoiceKind.Partial && form.DeliveryDate == form.IssueDate)
+        {
+            form.DeliveryDate = null;
+        }
+        else if (kind != InvoiceKind.Partial && form is { ServiceMode: ServiceDateMode.Date, DeliveryDate: null })
+        {
+            form.DeliveryDate = form.IssueDate;
         }
     }
 
-    private void AddLine()
+    private void ChoosePartial(int id, bool chosen)
     {
-        form.Lines.Add(new InvoiceLineForm { VatRate = smallBusiness ? 0 : 19 });
-        FocusAfterRender(".lines-list > li:last-child input");
-    }
-
-    private void RemoveLine(int index)
-    {
-        if (form.Lines.Count > 1)
+        form.PartialInvoiceIds.Remove(id);
+        if (chosen)
         {
-            form.Lines.RemoveAt(index);
-            result = null;
-            // Weiter an der Nachbarzeile; bleibt nur eine (ohne Entfernen), an „+ Position“.
-            FocusAfterRender(form.Lines.Count > 1
-                ? $".lines-list > li:nth-child({Math.Min(index, form.Lines.Count - 1) + 1}) .button-icon"
-                : ".lines-actions .button-plain");
+            form.PartialInvoiceIds.Add(id);
         }
     }
 
-    private void ToggleArticleMenu()
+    /// <summary>Die Fälligkeit rückt mit, solange sie noch der Vorschlag aus dem Zahlungsziel ist.</summary>
+    private void ChangeIssueDate(DateOnly date)
     {
-        articleMenuOpen = !articleMenuOpen;
-        if (articleMenuOpen)
+        var days = profile?.DefaultPaymentDays ?? 0;
+        if (form.DueDate == form.IssueDate.AddDays(days))
         {
-            FocusAfterRender(".article-menu button");
-        }
-    }
-
-    private void CloseArticleMenuOnEscape(KeyboardEventArgs e)
-    {
-        if (e.Key == "Escape")
-        {
-            articleMenuOpen = false;
-            FocusAfterRender(".article-toggle");
-        }
-    }
-
-    private void AddArticle(Article article)
-    {
-        var line = InvoiceLineForm.FromArticle(article);
-        if (smallBusiness)
-        {
-            line.VatRate = 0;
+            form.DueDate = date.AddDays(days);
         }
 
-        // Eine leere Startposition ersetzen statt eine zweite anzuhängen.
-        if (form.Lines is [{ Name: "" or null, UnitPrice: 0 }])
-        {
-            form.Lines.Clear();
-        }
-
-        form.Lines.Add(line);
-        articleMenuOpen = false;
-        // Zurück an den Knopf – so lassen sich mehrere Artikel nacheinander übernehmen.
-        FocusAfterRender(".article-toggle");
+        form.IssueDate = date;
     }
 
     private async Task SaveAsync(EditContext context)
@@ -374,7 +340,6 @@
             return;
         }
 
-        moreOpen = MoreFields.Any(field => result.ErrorFor(field) is not null);
         saving = false;
         FocusFirstErrorAfterRender();
     }

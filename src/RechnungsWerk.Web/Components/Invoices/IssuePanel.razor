@@ -1,0 +1,150 @@
+@* Rechnung stellen und auf den Weg bringen. Eine gestellte Rechnung lässt sich hier nur noch per E-Mail senden – ihr Format
+   steht fest. *@
+@using RechnungsWerk.Core.Mail
+
+<section class="panel no-print" aria-labelledby="issue-title">
+    <h2 id="issue-title" class="section-title">@Title</h2>
+    @if (IsDraft)
+    {
+        <p class="panel-intro">
+            Danach steht sie fest: Sie kommt ins Archiv und lässt sich nicht mehr ändern@(Invoice.Kind == InvoiceKind.CreditNote ? "" : ", nur noch stornieren").
+            @if (Invoice.IssueDate != Today)
+            {
+                <text>Als Datum trägt sie den <strong>@GermanFormat.Date(Invoice.IssueDate)</strong>, heute ist der @GermanFormat.Date(Today).</text>
+            }
+        </p>
+
+        <div class="field">
+            <label>
+                <span class="field-label">Format</span>
+                <select @bind="format">
+                    @foreach (var option in Enum.GetValues<EInvoiceFormat>())
+                    {
+                        <option value="@option">@option.Label()</option>
+                    }
+                </select>
+            </label>
+            <p class="field-note">@format.Hint()</p>
+        </div>
+
+        <InvoiceProblems Invoice="Invoice" Problems="Problems" CanEditCompany="CanEditCompany" />
+
+        <fieldset class="choice choice-stacked">
+            <legend class="field-label">Wie kommt sie zum Kunden?</legend>
+            <label class="check">
+                <input type="radio" name="delivery" checked="@byMail" disabled="@(Suggestion is null)" @onchange="() => byMail = true" />
+                <span>Per E-Mail, direkt von hier</span>
+            </label>
+            @if (Suggestion is null)
+            {
+                <p class="check-note">@MailNotConfigured</p>
+            }
+            <label class="check">
+                <input type="radio" name="delivery" checked="@(!byMail)" @onchange="() => byMail = false" />
+                <span>Ich verschicke sie selbst</span>
+            </label>
+            <p class="check-note">Über ein Rechnungsportal, per Post oder mit deinem Mailprogramm. Die Datei kannst du danach herunterladen.</p>
+        </fieldset>
+    }
+    else if (Suggestion is null)
+    {
+        <p class="panel-intro">@MailNotConfigured</p>
+    }
+
+    @if (byMail)
+    {
+        <Field TValue="string" Label="An" Error="@Result?.ErrorFor(InvoiceMailService.RecipientField)">
+            <input type="email" class="issue-recipient" @bind="recipient" autocomplete="off" />
+        </Field>
+        <Field TValue="string" Label="Betreff" Error="@Result?.ErrorFor(InvoiceMailService.SubjectField)">
+            <input type="text" @bind="subject" maxlength="300" />
+        </Field>
+        <Field TValue="string" Label="Text" Error="@Result?.ErrorFor(InvoiceMailService.BodyField)">
+            <textarea rows="9" @bind="body" maxlength="10000"></textarea>
+        </Field>
+    }
+
+    <FormErrors Messages="Result?.GeneralErrors" />
+    @if (Result?.Report is { } report)
+    {
+        <ValidationReportView Report="report" HeadingLevel="3" />
+    }
+    <div class="form-actions">
+        <button type="button" class="button button-plain" @onclick="CancelAsync">@(CanConfirm ? "Abbrechen" : "Schließen")</button>
+        @if (CanConfirm)
+        {
+            <button type="button" class="button button-primary" @onclick="ConfirmAsync" aria-disabled="@(Busy || Problems.Count > 0 ? "true" : null)">@Action</button>
+        }
+    </div>
+</section>
+
+@code {
+    private const string MailNotConfigured = "Dafür muss der Versand eingerichtet sein (Einstellungen → Versand).";
+
+    private EInvoiceFormat format;
+    private bool byMail;
+    private string? recipient;
+    private string? subject;
+    private string? body;
+
+    [Parameter, EditorRequired]
+    public Invoice Invoice { get; set; } = default!;
+
+    [Parameter, EditorRequired]
+    public InvoiceDocument Document { get; set; } = default!;
+
+    [Parameter, EditorRequired]
+    public DateOnly Today { get; set; }
+
+    /// <summary>Vorschlag für die Mail; fehlt er, ist kein Versand eingerichtet.</summary>
+    [Parameter]
+    public MailText? Suggestion { get; set; }
+
+    [Parameter]
+    public ServiceResult? Result { get; set; }
+
+    [Parameter]
+    public bool Busy { get; set; }
+
+    [Parameter]
+    public bool CanEditCompany { get; set; }
+
+    [Parameter]
+    public EventCallback<IssueRequest> OnConfirm { get; set; }
+
+    [Parameter]
+    public EventCallback OnCancel { get; set; }
+
+    private bool IsDraft => !Invoice.IsLocked;
+
+    private bool CanConfirm => IsDraft || byMail;
+
+    private IReadOnlyList<InvoiceProblem> Problems => IsDraft ? InvoiceRules.Check(Document, format) : [];
+
+    private string Title => IsDraft ? $"{Invoice.Kind.Label()} stellen" : "Per E-Mail senden";
+
+    private string Action => (Busy, byMail, IsDraft) switch
+    {
+        (true, true, _) => "Wird gesendet …",
+        (true, false, _) => "Wird geprüft und abgelegt …",
+        (_, true, true) => "Stellen und senden",
+        (_, true, false) => "Senden",
+        _ => Title,
+    };
+
+    protected override void OnInitialized()
+    {
+        format = Invoice.PreferredFormat;
+        recipient = Invoice.SentTo ?? Invoice.Buyer.Email;
+        subject = Suggestion?.Subject;
+        body = Suggestion?.Body;
+        // Ohne Mailadresse des Kunden ist der andere Weg der wahrscheinlichere.
+        byMail = Suggestion is not null && (!IsDraft || !string.IsNullOrWhiteSpace(recipient));
+    }
+
+    private Task CancelAsync() => Busy ? Task.CompletedTask : OnCancel.InvokeAsync();
+
+    // Der Knopf sperrt nur per aria-disabled, damit er den Fokus behält – ein Doppelklick schickte sonst zwei Mails.
+    private Task ConfirmAsync() => Busy || Problems.Count > 0 ? Task.CompletedTask
+        : OnConfirm.InvokeAsync(new IssueRequest(format, recipient, byMail ? new MailText(subject ?? "", body ?? "") : null));
+}

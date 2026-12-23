@@ -18,7 +18,11 @@ namespace RechnungsWerk.Web.Services;
 /// <param name="SourceDetail">Einzelheiten zur Herkunft für die Belegseite.</param>
 /// <param name="Direction">Fest vorgegebene Richtung; sonst entscheidet der Inhalt.</param>
 public sealed record ArchiveUpload(string? FileName, byte[] Content, ArchiveSource Source = ArchiveSource.Upload, string? SourceDetail = null,
-    ArchiveDirection? Direction = null);
+    ArchiveDirection? Direction = null)
+{
+    /// <summary>Ergebnis der amtlichen Prüfung, wenn sie schon vor dem Ablegen stattfand.</summary>
+    public ValidationReport? Validation { get; init; }
+}
 
 public enum ArchiveOutcome
 {
@@ -277,6 +281,9 @@ public sealed class ArchiveService(
                     InvoiceDate = facts?.InvoiceDate,
                     GrossAmount = facts?.GrossAmount,
                     Currency = facts is null ? "EUR" : facts.Currency,
+                    ValidationState = upload.Validation is not { } checkedBefore ? ArchiveValidationState.NotChecked
+                        : checkedBefore.IsAcceptable ? ArchiveValidationState.Valid : ArchiveValidationState.Invalid,
+                    ValidatedAt = upload.Validation is null ? null : ledger.Now,
                 };
                 db.ArchiveDocuments.Add(document);
                 await db.SaveChangesAsync(cancellationToken);
@@ -297,6 +304,7 @@ public sealed class ArchiveService(
                     grossAmount = document.GrossAmount,
                     currency = document.Currency,
                     incomplete = incomplete ? true : (bool?)null,
+                    acceptable = upload.Validation?.IsAcceptable,
                 }, cancellationToken);
 
                 return new ArchiveResult(ArchiveOutcome.Archived, fileName, document.Id, LacksDetails: document.LacksDetails,

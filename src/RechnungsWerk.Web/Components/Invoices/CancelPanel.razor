@@ -1,0 +1,40 @@
+@* Storno: hebt eine gestellte Rechnung vollständig auf. *@
+<section class="panel no-print" aria-labelledby="cancel-title">
+    <h2 id="cancel-title" class="section-title">Rechnung stornieren</h2>
+    <p class="panel-intro">
+        Das Storno hebt die Rechnung vollständig auf. Es bekommt eine eigene Nummer, kommt sofort ins Archiv und lässt sich nicht
+        zurücknehmen. Soll nur ein Teil wegfallen, schreib stattdessen eine Gutschrift.
+    </p>
+    <Field TValue="string" Label="Grund, steht auf dem Storno (kann leer bleiben)" Error="@Result?.ErrorFor(nameof(Invoice.Note))">
+        <textarea rows="2" @bind="reason" maxlength="500"></textarea>
+    </Field>
+    <FormErrors Messages="Result?.GeneralErrors" />
+    @if (Result?.Report is { } report)
+    {
+        <ValidationReportView Report="report" HeadingLevel="3" />
+    }
+    <div class="form-actions">
+        <button type="button" class="button button-plain" @onclick="CancelAsync">Abbrechen</button>
+        <button type="button" class="button button-danger" @onclick="ConfirmAsync" aria-disabled="@(Busy ? "true" : null)">@(Busy ? "Wird storniert …" : "Stornieren")</button>
+    </div>
+</section>
+
+@code {
+    private string? reason;
+
+    [Parameter]
+    public ServiceResult? Result { get; set; }
+
+    [Parameter]
+    public bool Busy { get; set; }
+
+    [Parameter]
+    public EventCallback<string?> OnConfirm { get; set; }
+
+    [Parameter]
+    public EventCallback OnCancel { get; set; }
+
+    private Task CancelAsync() => Busy ? Task.CompletedTask : OnCancel.InvokeAsync();
+
+    private Task ConfirmAsync() => Busy ? Task.CompletedTask : OnConfirm.InvokeAsync(reason);
+}

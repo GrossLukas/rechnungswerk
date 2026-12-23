@@ -202,29 +202,43 @@ public sealed class SmtpSettingsService(IDbContextFactory<AppDbContext> dbFactor
     }
 }
 
-/// <summary>Versendet Rechnungen und Testmails und merkt sich den Versandstatus je Rechnung.</summary>
+/// <summary>Versendet gestellte Rechnungen und Testmails und merkt sich den Versandstatus je Rechnung.</summary>
 public sealed class InvoiceMailService(
     IDbContextFactory<AppDbContext> dbFactory,
     InvoiceService invoices,
+    InvoiceIssueService issuer,
     SmtpSettingsService smtpSettings,
     SmtpMailSender sender,
-    ArchiveService archive,
+    ArchiveLedger ledger,
     TimeProvider time,
     ILogger<InvoiceMailService> logger)
 {
     public const string RecipientField = "Recipient";
+    public const string SubjectField = "Subject";
+    public const string BodyField = "Body";
 
     private static readonly EmailAddressAttribute EmailCheck = new();
 
+    /// <summary>Vorschlag für Betreff und Text, oder <c>null</c>, solange kein Versand eingerichtet ist.</summary>
+    public async Task<MailText?> SuggestAsync(Invoice invoice, CancellationToken cancellationToken = default) =>
+        await smtpSettings.LoadAsync(cancellationToken) is { } settings
+            ? InvoiceMail.Suggest(invoice.ToDocument(), settings.SubjectTemplate, settings.BodyTemplate)
+            : null;
+
+    /// <summary>
+    /// Sendet die Rechnung als Anhang. Ein Entwurf wird dabei zuerst gestellt; verschickt wird immer genau die Datei aus dem
+    /// Archiv. Kommt die Mail nicht durch, bleibt die Rechnung gestellt und lässt sich noch einmal senden.
+    /// </summary>
     /// <param name="invoiceId">Die Rechnung.</param>
-    /// <param name="format">Format der angehängten Datei.</param>
+    /// <param name="format">Format, in dem ein Entwurf gestellt wird; für eine gestellte Rechnung ohne Bedeutung.</param>
     /// <param name="recipient">Empfängeradresse.</param>
-    /// <param name="actor">Wer sendet – entscheidet, ob es erlaubt ist, und steht beim archivierten Beleg im Protokoll.</param>
+    /// <param name="text">Betreff und Text; ohne Angabe gilt der Vorschlag.</param>
+    /// <param name="actor">Wer sendet – entscheidet, ob es erlaubt ist, und steht im Protokoll.</param>
     /// <param name="cancellationToken">Bricht den Versand ab.</param>
-    public async Task<ServiceResult> SendInvoiceAsync(int invoiceId, EInvoiceFormat format, string? recipient, Actor actor,
+    public async Task<ServiceResult> SendInvoiceAsync(int invoiceId, EInvoiceFormat format, string? recipient, MailText? text, Actor actor,
         CancellationToken cancellationToken = default)
     {
-        // Vor dem Senden, nicht erst bei der Ablage: Eine Mail lässt sich nicht zurückholen.
+        // Alles, was am Versand scheitern könnte, vor dem Stellen: Das lässt sich nicht zurücknehmen.
         if (!actor.CanWrite)
         {
             return ServiceResult.Fail(ArchiveService.NotAllowed);
@@ -236,160 +250,79 @@ public sealed class InvoiceMailService(
             return ServiceResult.FailAt(RecipientField, "Bitte gib eine gültige Empfängeradresse ein.");
         }
 
+        if (text is { Subject: var subject } && string.IsNullOrWhiteSpace(subject))
+        {
+            return ServiceResult.FailAt(SubjectField, "Bitte gib einen Betreff ein.");
+        }
+
+        if (text is { Body: var body } && string.IsNullOrWhiteSpace(body))
+        {
+            return ServiceResult.FailAt(BodyField, "Bitte gib einen Text ein.");
+        }
+
         var settings = await smtpSettings.LoadAsync(cancellationToken);
         if (settings is null)
         {
             return ServiceResult.Fail("Richte zuerst den Versand ein (Einstellungen → Versand).");
         }
 
+        SmtpConnectionSettings connection;
+        try
+        {
+            connection = smtpSettings.ToConnection(settings);
+        }
+        catch (MailSendException ex)
+        {
+            return ServiceResult.Fail(ex.Message);
+        }
+
         var invoice = await invoices.GetAsync(invoiceId, cancellationToken);
         if (invoice is null)
         {
-            return ServiceResult.Fail("Diese Rechnung gibt es nicht mehr.");
+            return ServiceResult.Fail(InvoiceService.Gone);
         }
 
-        if (!invoice.IsLocked && invoice.LacksExemptionReason)
+        var wasDraft = !invoice.IsLocked;
+        var ready = wasDraft ? await issuer.IssueAsync(invoiceId, format, actor, cancellationToken) : await issuer.ArchiveLaterAsync(invoiceId, actor, cancellationToken);
+        if (!ready.Succeeded)
         {
-            return ServiceResult.Fail("Für die Positionen mit 0 % Umsatzsteuer fehlt der Befreiungsgrund. Bearbeite die Rechnung und speichere sie, bevor du sie sendest.");
+            return ready;
         }
 
-        var values = new MailTemplateValues(
-            invoice.Number,
-            invoice.CustomerName,
-            GermanFormat.Money(invoice.GrandTotal, invoice.Currency),
-            invoice.DueDate is { } due ? GermanFormat.Date(due) : null,
-            invoice.Seller.Name);
-        GeneratedFile file;
+        GeneratedFile? file;
         try
         {
-            // Erneut senden im selben Format: genau die Datei aus dem Archiv, die der Kunde schon bekommen hat – nicht eine
-            // neu erzeugte, die sich in Kleinigkeiten unterscheiden könnte.
-            file = invoice.ArchiveDocumentId is { } archivedId && invoice.SentFormat == format
-                   && await archive.ReadAsync(archivedId, cancellationToken) is { } archived
-                ? new GeneratedFile(format.FileName(invoice.Number), format.ContentType(), archived.Bytes)
-                : invoices.Render(invoice, format);
-        }
-        catch (EInvoiceWriteException ex)
-        {
-            return ServiceResult.Fail(ex.Message);
+            file = await issuer.FileAsync(invoiceId, cancellationToken);
         }
         catch (ArchiveIntegrityException ex)
         {
             return ServiceResult.Fail(ex.Message);
         }
 
-        var mail = new OutgoingMail(
-            to,
-            invoice.Buyer.ContactName ?? invoice.CustomerName,
-            MailTemplate.RenderSubject(settings.SubjectTemplate, values),
-            MailTemplate.Render(settings.BodyTemplate, values),
+        if (file is null)
+        {
+            return ServiceResult.Fail("Die Datei zu dieser Rechnung liegt nicht mehr im Archiv.");
+        }
+
+        var message = text ?? InvoiceMail.Suggest(invoice.ToDocument(), settings.SubjectTemplate, settings.BodyTemplate);
+        var mail = new OutgoingMail(to, invoice.Buyer.ContactName ?? invoice.CustomerName, message.Subject.ReplaceLineEndings(" ").Trim(), message.Body,
             [new MailAttachment(file.FileName, file.ContentType, file.Content)]);
 
         string? error = null;
         try
         {
-            await sender.SendAsync(smtpSettings.ToConnection(settings), mail, cancellationToken);
+            await sender.SendAsync(connection, mail, cancellationToken);
         }
         catch (MailSendException ex)
         {
             error = ex.Message;
         }
 
-        // Ab hier ohne Abbruch: Die Mail ist raus (oder endgültig gescheitert). Schließt jemand in diesem Augenblick den
-        // Tab, müssen Versandvermerk und Ablage trotzdem entstehen – sonst ginge dieselbe Rechnung ein zweites Mal raus.
-        await RecordAttemptAsync(invoiceId, to, format, error, CancellationToken.None);
-        if (error is not null)
-        {
-            return ServiceResult.Fail(error);
-        }
-
-        var notice = await ArchiveSentFileAsync(invoice, file, to, actor, CancellationToken.None);
-        return ServiceResult.Ok(invoiceId) with { Notice = notice };
-    }
-
-    /// <summary>
-    /// Für Rechnungen, die versendet wurden, bevor es das Archiv gab, oder deren Ablage beim Versand gescheitert ist: die
-    /// Datei im versendeten Format aus den festgeschriebenen Rechnungsdaten erzeugen und ablegen.
-    /// </summary>
-    public async Task<ServiceResult> ArchiveSentAsync(int invoiceId, Actor actor, CancellationToken cancellationToken = default)
-    {
-        if (!actor.CanWrite)
-        {
-            return ServiceResult.Fail(ArchiveService.NotAllowed);
-        }
-
-        var invoice = await invoices.GetAsync(invoiceId, cancellationToken);
-        if (invoice is null || !invoice.IsLocked)
-        {
-            return ServiceResult.Fail("Diese Rechnung ist nicht versendet.");
-        }
-
-        if (invoice.ArchiveDocumentId is not null)
-        {
-            return ServiceResult.Ok(invoiceId);
-        }
-
-        GeneratedFile file;
-        try
-        {
-            file = invoices.Render(invoice, invoice.SentFormat ?? invoice.PreferredFormat);
-        }
-        catch (EInvoiceWriteException ex)
-        {
-            return ServiceResult.Fail(ex.Message);
-        }
-
-        try
-        {
-            var result = await archive.ArchiveAsync(
-                new ArchiveUpload(file.FileName, file.Content, ArchiveSource.Dispatch,
-                    $"Rechnung {invoice.Number} an {invoice.SentTo}, nachträglich aus den Rechnungsdaten erzeugt", ArchiveDirection.Outgoing),
-                actor, cancellationToken);
-            if (result.Outcome == ArchiveOutcome.Rejected || result.DocumentId is not { } documentId)
-            {
-                return ServiceResult.Fail(result.Message ?? "Die Datei ließ sich nicht archivieren.");
-            }
-
-            await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
-            await db.Invoices.Where(i => i.Id == invoiceId).ExecuteUpdateAsync(update => update.SetProperty(i => i.ArchiveDocumentId, documentId), cancellationToken);
-            return ServiceResult.Ok(invoiceId);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or DbUpdateException or InvalidOperationException
-                                       or Microsoft.Data.Sqlite.SqliteException)
-        {
-            logger.LogError(ex, "Versendete Rechnung {InvoiceId} ließ sich nicht archivieren", invoiceId);
-            return ServiceResult.Fail("Die Datei ließ sich nicht archivieren.");
-        }
-    }
-
-    /// <summary>
-    /// Legt genau die versendete Datei ins Archiv – nicht eine später neu erzeugte. Scheitert das, bleibt die Rechnung
-    /// versendet; die Seite sagt dann, was zu tun ist.
-    /// </summary>
-    private async Task<string?> ArchiveSentFileAsync(Invoice invoice, GeneratedFile file, string recipient, Actor actor, CancellationToken cancellationToken)
-    {
-        const string manual = "Hole das auf dieser Seite mit „Archivieren“ nach.";
-        try
-        {
-            var result = await archive.ArchiveAsync(
-                new ArchiveUpload(file.FileName, file.Content, ArchiveSource.Dispatch, $"Rechnung {invoice.Number} an {recipient}", ArchiveDirection.Outgoing),
-                actor, cancellationToken);
-            if (result.Outcome == ArchiveOutcome.Rejected || result.DocumentId is not { } documentId)
-            {
-                logger.LogError("Versendete Rechnung {InvoiceId} wurde nicht archiviert: {Reason}", invoice.Id, result.Message);
-                return $"Die Rechnung ist versendet, wurde aber nicht archiviert: {result.Message} {manual}";
-            }
-
-            await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
-            await db.Invoices.Where(i => i.Id == invoice.Id).ExecuteUpdateAsync(update => update.SetProperty(i => i.ArchiveDocumentId, documentId), cancellationToken);
-            return null;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or DbUpdateException or InvalidOperationException
-                                       or Microsoft.Data.Sqlite.SqliteException)
-        {
-            logger.LogError(ex, "Versendete Rechnung {InvoiceId} ließ sich nicht archivieren", invoice.Id);
-            return $"Die Rechnung ist versendet, ließ sich aber nicht archivieren. {manual}";
-        }
+        // Ab hier ohne Abbruch: Die Mail ist raus (oder endgültig gescheitert). Schließt jemand in diesem Augenblick den Tab,
+        // muss der Versandvermerk trotzdem entstehen – sonst ginge dieselbe Rechnung ein zweites Mal raus.
+        await RecordAttemptAsync(invoiceId, to, error, actor);
+        return error is null ? ServiceResult.Ok(invoiceId) with { Notice = ready.Notice }
+            : ServiceResult.Fail(wasDraft ? $"Die Rechnung ist gestellt, die E-Mail ging aber nicht raus. {error}" : error);
     }
 
     /// <summary>
@@ -431,25 +364,44 @@ public sealed class InvoiceMailService(
         }
     }
 
-    private async Task RecordAttemptAsync(int invoiceId, string recipient, EInvoiceFormat format, string? error, CancellationToken cancellationToken)
+    private async Task RecordAttemptAsync(int invoiceId, string recipient, string? error, Actor actor)
     {
-        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
-        var invoice = await db.Invoices.FirstOrDefaultAsync(i => i.Id == invoiceId, cancellationToken);
-        if (invoice is null)
+        await using var db = await dbFactory.CreateDbContextAsync();
+        var now = time.GetUtcNow().UtcDateTime;
+        var invoice = db.Invoices.Where(i => i.Id == invoiceId);
+        if (error is not null)
         {
+            await invoice.ExecuteUpdateAsync(update => update.SetProperty(i => i.LastMailAttemptAt, now).SetProperty(i => i.LastMailError, error));
             return;
         }
 
-        var now = time.GetUtcNow().UtcDateTime;
-        invoice.LastMailAttemptAt = now;
-        invoice.LastMailError = error;
-        if (error is null)
-        {
-            invoice.SentAt = now;
-            invoice.SentTo = recipient;
-            invoice.SentFormat = format;
-        }
+        await invoice.ExecuteUpdateAsync(update => update.SetProperty(i => i.LastMailAttemptAt, now).SetProperty(i => i.LastMailError, (string?)null)
+            .SetProperty(i => i.SentAt, now).SetProperty(i => i.SentTo, recipient));
+        await RecordSentAsync(invoiceId, recipient, actor);
+    }
 
-        await db.SaveChangesAsync(cancellationToken);
+    /// <summary>Wer wann an wen gesendet hat, steht beim Beleg im Protokoll. Scheitert das, ist die Mail trotzdem raus.</summary>
+    private async Task RecordSentAsync(int invoiceId, string recipient, Actor actor)
+    {
+        try
+        {
+            if (await ledger.ClockProblemAsync() is not null)
+            {
+                ledger.Defer(actor, ArchiveAction.InvoiceSent, new { recipient });
+                return;
+            }
+
+            await ledger.RunAsync(async (db, journal) =>
+            {
+                var documentId = await db.Invoices.Where(i => i.Id == invoiceId).Select(i => i.ArchiveDocumentId).FirstOrDefaultAsync();
+                var document = await db.ArchiveDocuments.AsNoTracking().FirstAsync(d => d.Id == documentId);
+                await journal.AppendAsync(actor, ArchiveAction.InvoiceSent, document, new { recipient }, CancellationToken.None);
+                return true;
+            });
+        }
+        catch (Exception ex) when (ex is DbUpdateException or InvalidOperationException or ArchiveClockException or Microsoft.Data.Sqlite.SqliteException)
+        {
+            logger.LogError(ex, "Der Versand von Rechnung {InvoiceId} ließ sich nicht im Protokoll festhalten", invoiceId);
+        }
     }
 }
