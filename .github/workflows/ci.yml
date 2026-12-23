@@ -343,9 +343,9 @@ jobs:
           Rename-Item $data RechnungsWerk-alt
           Invoke-Setup $new
           $backup = $env:RECHNUNGSWERK_BACKUP_FOLDER
-          $restore = (Select-String "$backup\LIESMICH.txt" -SimpleMatch 'RechnungsWerk.exe" --wiederherstellen').Line.Trim()
+          $restore = (Select-String -Path "$backup\LIESMICH.txt" -SimpleMatch 'RechnungsWerk.exe" --wiederherstellen').Line.Trim()
           Invoke-Line $restore.Replace('X:\Pfad\zu\dieser\Sicherung', $backup)
-          $reset = (Select-String docs\windows.md -SimpleMatch 'RechnungsWerk.exe" --admin-passwort').Line.Trim()
+          $reset = (Select-String -Path docs\windows.md -SimpleMatch 'RechnungsWerk.exe" --admin-passwort').Line.Trim()
           $answer = Invoke-Line $reset.Replace('deine@adresse.de', 'kim.muster@example.org')
           $env:RECHNUNGSWERK_ONE_TIME_PASSWORD = ($answer | Select-String '^Einmal-Passwort: (.+)$').Matches[0].Groups[1].Value
           $running = Start-Program
