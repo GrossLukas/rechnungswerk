@@ -294,6 +294,110 @@ public sealed class InvoiceServiceTests
         InvoiceScenario.Refused(await scenario.Invoices.SetPaidAsync(id, InvoiceScenario.Today, ArchiveTestHost.Accountant, ct));
     }
 
+    private static readonly DateOnly November = new(2026, 11, 30);
+    private static readonly DateOnly DecemberStart = new(2026, 12, 14);
+    private static readonly DateOnly DecemberEnd = new(2026, 12, 18);
+
+    /// <summary>Zwei Leistungen aus verschiedenen Monaten: eine an einem Tag, eine über fünf Tage.</summary>
+    private static void TwoMonths(InvoiceForm form)
+    {
+        form.ServiceMode = ServiceDateMode.PerLine;
+        form.Lines[0].ServicePeriodStart = November;
+        form.Lines.Add(new InvoiceLineForm { Name = "Wartung", UnitPrice = 50m, ServicePeriodStart = DecemberStart, ServicePeriodEnd = DecemberEnd });
+    }
+
+    private static IEnumerable<(DateOnly?, DateOnly?)> Times(Invoice invoice) => invoice.Lines.OrderBy(l => l.Position).Select(l => (l.ServicePeriodStart, l.ServicePeriodEnd));
+
+    [Fact]
+    public async Task Service_dates_of_the_lines_frame_the_whole_invoice()
+    {
+        using var scenario = await InvoiceScenario.CreateAsync();
+        var ct = TestContext.Current.CancellationToken;
+        (DateOnly?, DateOnly?)[] expected = [(November, November), (DecemberStart, DecemberEnd)];
+
+        var id = await scenario.DraftAsync(TwoMonths);
+
+        var draft = await scenario.GetAsync(id);
+        Assert.Equal(expected, Times(draft));
+        Assert.Equal((null, November, DecemberEnd), (draft.DeliveryDate, draft.ServicePeriodStart, draft.ServicePeriodEnd));
+
+        // Beim Bearbeiten steht wieder da, was eingetragen war: ein einzelner Tag ohne Ende.
+        var form = (await scenario.Invoices.EditFormAsync(id, ct))!;
+        Assert.Equal((ServiceDateMode.PerLine, November, null), (form.ServiceMode, form.Lines[0].ServicePeriodStart, form.Lines[0].ServicePeriodEnd));
+        Assert.Equal((DecemberStart, DecemberEnd), (form.Lines[1].ServicePeriodStart, form.Lines[1].ServicePeriodEnd));
+
+        InvoiceScenario.Succeed(await scenario.IssueAsync(id, EInvoiceFormat.ZugferdPdf));
+        var file = await scenario.FileViewAsync(id);
+        Assert.Equal((November, DecemberEnd), (file.PeriodStart, file.PeriodEnd));
+        Assert.Equal(expected, file.Lines.Select(l => (l.PeriodStart, l.PeriodEnd)));
+
+        // Ein Storno nennt dieselben Zeiten.
+        var cancellation = await scenario.GetAsync(InvoiceScenario.Succeed(await scenario.Issuer.CancelAsync(id, null, ArchiveTestHost.Accountant, ct)));
+        Assert.Equal(expected, Times(cancellation));
+        Assert.Equal((November, DecemberEnd), (cancellation.ServicePeriodStart, cancellation.ServicePeriodEnd));
+    }
+
+    [Fact]
+    public async Task A_credit_note_names_the_time_of_what_it_gives_back()
+    {
+        using var scenario = await InvoiceScenario.CreateAsync();
+        var ct = TestContext.Current.CancellationToken;
+        var (form, _) = await scenario.Invoices.CreditNoteFormAsync(await scenario.IssuedAsync(TwoMonths), ct);
+
+        form!.Lines.RemoveAt(1);
+        var creditNote = await scenario.GetAsync(InvoiceScenario.Succeed(await scenario.Invoices.SaveAsync(form, ArchiveTestHost.Accountant, ct)));
+
+        Assert.Equal([(November, November)], Times(creditNote));
+        Assert.Equal((November, November), (creditNote.ServicePeriodStart, creditNote.ServicePeriodEnd));
+    }
+
+    [Fact]
+    public async Task One_date_for_everything_replaces_the_dates_of_the_lines()
+    {
+        using var scenario = await InvoiceScenario.CreateAsync();
+        var ct = TestContext.Current.CancellationToken;
+        var id = await scenario.DraftAsync(TwoMonths);
+        var form = (await scenario.Invoices.EditFormAsync(id, ct))!;
+
+        (form.ServiceMode, form.DeliveryDate) = (ServiceDateMode.Date, DecemberEnd);
+        InvoiceScenario.Succeed(await scenario.Invoices.SaveAsync(form, ArchiveTestHost.Accountant, ct));
+
+        var draft = await scenario.GetAsync(id);
+        Assert.Equal((DecemberEnd, null, null), (draft.DeliveryDate, draft.ServicePeriodStart, draft.ServicePeriodEnd));
+        Assert.All(Times(draft), time => Assert.Equal((null, null), time));
+    }
+
+    /// <summary>Wer noch keine Zeit kennt, lässt sie bei einem Abschlag offen – auch an nur einer Position.</summary>
+    [Fact]
+    public async Task A_partial_invoice_may_leave_service_dates_open()
+    {
+        using var scenario = await InvoiceScenario.CreateAsync();
+
+        var some = await scenario.GetAsync(await scenario.IssuedAsync(form =>
+        {
+            TwoMonths(form);
+            (form.Kind, form.Lines[0].ServicePeriodStart) = (InvoiceKind.Partial, null);
+        }));
+        var none = await scenario.GetAsync(await scenario.IssuedAsync(form => (form.Kind, form.ServiceMode, form.DeliveryDate) = (InvoiceKind.Partial, ServiceDateMode.PerLine, null)));
+
+        Assert.Equal([(null, null), (DecemberStart, DecemberEnd)], Times(some));
+        Assert.Equal((DecemberStart, DecemberEnd), (some.ServicePeriodStart, some.ServicePeriodEnd));
+        Assert.Equal((null, null, null), (none.DeliveryDate, none.ServicePeriodStart, none.ServicePeriodEnd));
+    }
+
+    [Fact]
+    public async Task A_copy_asks_anew_when_each_service_was_rendered()
+    {
+        using var scenario = await InvoiceScenario.CreateAsync();
+        var ct = TestContext.Current.CancellationToken;
+        var id = await scenario.DraftAsync(TwoMonths);
+
+        var copy = (await scenario.Invoices.CopyFormAsync(id, (await scenario.Companies.GetAsync(ct))!, ct))!;
+
+        Assert.Equal((ServiceDateMode.Date, InvoiceScenario.Today), (copy.ServiceMode, copy.DeliveryDate));
+        Assert.All(copy.Lines, line => Assert.Equal((null, null), (line.ServicePeriodStart, line.ServicePeriodEnd)));
+    }
+
     [Fact]
     public async Task A_copy_takes_over_the_work_but_neither_dates_nor_files_nor_deductions()
     {

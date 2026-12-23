@@ -58,6 +58,7 @@ internal static class CiiInvoiceWriter
             new XElement(Ram + "BilledQuantity", new XAttribute("unitCode", line.Item.UnitCode), Number(line.Item.Quantity))),
         new XElement(Ram + "SpecifiedLineTradeSettlement",
             Tax(Ram + "ApplicableTradeTax", line.VatCategory, line.VatRate),
+            Period(line.Item.ServicePeriodStart, line.Item.ServicePeriodEnd),
             line.DiscountAmount == 0m ? null : Discount(line.Item.DiscountPercent, line.AmountBeforeDiscount, line.DiscountAmount, tax: null),
             new XElement(Ram + "SpecifiedTradeSettlementLineMonetarySummation", new XElement(Ram + "LineTotalAmount", Amount(line.NetAmount)))));
 
@@ -136,9 +137,7 @@ internal static class CiiInvoiceWriter
                     ? null
                     : Group(Ram + "PayeeSpecifiedCreditorFinancialInstitution", Line(Ram + "BICID", Compact(document.Seller.Bic)))),
             calculation.Taxes.Select(TaxBreakdown),
-            document.ServicePeriodStart is { } start && document.ServicePeriodEnd is { } end
-                ? new XElement(Ram + "BillingSpecifiedPeriod", Date(Ram + "StartDateTime", start), Date(Ram + "EndDateTime", end))
-                : null,
+            Period(document.ServicePeriodStart, document.ServicePeriodEnd),
             calculation.Discounts.Select(d => Discount(d.Percent, d.BaseAmount, d.Amount, Tax(Ram + "CategoryTradeTax", d.VatCategory, d.VatRate))),
             Group(Ram + "SpecifiedTradePaymentTerms",
                 terms is null ? null : new XElement(Ram + "Description", terms),
@@ -207,6 +206,10 @@ internal static class CiiInvoiceWriter
     private static XElement? TaxRegistration(string? number, string scheme) => number is null
         ? null
         : new XElement(Ram + "SpecifiedTaxRegistration", new XElement(Ram + "ID", new XAttribute("schemeID", scheme), number));
+
+    private static XElement? Period(DateOnly? start, DateOnly? end) => start is null || end is null
+        ? null
+        : new XElement(Ram + "BillingSpecifiedPeriod", Date(Ram + "StartDateTime", start), Date(Ram + "EndDateTime", end));
 
     private static XElement? Date(XName name, DateOnly? date) => date is not { } day
         ? null

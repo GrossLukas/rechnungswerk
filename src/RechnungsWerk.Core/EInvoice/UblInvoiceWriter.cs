@@ -35,9 +35,7 @@ internal static class UblInvoiceWriter
             InvoiceTexts.Notes(document).Select(note => Block(Cbc + "Note", note)),
             new XElement(Cbc + "DocumentCurrencyCode", document.Currency),
             Line(Cbc + "BuyerReference", document.RequiredBuyerReference),
-            document.ServicePeriodStart is { } start && document.ServicePeriodEnd is { } end
-                ? new XElement(Cac + "InvoicePeriod", Date(Cbc + "StartDate", start), Date(Cbc + "EndDate", end))
-                : null,
+            Period(document.ServicePeriodStart, document.ServicePeriodEnd),
             Group(Cac + "OrderReference", Line(Cbc + "ID", document.OrderReference)),
             InvoiceFields.PrecedingInvoices(document).Select(r => new XElement(Cac + "BillingReference",
                 new XElement(Cac + "InvoiceDocumentReference", Line(Cbc + "ID", r.Number), Date(Cbc + "IssueDate", r.IssueDate)))),
@@ -170,6 +168,7 @@ internal static class UblInvoiceWriter
         new XElement(Cbc + "ID", line.Position.ToString(CultureInfo.InvariantCulture)),
         new XElement(Cbc + (isCreditNote ? "CreditedQuantity" : "InvoicedQuantity"), new XAttribute("unitCode", line.Item.UnitCode), Number(line.Item.Quantity)),
         Money(Cbc + "LineExtensionAmount", line.NetAmount, currency),
+        Period(line.Item.ServicePeriodStart, line.Item.ServicePeriodEnd),
         line.DiscountAmount == 0m ? null : Discount(line.Item.DiscountPercent, line.AmountBeforeDiscount, line.DiscountAmount, currency, tax: null),
         new XElement(Cac + "Item",
             Block(Cbc + "Description", line.Item.Description),
@@ -207,6 +206,9 @@ internal static class UblInvoiceWriter
             new XElement(Cac + "TaxScheme", new XElement(Cbc + "ID", scheme)));
 
     private static XElement Money(XName name, decimal amount, string currency) => new(name, new XAttribute("currencyID", currency), Amount(amount));
+
+    private static XElement? Period(DateOnly? start, DateOnly? end) =>
+        start is null || end is null ? null : new XElement(Cac + "InvoicePeriod", Date(Cbc + "StartDate", start), Date(Cbc + "EndDate", end));
 
     private static XElement? Date(XName name, DateOnly? date) =>
         date is { } day ? new XElement(name, day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)) : null;

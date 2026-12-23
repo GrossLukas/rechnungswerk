@@ -930,6 +930,12 @@ namespace RechnungsWerk.Web.Data.Migrations
                     b.Property<decimal>("Quantity")
                         .HasColumnType("TEXT");
 
+                    b.Property<DateOnly?>("ServicePeriodEnd")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateOnly?>("ServicePeriodStart")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("UnitCode")
                         .IsRequired()
                         .HasColumnType("TEXT");

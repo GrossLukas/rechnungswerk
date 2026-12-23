@@ -178,4 +178,15 @@ public sealed class EInvoiceRoundTripTests
 
         Assert.Equal(expected, (await OfficialInvoiceTests.RenderAsync(view)).Contains(" Zahlung ", StringComparison.Ordinal));
     }
+
+    [Fact]
+    public async Task The_viewer_tells_a_single_day_from_a_period()
+    {
+        var view = reader.Read(writer.Write(TestInvoices.BusinessCases["Leistungszeit je Position"], EInvoiceFormat.XRechnungUbl)).View;
+
+        var text = await OfficialInvoiceTests.RenderAsync(view);
+
+        Assert.Contains("Leistungszeitraum: 12.10.2026 – 14.10.2026", text, StringComparison.Ordinal);
+        Assert.Contains("Leistungsdatum: 02.11.2026", text, StringComparison.Ordinal);
+    }
 }

@@ -492,6 +492,8 @@ public sealed class InvoiceIssueService(
                 DiscountPercent = l.DiscountPercent,
                 VatCategory = l.VatCategory,
                 VatRate = l.VatRate,
+                ServicePeriodStart = l.ServicePeriodStart,
+                ServicePeriodEnd = l.ServicePeriodEnd,
             }).ToList(),
         };
         cancellation.UpdateTotals();

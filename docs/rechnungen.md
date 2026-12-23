@@ -37,6 +37,10 @@ einzelne Anbieter verlangen, steht im [README](../README.md#e-mail-versand); fü
 5. Klick auf **Rechnung stellen**, wähl das Format und wie sie zum Kunden kommt: per E-Mail von hier, oder du
    verschickst sie selbst.
 
+Wann du geleistet hast, gehört auf jede Rechnung – auch wenn es der Tag der Rechnung war. Gilt für alles derselbe Tag oder
+Zeitraum, trägst du ihn einmal ein. Rechnest du Leistungen aus verschiedenen Monaten zusammen ab, wähl unter **Leistung**
+die Einstellung **je Position**: Dann nennt jede Position ihre eigene Zeit.
+
 Beim Stellen prüft RechnungsWerk die Rechnung noch einmal, legt die fertige Datei ins [Archiv](archiv.md) und schreibt
 die Rechnung fest. Ab da gibt es genau eine Datei, und nur sie geht an den Kunden. Ändern oder löschen lässt sie sich
 nicht mehr – ein Fehler wird mit Gutschrift oder Storno berichtigt.

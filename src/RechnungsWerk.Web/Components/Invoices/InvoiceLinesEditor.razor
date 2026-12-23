@@ -1,7 +1,7 @@
 @inherits PageBase
 @* Positionen, Rabatt und Summen im Rechnungseditor. *@
 @{ var calculation = Calculate(); }
-<section class="lines @(SmallBusiness ? "no-vat" : null) @(showDiscounts ? "has-discount" : null)" aria-label="Positionen">
+<section class="lines @(SmallBusiness ? "no-vat" : null) @(showDiscounts ? "has-discount" : null) @(HasServiceDates ? "has-dates" : null)" aria-label="Positionen">
     <div class="lines-head" aria-hidden="true">
         <span>Position</span>
         <span class="num over-field">Menge</span>
@@ -29,6 +29,13 @@
                     <label class="@Marked(index, nameof(InvoiceLineForm.Name))"><span class="line-label">Bezeichnung</span><InputText @bind-Value="line.Name" placeholder="Bezeichnung" /></label>
                     <label class="@Marked(index, nameof(InvoiceLineForm.Description))"><span class="line-label">Beschreibung</span><InputTextArea @bind-Value="line.Description" placeholder="Beschreibung" class="line-desc-input" rows="1" /></label>
                 </div>
+                @if (HasServiceDates)
+                {
+                    <div class="line-dates">
+                        <label class="@Marked(index, nameof(InvoiceLineForm.ServicePeriodStart))"><span>@(line.ServicePeriodEnd is null ? "Leistung am" : "Leistung von")</span><InputDate @bind-Value="line.ServicePeriodStart" ParsingErrorMessage="Bitte gib ein Datum ein." /></label>
+                        <label class="@Marked(index, nameof(InvoiceLineForm.ServicePeriodEnd))"><span>bis</span><InputDate @bind-Value="line.ServicePeriodEnd" aria-label="Leistung bis" ParsingErrorMessage="Bitte gib ein Datum ein." /></label>
+                    </div>
+                }
                 <label class="line-cell @Marked(index, nameof(InvoiceLineForm.Quantity))"><span class="line-label">Menge</span><DecimalInput @bind-Value="line.Quantity" DisplayName="Menge" class="num" /></label>
                 <label class="line-cell @Marked(index, nameof(InvoiceLineForm.UnitCode))"><span class="line-label">Einheit</span><InputSelect @bind-Value="line.UnitCode">
                     @foreach (var (unitCode, unitLabel) in UnitCodes.Common)
@@ -60,6 +67,8 @@
                 <ValidationMessage For="() => line.Quantity" />
                 <ValidationMessage For="() => line.UnitPrice" />
                 <ValidationMessage For="() => line.DiscountPercent" />
+                <ValidationMessage For="() => line.ServicePeriodStart" />
+                <ValidationMessage For="() => line.ServicePeriodEnd" />
             </li>
         }
     </ol>
@@ -160,6 +169,8 @@
     /// <summary>„Netto“ steht nur da, wo auf den Preis noch Umsatzsteuer kommen kann.</summary>
     private string PriceLabel(IEnumerable<InvoiceLineForm> lines) => SmallBusiness || lines.Any(l => l.Tax.IsMarginScheme()) ? "Preis" : "Preis netto";
 
+    private bool HasServiceDates => Form.ServiceMode == ServiceDateMode.PerLine;
+
     private string? DiscountError => Result?.ErrorFor(nameof(InvoiceForm.DiscountPercent));
 
     protected override void OnInitialized() => showDiscounts = Form.DiscountPercent != 0m || Form.Lines.Any(l => l.DiscountPercent != 0m);
@@ -180,8 +191,7 @@
 
     private void AddLine()
     {
-        // Wer eben § 13b gewählt hat, braucht es in aller Regel auch für die nächste Zeile.
-        Form.Lines.Add(new InvoiceLineForm { Tax = Form.Lines.LastOrDefault()?.Tax ?? TaxChoice.Full });
+        Form.AddLine();
         FocusAfterRender(".lines-list > li:last-child input");
     }
 
@@ -235,13 +245,7 @@
 
     private void AddArticle(Article article)
     {
-        // Eine leere Startposition ersetzen statt eine zweite anzuhängen.
-        if (Form.Lines is [{ Name: "" or null, UnitPrice: 0 }])
-        {
-            Form.Lines.Clear();
-        }
-
-        Form.Lines.Add(InvoiceLineForm.FromArticle(article));
+        Form.AddArticle(article);
         articleMenuOpen = false;
         // Zurück an den Knopf – so lassen sich mehrere Artikel nacheinander übernehmen.
         FocusAfterRender(".article-toggle");

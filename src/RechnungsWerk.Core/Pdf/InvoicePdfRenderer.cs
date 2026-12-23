@@ -253,9 +253,7 @@ public sealed class InvoicePdfRenderer
                 rows.Add(("vom", GermanFormat.Date(original.IssueDate)));
             }
 
-            rows.Add(doc is { ServicePeriodStart: { } start, ServicePeriodEnd: { } end }
-                ? ("Leistungszeitraum", GermanFormat.Period(start, end))
-                : ("Leistungsdatum", GermanFormat.Date(doc.DeliveryDate)));
+            rows.Add(InvoiceTexts.ServiceDate(doc.ServicePeriodStart ?? doc.DeliveryDate, doc.ServicePeriodEnd ?? doc.DeliveryDate));
             rows.Add(("Kundennummer", doc.Buyer.CustomerNumber));
             rows.Add(("Unsere Lieferantennr.", doc.Buyer.SupplierNumber));
             rows.Add(string.IsNullOrWhiteSpace(doc.Buyer.LeitwegId) ? ("Ihre Referenz", doc.BuyerReference) : ("Leitweg-ID", doc.Buyer.LeitwegId));
@@ -372,6 +370,12 @@ public sealed class InvoicePdfRenderer
                 var descriptionLines = string.IsNullOrWhiteSpace(line.Item.Description)
                     ? []
                     : Wrap(line.Item.Description.Trim(), descriptionFont, ColNameWidth).ToList();
+                if (line.Item is { ServicePeriodStart: { } start, ServicePeriodEnd: { } end })
+                {
+                    var (label, value) = InvoiceTexts.ServiceDate(start, end);
+                    descriptionLines.AddRange(Wrap($"{label}: {value}", descriptionFont, ColNameWidth));
+                }
+
                 if (line.DiscountAmount != 0m)
                 {
                     descriptionLines.AddRange(Wrap($"abzüglich {GermanFormat.Percent(line.Item.DiscountPercent)} Rabatt: {Money(-line.DiscountAmount)}",

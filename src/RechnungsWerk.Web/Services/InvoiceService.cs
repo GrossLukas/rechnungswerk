@@ -206,6 +206,7 @@ public sealed class InvoiceService(IDbContextFactory<AppDbContext> dbFactory, Ar
         form.DeliveryDate = form.Kind == InvoiceKind.Partial ? null : fresh.DeliveryDate;
         form.ServicePeriodStart = null;
         form.ServicePeriodEnd = null;
+        form.Lines.ForEach(l => (l.ServicePeriodStart, l.ServicePeriodEnd) = (null, null));
         form.DueDate = fresh.DueDate;
         if (form is { Kind: InvoiceKind.Final, CustomerId: { } customerId })
         {
@@ -599,15 +600,20 @@ public sealed class InvoiceService(IDbContextFactory<AppDbContext> dbFactory, Ar
 
     private static void Apply(InvoiceForm form, Invoice invoice, SaveContext context, DateTime now)
     {
-        var usesPeriod = form.ServiceMode == ServiceDateMode.Period;
+        var items = form.ToItems(context.IsSmallBusiness).ToList();
         invoice.Kind = form.Kind;
         invoice.CorrectedInvoiceId = context.Original?.Id;
         invoice.CorrectedInvoice = context.Original is { } original ? new InvoiceReference(original.Number, original.IssueDate) : null;
         invoice.Prepayments = context.Partials.SelectMany(p => p.Deduction).ToList();
         invoice.IssueDate = form.IssueDate;
-        invoice.DeliveryDate = usesPeriod ? null : form.DeliveryDate;
-        invoice.ServicePeriodStart = usesPeriod ? form.ServicePeriodStart : null;
-        invoice.ServicePeriodEnd = usesPeriod ? form.ServicePeriodEnd : null;
+        (invoice.DeliveryDate, invoice.ServicePeriodStart, invoice.ServicePeriodEnd) = form.ServiceMode switch
+        {
+            ServiceDateMode.Date => (form.DeliveryDate, (DateOnly?)null, (DateOnly?)null),
+            ServiceDateMode.Period => (null, form.ServicePeriodStart, form.ServicePeriodEnd),
+            // Der Zeitraum der Rechnung umfasst die der Positionen: Manche Programme lesen nur ihn, und bei Lieferungen in ein
+            // anderes EU-Land verlangt ihn die Norm (BR-IC-11).
+            _ => (null, items.Min(i => i.ServicePeriodStart), items.Max(i => i.ServicePeriodEnd)),
+        };
         invoice.DueDate = form.AsksForPayment ? form.DueDate : null;
         invoice.PaymentMethod = form.Kind.IsCorrection() ? PaymentMethod.Transfer : form.PaymentMethod;
         invoice.PaymentTerms = FormRules.Clean(form.PaymentTerms);
@@ -627,7 +633,7 @@ public sealed class InvoiceService(IDbContextFactory<AppDbContext> dbFactory, Ar
         invoice.Seller = context.Seller;
         invoice.Buyer = context.Buyer;
         invoice.UpdatedAt = now;
-        invoice.Lines = form.ToItems(context.IsSmallBusiness)
+        invoice.Lines = items
             .Select((item, index) => new InvoiceLine
             {
                 Position = index + 1,
@@ -639,6 +645,8 @@ public sealed class InvoiceService(IDbContextFactory<AppDbContext> dbFactory, Ar
                 DiscountPercent = item.DiscountPercent,
                 VatCategory = item.VatCategory,
                 VatRate = item.VatRate,
+                ServicePeriodStart = item.ServicePeriodStart,
+                ServicePeriodEnd = item.ServicePeriodEnd,
             })
             .ToList();
         ApplyFiles(form.Files, invoice);

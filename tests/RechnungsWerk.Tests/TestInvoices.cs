@@ -97,12 +97,41 @@ internal static class TestInvoices
         var refund = plain with { Kind = InvoiceKind.CreditNote, CorrectedInvoice = original, DueDate = null, PaymentTerms = null, Lines = [goods with { Quantity = 20m }] };
         var car = new InvoiceLineItem { Name = "Gebrauchtwagen, Erstzulassung 2019", Quantity = 1m, UnitPrice = 8900m, VatCategory = VatCategory.MarginUsedGoods };
         var partial = new Prepayment("2026-0701", new DateOnly(2026, 8, 3), 400m, 76m);
+        var october = service with { DiscountPercent = 5m, ServicePeriodStart = new DateOnly(2026, 10, 12), ServicePeriodEnd = new DateOnly(2026, 10, 14) };
+        var november = goods with { ServicePeriodStart = new DateOnly(2026, 11, 2), ServicePeriodEnd = new DateOnly(2026, 11, 2) };
 
         return new Dictionary<string, InvoiceDocument>
         {
             ["Behörde"] = Sample(),
             ["Kleinunternehmer"] = Sample(smallBusiness: true),
             ["Leistungszeitraum"] = WithServicePeriod(),
+            ["Leistungszeit je Position"] = plain with
+            {
+                DeliveryDate = null,
+                ServicePeriodStart = october.ServicePeriodStart,
+                ServicePeriodEnd = november.ServicePeriodEnd,
+                DiscountPercent = 2m,
+                Lines = [october, november],
+            },
+            ["Lieferungen in die EU an mehreren Tagen"] = plain with
+            {
+                Buyer = austria,
+                DeliveryDate = null,
+                ServicePeriodStart = october.ServicePeriodStart,
+                ServicePeriodEnd = november.ServicePeriodEnd,
+                Lines =
+                [
+                    november with { VatCategory = VatCategory.IntraCommunity },
+                    goods with { VatCategory = VatCategory.IntraCommunity, ServicePeriodStart = october.ServicePeriodStart, ServicePeriodEnd = october.ServicePeriodEnd },
+                ],
+            },
+            ["Gutschrift mit Leistungszeit je Position"] = refund with
+            {
+                DeliveryDate = null,
+                ServicePeriodStart = november.ServicePeriodStart,
+                ServicePeriodEnd = november.ServicePeriodEnd,
+                Lines = [november with { Quantity = 20m, DiscountPercent = 5m }],
+            },
             ["Rabatte"] = Sample() with
             {
                 DiscountPercent = 3m,

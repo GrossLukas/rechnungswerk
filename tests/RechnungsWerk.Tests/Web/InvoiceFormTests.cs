@@ -102,6 +102,108 @@ public sealed class InvoiceFormTests
         Assert.Empty(Fields(f => f.Lines.Add(new InvoiceLineForm { Name = "Rückgabe", Quantity = -1m, UnitPrice = 20m })));
     }
 
+    private static readonly Article Lath = new() { Name = "Dachlatte", UnitPrice = 1.5m, UnitCode = "MTR", VatCategory = VatCategory.Standard, VatRate = 19m };
+
+    private static DateOnly Day(int day) => new(2026, 12, day);
+
+    private static IEnumerable<(DateOnly? Start, DateOnly? End)> Times(InvoiceForm form) => form.Lines.Select(l => (l.ServicePeriodStart, l.ServicePeriodEnd));
+
+    [Fact]
+    public void Every_line_can_have_its_own_service_date()
+    {
+        static List<string?> PerLine(Action<InvoiceForm> change) => Fields(form =>
+        {
+            (form.ServiceMode, form.DeliveryDate, form.Lines[0].ServicePeriodStart) = (ServiceDateMode.PerLine, null, Day(3));
+            change(form);
+        });
+
+        Assert.Empty(PerLine(_ => { }));
+        Assert.Empty(PerLine(f => f.Lines[0].ServicePeriodEnd = Day(5)));
+        Assert.Equal(["Lines[0].ServicePeriodStart"], PerLine(f => f.Lines[0].ServicePeriodStart = null));
+        Assert.Equal(["Lines[1].ServicePeriodStart"], PerLine(f => f.Lines.Add(new InvoiceLineForm { Name = "Anfahrt" })));
+        Assert.Equal(["Lines[0].ServicePeriodEnd"], PerLine(f => f.Lines[0].ServicePeriodEnd = Day(2)));
+        // Bei einem Abschlag darf die Zeit fehlen – ein Ende ohne Beginn sagt aber nichts.
+        Assert.Empty(PerLine(f => (f.Kind, f.Lines[0].ServicePeriodStart) = (InvoiceKind.Partial, null)));
+        Assert.Equal(["Lines[0].ServicePeriodStart"], PerLine(f => (f.Kind, f.Lines[0].ServicePeriodStart, f.Lines[0].ServicePeriodEnd) = (InvoiceKind.Partial, null, Day(5))));
+        // Gilt eine Zeit für alles, zählt nicht mehr, was an den Positionen stand.
+        Assert.Empty(PerLine(f => (f.ServiceMode, f.DeliveryDate, f.Lines[0].ServicePeriodEnd) = (ServiceDateMode.Date, Day(3), Day(2))));
+    }
+
+    [Fact]
+    public void Lines_start_with_the_service_date_of_the_whole_invoice()
+    {
+        var form = Valid();
+        form.Lines.Add(new InvoiceLineForm { Name = "Anfahrt", ServicePeriodStart = Day(20) });
+
+        form.ChangeServiceMode(ServiceDateMode.PerLine);
+        Assert.Equal([(Day(22), null), (Day(20), null)], Times(form));
+
+        (form.ServiceMode, form.ServicePeriodStart, form.ServicePeriodEnd) = (ServiceDateMode.Period, Day(1), Day(15));
+        form.Lines[0].ServicePeriodStart = null;
+        form.ChangeServiceMode(ServiceDateMode.PerLine);
+        Assert.Equal([(Day(1), Day(15)), (Day(20), null)], Times(form));
+    }
+
+    [Fact]
+    public void A_new_line_continues_with_the_last_service_date()
+    {
+        var form = Valid();
+        form.Lines[0].Tax = TaxChoice.ReverseCharge;
+        form.AddLine();
+        form.ChangeServiceMode(ServiceDateMode.PerLine);
+        (form.Lines[1].ServicePeriodStart, form.Lines[1].ServicePeriodEnd) = (Day(3), Day(4));
+
+        form.AddLine();
+        form.AddArticle(Lath);
+
+        Assert.Equal([(Day(22), null), (Day(3), Day(4)), (Day(3), Day(4)), (Day(3), Day(4))], Times(form));
+        Assert.Equal([TaxChoice.ReverseCharge, TaxChoice.ReverseCharge, TaxChoice.ReverseCharge, TaxChoice.Full], form.Lines.Select(l => l.Tax));
+    }
+
+    /// <summary>Ein Artikel nimmt den Platz der leeren Position ein, mit der eine neue Rechnung beginnt – samt ihrer Zeit.</summary>
+    [Fact]
+    public void An_article_replaces_the_empty_line_an_invoice_starts_with()
+    {
+        var form = Valid();
+        form.Lines = [new InvoiceLineForm()];
+        form.ChangeServiceMode(ServiceDateMode.PerLine);
+
+        form.AddArticle(Lath);
+        form.AddArticle(Lath);
+
+        Assert.Equal(["Dachlatte", "Dachlatte"], form.Lines.Select(l => l.Name));
+        Assert.Equal([(Day(22), null), (Day(22), null)], Times(form));
+    }
+
+    /// <summary>Wer umschaltet, sieht die Zeitfelder der Positionen nicht mehr – ihre Meldungen dürfen dann nicht stehen bleiben.</summary>
+    [Fact]
+    public void Messages_about_the_service_date_go_with_their_fields()
+    {
+        var form = Valid();
+        form.CustomerId = null;
+        form.ServiceMode = ServiceDateMode.PerLine;
+        form.Lines[0].Name = "";
+
+        var result = ServiceResult.Fail(form.Validate(false)).Without(InvoiceForm.IsServiceDate);
+
+        Assert.Equal(["CustomerId", "Lines[0].Name"], result.Problems.Select(p => p.Field));
+        Assert.True(InvoiceForm.IsServiceDate("DeliveryDate"));
+        Assert.False(InvoiceForm.IsServiceDate("Lines"));
+    }
+
+    [Fact]
+    public void Only_the_chosen_service_dates_go_onto_the_invoice()
+    {
+        var form = Valid();
+        form.Lines[0].ServicePeriodStart = Day(1);
+
+        Assert.Null(form.ToItems(false).Single().ServicePeriodStart);
+
+        form.ChangeServiceMode(ServiceDateMode.PerLine);
+        var item = form.ToItems(false).Single();
+        Assert.Equal((Day(1), Day(1)), (item.ServicePeriodStart, item.ServicePeriodEnd));
+    }
+
     [Fact]
     public void Services_outside_the_scope_of_vat_need_their_own_invoice()
     {

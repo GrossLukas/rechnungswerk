@@ -122,28 +122,31 @@
 
     <fieldset class="choice">
         <legend class="field-label">@(form.ServiceDateIsOptional(smallBusiness) ? "Leistung (kann offen bleiben)" : "Leistung")</legend>
-        <InputRadioGroup @bind-Value="form.ServiceMode">
+        <InputRadioGroup Value="form.ServiceMode" ValueChanged="(ServiceDateMode mode) => ChangeServiceMode(mode)" ValueExpression="() => form.ServiceMode">
             <label class="check"><InputRadio Value="ServiceDateMode.Date" /><span>an einem Tag</span></label>
             <label class="check"><InputRadio Value="ServiceDateMode.Period" /><span>über einen Zeitraum</span></label>
+            <label class="check"><InputRadio Value="ServiceDateMode.PerLine" /><span>je Position</span></label>
         </InputRadioGroup>
     </fieldset>
-    <div class="field-row">
-        @if (form.ServiceMode == ServiceDateMode.Date)
-        {
+    @if (form.ServiceMode == ServiceDateMode.Date)
+    {
+        <div class="field-row">
             <Field Label="Leistungsdatum" For="() => form.DeliveryDate" Error="@Error(nameof(InvoiceForm.DeliveryDate))">
                 <InputDate @bind-Value="form.DeliveryDate" ParsingErrorMessage="Bitte gib ein Datum ein." />
             </Field>
-        }
-        else
-        {
+        </div>
+    }
+    else if (form.ServiceMode == ServiceDateMode.Period)
+    {
+        <div class="field-row">
             <Field Label="Von" For="() => form.ServicePeriodStart" Error="@Error(nameof(InvoiceForm.ServicePeriodStart))">
                 <InputDate @bind-Value="form.ServicePeriodStart" ParsingErrorMessage="Bitte gib ein Datum ein." />
             </Field>
             <Field Label="Bis" For="() => form.ServicePeriodEnd" Error="@Error(nameof(InvoiceForm.ServicePeriodEnd))">
                 <InputDate @bind-Value="form.ServicePeriodEnd" ParsingErrorMessage="Bitte gib ein Datum ein." />
             </Field>
-        }
-    </div>
+        </div>
+    }
 
     <InvoiceLinesEditor @key="form" Form="form" Articles="articles" SmallBusiness="smallBusiness" Prepaid="Prepaid" Result="result" OnLineRemoved="() => result = null" />
 
@@ -320,6 +323,12 @@
         {
             form.DeliveryDate = form.IssueDate;
         }
+    }
+
+    private void ChangeServiceMode(ServiceDateMode mode)
+    {
+        form.ChangeServiceMode(mode);
+        result = result?.Without(InvoiceForm.IsServiceDate);
     }
 
     private void ChoosePartial(int id, bool chosen)

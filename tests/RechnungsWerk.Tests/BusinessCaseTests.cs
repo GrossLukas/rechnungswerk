@@ -50,6 +50,19 @@ public sealed class BusinessCaseTests
             view.Taxes.Select(t => (t.CategoryCode, t.Rate, t.TaxableAmount, t.TaxAmount, t.ExemptionReason)));
     }
 
+    /// <summary>Einzelne Leistungen aus verschiedenen Monaten: Jede Position nennt ihren eigenen Tag oder Zeitraum.</summary>
+    [Theory]
+    [MemberData(nameof(All))]
+    public void Every_line_keeps_its_own_service_date(string name, EInvoiceFormat format)
+    {
+        var document = TestInvoices.BusinessCases[name];
+
+        var view = reader.Read(writer.Write(document, format)).View;
+
+        Assert.Equal((document.ServicePeriodStart, document.ServicePeriodEnd), (view.PeriodStart, view.PeriodEnd));
+        Assert.Equal(document.Lines.Select(l => (l.ServicePeriodStart, l.ServicePeriodEnd)), view.Lines.Select(l => (l.PeriodStart, l.PeriodEnd)));
+    }
+
     [Theory]
     [MemberData(nameof(All))]
     public void Contains_no_empty_elements(string name, EInvoiceFormat format)

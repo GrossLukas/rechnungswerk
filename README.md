@@ -27,9 +27,10 @@ Rechnungen unveränderbar archivieren, E-Rechnungen wie eingescannte Belege.
   Du siehst, ob die Rechnung gültig ist, und jeden Fehler bzw. jede Warnung mit Regel-ID, Fundstelle und einer
   kurzen deutschen Erklärung.
 - **Rechnungen schreiben** – mit Anmeldung: Rechnung, Abschlags- und Schlussrechnung, Gutschrift und Storno mit
-  fortlaufenden Nummern. Dazu Kunden, Artikel, Logo, Rabatte, Skonto, Anhänge, Leistungsdatum oder -zeitraum,
-  Überweisung oder SEPA-Lastschrift. Die Umsatzsteuer kennt neben 19 % und 7 % auch Kleinunternehmer (§ 19 UStG),
-  steuerfreie Leistungen, § 13b, Photovoltaik mit 0 %, Differenzbesteuerung (§ 25a), Lieferungen in die EU und Ausfuhren.
+  fortlaufenden Nummern. Dazu Kunden, Artikel, Logo, Rabatte, Skonto, Anhänge, Leistungsdatum oder -zeitraum für die
+  ganze Rechnung oder je Position, Überweisung oder SEPA-Lastschrift. Die Umsatzsteuer kennt neben 19 % und 7 % auch
+  Kleinunternehmer (§ 19 UStG), steuerfreie Leistungen, § 13b, Photovoltaik mit 0 %, Differenzbesteuerung (§ 25a),
+  Lieferungen in die EU und Ausfuhren.
 - **Rechnungen stellen** – in einem Schritt: RechnungsWerk prüft die Pflichtangaben und die Datei mit dem
   KoSIT-Validator, archiviert sie und schreibt die Rechnung fest. Heraus kommt **ZUGFeRD/Factur-X EN 16931** (PDF/A-3
   mit eingebettetem XML), **XRechnung 3.0 UBL** (Standard für Behörden) oder **XRechnung CII**. Verschicken kannst du

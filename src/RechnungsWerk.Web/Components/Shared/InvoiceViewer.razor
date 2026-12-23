@@ -106,7 +106,8 @@
                                 @Detail(line.Description)
                                 @if (line.PeriodStart is not null || line.PeriodEnd is not null)
                                 {
-                                    @Detail($"Zeitraum: {GermanFormat.Period(line.PeriodStart, line.PeriodEnd)}")
+                                    var (label, value) = InvoiceTexts.ServiceDate(line.PeriodStart, line.PeriodEnd);
+                                    @Detail($"{label}: {value}")
                                 }
                                 @foreach (var (label, value) in line.Details)
                                 {

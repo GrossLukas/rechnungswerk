@@ -102,6 +102,12 @@ public sealed record InvoiceLineItem
 
     /// <summary>Umsatzsteuersatz in Prozent (19 oder 7); außerhalb des Regelsteuersatzes ohne Bedeutung.</summary>
     public decimal VatRate { get; init; }
+
+    /// <summary>Erster Tag dieser Leistung (BG-26), wenn nicht alle Positionen zur selben Zeit erbracht wurden.</summary>
+    public DateOnly? ServicePeriodStart { get; init; }
+
+    /// <summary>Letzter Tag dieser Leistung; bei einem einzelnen Tag derselbe.</summary>
+    public DateOnly? ServicePeriodEnd { get; init; }
 }
 
 /// <summary>Skonto: Nachlass bei Zahlung innerhalb einer Frist ab dem Rechnungsdatum.</summary>

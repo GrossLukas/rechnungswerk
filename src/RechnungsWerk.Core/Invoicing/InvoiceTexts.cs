@@ -24,6 +24,10 @@ public static class InvoiceTexts
     public static string DefaultDirectDebitTerms(DateOnly? dueDate) =>
         dueDate is { } due ? $"Wir ziehen den Betrag am {GermanFormat.Date(due)} per SEPA-Lastschrift ein." : "Wir ziehen den Betrag per SEPA-Lastschrift ein.";
 
+    /// <summary>Wann geleistet wurde: an einem Tag oder über einen Zeitraum.</summary>
+    public static (string Label, string Value) ServiceDate(DateOnly? start, DateOnly? end) =>
+        (start == end ? "Leistungsdatum" : "Leistungszeitraum", GermanFormat.Period(start, end));
+
     /// <summary>Alle Hinweise der Rechnung (BT-22): zuerst der eigene, dann die, die sich aus den Angaben ergeben.</summary>
     public static IReadOnlyList<string> Notes(InvoiceDocument document) =>
         string.IsNullOrWhiteSpace(document.Note) ? Statements(document) : [document.Note.Trim(), .. Statements(document)];

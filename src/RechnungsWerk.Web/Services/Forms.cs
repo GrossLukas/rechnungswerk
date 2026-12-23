@@ -42,6 +42,9 @@ public sealed record ServiceResult(bool Succeeded, IReadOnlyList<FieldError> Pro
         return rest.Count == Problems.Count ? this : this with { Problems = rest };
     }
 
+    /// <summary>Ohne die Meldungen zu Feldern, auf die das zutrifft – zu sehen sind sie nicht mehr.</summary>
+    public ServiceResult Without(Func<string, bool> hidden) => this with { Problems = Problems.Where(p => p.Field is null || !hidden(p.Field)).ToList() };
+
     public static ServiceResult Ok(int? id = null) => new(true, [], id);
 
     public static ServiceResult Fail(params string[] errors) => new(false, errors.Select(e => new FieldError(null, e)).ToList());
@@ -545,10 +548,12 @@ public static class TaxChoices
     };
 }
 
+/// <summary>Wann geleistet wurde: an einem Tag, über einen Zeitraum oder an jeder Position für sich.</summary>
 public enum ServiceDateMode
 {
     Date,
     Period,
+    PerLine,
 }
 
 public sealed class InvoiceForm
@@ -643,7 +648,52 @@ public sealed class InvoiceForm
             DiscountPercent = l.DiscountPercent,
             VatCategory = smallBusiness ? VatCategory.Exempt : l.Tax.Category(),
             VatRate = smallBusiness ? 0m : l.Tax.Rate(),
+            ServicePeriodStart = ServiceMode == ServiceDateMode.PerLine ? l.ServicePeriodStart : null,
+            ServicePeriodEnd = ServiceMode == ServiceDateMode.PerLine ? l.ServicePeriodEnd ?? l.ServicePeriodStart : null,
         });
+
+    /// <summary>
+    /// Neue leere Position. Was für die letzte galt, gilt in aller Regel auch für sie: § 13b etwa oder der Tag der Leistung.
+    /// </summary>
+    public void AddLine() => Append(new InvoiceLineForm { Tax = Lines.LastOrDefault()?.Tax ?? TaxChoice.Full });
+
+    /// <summary>Position aus einem Artikel. Sie ersetzt die leere, mit der eine neue Rechnung beginnt.</summary>
+    public void AddArticle(Article article)
+    {
+        Append(InvoiceLineForm.FromArticle(article));
+        if (Lines is [{ Name: "" or null, UnitPrice: 0m }, _])
+        {
+            Lines.RemoveAt(0);
+        }
+    }
+
+    private void Append(InvoiceLineForm line)
+    {
+        if (ServiceMode == ServiceDateMode.PerLine && Lines.LastOrDefault() is { } last)
+        {
+            (line.ServicePeriodStart, line.ServicePeriodEnd) = (last.ServicePeriodStart, last.ServicePeriodEnd);
+        }
+
+        Lines.Add(line);
+    }
+
+    /// <summary>Wechselt, wo die Leistungszeit steht. Positionen ohne eigene beginnen mit der, die bisher für alle galt.</summary>
+    public void ChangeServiceMode(ServiceDateMode mode)
+    {
+        if (mode == ServiceDateMode.PerLine && ServiceMode != mode)
+        {
+            var (start, end) = ServiceMode == ServiceDateMode.Period ? (ServicePeriodStart, ServicePeriodEnd) : (DeliveryDate, null);
+            foreach (var line in Lines.Where(l => l is { ServicePeriodStart: null, ServicePeriodEnd: null }))
+            {
+                (line.ServicePeriodStart, line.ServicePeriodEnd) = (start, end);
+            }
+        }
+
+        ServiceMode = mode;
+    }
+
+    /// <summary>Geht es bei diesem Feld darum, wann geleistet wurde – für die ganze Rechnung oder eine Position?</summary>
+    public static bool IsServiceDate(string field) => field.Split('.')[^1] is nameof(DeliveryDate) or nameof(ServicePeriodStart) or nameof(ServicePeriodEnd);
 
     /// <summary>Fachliche Prüfung vor dem Speichern; jede Meldung gehört zu einem Feld (Schlüssel wie „Lines[0].Name“).</summary>
     public List<FieldError> Validate(bool smallBusiness)
@@ -656,7 +706,8 @@ public sealed class InvoiceForm
             Add(nameof(CustomerId), "Bitte wähle einen Kunden.");
         }
 
-        ValidateDates(ServiceDateIsOptional(smallBusiness), Add);
+        var serviceDateIsOptional = ServiceDateIsOptional(smallBusiness);
+        ValidateDates(serviceDateIsOptional, Add);
         ValidatePayment(Add);
         ValidateDelivery(Add);
 
@@ -668,6 +719,10 @@ public sealed class InvoiceForm
         for (var i = 0; i < Lines.Count; i++)
         {
             Lines[i].Validate($"{nameof(Lines)}[{i}].", smallBusiness, Add);
+            if (ServiceMode == ServiceDateMode.PerLine)
+            {
+                Lines[i].ValidateServiceDate($"{nameof(Lines)}[{i}].", serviceDateIsOptional, Add);
+            }
         }
 
         if (!FormRules.IsPercent(DiscountPercent))
@@ -822,7 +877,9 @@ public sealed class InvoiceForm
         CorrectedInvoiceId = invoice.CorrectedInvoiceId,
         CustomerId = invoice.CustomerId,
         IssueDate = invoice.IssueDate,
-        ServiceMode = invoice.ServicePeriodStart is not null ? ServiceDateMode.Period : ServiceDateMode.Date,
+        ServiceMode = invoice.Lines.Any(l => l.ServicePeriodStart is not null) ? ServiceDateMode.PerLine
+            : invoice.ServicePeriodStart is not null ? ServiceDateMode.Period
+            : ServiceDateMode.Date,
         DeliveryDate = invoice.DeliveryDate,
         ServicePeriodStart = invoice.ServicePeriodStart,
         ServicePeriodEnd = invoice.ServicePeriodEnd,
@@ -854,6 +911,8 @@ public sealed class InvoiceForm
             UnitPrice = Decimals.Normalize(l.UnitPrice),
             DiscountPercent = Decimals.Normalize(l.DiscountPercent),
             Tax = TaxChoices.From(l.VatCategory, l.VatRate),
+            ServicePeriodStart = l.ServicePeriodStart,
+            ServicePeriodEnd = l.ServicePeriodEnd == l.ServicePeriodStart ? null : l.ServicePeriodEnd,
         }).ToList(),
     };
 }
@@ -884,6 +943,12 @@ public sealed class InvoiceLineForm
     public decimal UnitPrice { get; set; }
     public decimal DiscountPercent { get; set; }
     public TaxChoice Tax { get; set; } = TaxChoice.Full;
+
+    /// <summary>Erster Tag der Leistung; zählt nur, wenn die Rechnung ihre Zeiten je Position nennt.</summary>
+    public DateOnly? ServicePeriodStart { get; set; }
+
+    /// <summary>Letzter Tag; leer, wenn sie an einem Tag erbracht wurde.</summary>
+    public DateOnly? ServicePeriodEnd { get; set; }
 
     internal void Validate(string prefix, bool smallBusiness, Action<string, string> add)
     {
@@ -925,6 +990,18 @@ public sealed class InvoiceLineForm
         if (!smallBusiness && !Enum.IsDefined(Tax))
         {
             add(prefix + nameof(Tax), FormRules.UnknownTax);
+        }
+    }
+
+    internal void ValidateServiceDate(string prefix, bool optional, Action<string, string> add)
+    {
+        if (ServicePeriodStart is null && (ServicePeriodEnd is not null || !optional))
+        {
+            add(prefix + nameof(ServicePeriodStart), "Bitte gib das Leistungsdatum an.");
+        }
+        else if (ServicePeriodEnd < ServicePeriodStart)
+        {
+            add(prefix + nameof(ServicePeriodEnd), "Das Ende liegt vor dem Beginn.");
         }
     }
 

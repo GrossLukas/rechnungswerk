@@ -694,8 +694,9 @@ select {
     background-position: right var(--space-3) center;
 }
 
-/* Das Feld wächst mit seinem Text, statt ihn zu verstecken. */
+/* Das Feld wächst mit seinem Text, statt ihn zu verstecken. Firefox gibt ihm sonst 1px Rand, den kein anderes Feld hat. */
 textarea {
+    margin: 0;
     min-height: 96px;
     max-height: 70vh;
     resize: vertical;
@@ -1261,6 +1262,52 @@ input[type="radio"] {
     gap: 6px;
 }
 
+/* Leistungszeiten je Position: unter den Zahlen, auf der Höhe der Beschreibung. Die Zeile darüber wächst nicht mit, wenn die
+   Beschreibung länger wird. */
+:where(.lines.has-dates) .line {
+    grid-template-rows: auto 1fr;
+    row-gap: 6px;
+}
+
+:where(.lines.has-dates) .line-texts {
+    grid-row: 1 / span 2;
+}
+
+/* „Leistung am“ steht unter der Menge, das Datum genau unter der Einheit – auch wenn daraus „Leistung von“ wird. Die Felder
+   sind so hoch wie die Beschreibung und ihre Schrift. */
+.line-dates {
+    --control-height: 34px;
+    --text-base: 14px;
+    grid-column: 2 / -2;
+    grid-row: 2;
+    display: grid;
+    grid-template-columns: subgrid;
+}
+
+.line-dates label {
+    display: grid;
+    align-items: center;
+    gap: var(--space-2);
+    font-size: 14px;
+    color: var(--color-text-secondary);
+    white-space: nowrap;
+}
+
+.line-dates label:first-child {
+    grid-column: 1 / span 2;
+    grid-template-columns: subgrid;
+}
+
+.line-dates label:last-child {
+    grid-column: 3 / -1;
+    grid-template-columns: auto 152px;
+    justify-content: start;
+}
+
+.lines.has-discount:not(.no-vat) .line-dates label:last-child {
+    grid-template-columns: auto 144px;
+}
+
 /* Leer nur eine Zeile hoch. */
 .line-texts .line-desc-input {
     min-height: 34px;
@@ -1384,6 +1431,22 @@ input[type="radio"] {
 
     .line-texts {
         grid-column: 1 / -1;
+        grid-row: auto;
+    }
+
+    .line-dates {
+        --control-height: inherit;
+        --text-base: inherit;
+        grid-column: 1 / -1;
+        grid-row: auto;
+    }
+
+    .line-dates label:nth-child(n) {
+        grid-column: auto;
+        display: flex;
+        align-items: stretch;
+        gap: 2px;
+        font-size: var(--text-sm);
     }
 
     .line-label {
@@ -1408,6 +1471,8 @@ input[type="radio"] {
     /* Entfernen steht auch hier am Ende der ersten Zeile, neben der Bezeichnung (13px hoch 1,5, dann 2px Abstand). */
     .line {
         position: relative;
+        grid-template-rows: none;
+        row-gap: var(--space-2);
     }
 
     .line-texts > label:first-child {

@@ -365,6 +365,10 @@ public sealed class InvoiceLine
     public VatCategory VatCategory { get; set; } = VatCategory.Standard;
     public decimal VatRate { get; set; }
 
+    /// <summary>Wann diese Leistung erbracht wurde, wenn es nicht für alle Positionen dasselbe ist.</summary>
+    public DateOnly? ServicePeriodStart { get; set; }
+    public DateOnly? ServicePeriodEnd { get; set; }
+
     public InvoiceLineItem ToItem() => new()
     {
         Name = Name,
@@ -375,6 +379,8 @@ public sealed class InvoiceLine
         DiscountPercent = DiscountPercent,
         VatCategory = VatCategory,
         VatRate = VatRate,
+        ServicePeriodStart = ServicePeriodStart,
+        ServicePeriodEnd = ServicePeriodEnd,
     };
 }
 

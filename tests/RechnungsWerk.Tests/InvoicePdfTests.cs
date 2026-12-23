@@ -67,6 +67,22 @@ public sealed class InvoicePdfTests
         Assert.Equal("-357,00 €", printed[printed.IndexOf("abzüglich Abschlagsrechnungen") + 1]);
     }
 
+    /// <summary>Wann geleistet wurde, muss auf der Rechnung stehen – bei verschiedenen Zeiten an jeder Position.</summary>
+    [Fact]
+    public void Every_line_prints_when_its_service_was_rendered()
+    {
+        var printed = Print(TestInvoices.BusinessCases["Leistungszeit je Position"]);
+
+        Assert.Equal("12.10.2026 – 02.11.2026", printed[printed.IndexOf("Leistungszeitraum") + 1]);
+        Assert.Single(printed, "Leistungszeitraum: 12.10.2026 – 14.10.2026");
+        Assert.Single(printed, "Leistungsdatum: 02.11.2026");
+
+        // Gilt eine Zeit für alles, steht sie nur oben – ein einzelner Tag auch dann als Datum, wenn er als Zeitraum eingetragen ist.
+        var oneDay = Print(TestInvoices.WithServicePeriod() with { ServicePeriodStart = new DateOnly(2026, 10, 31) });
+        Assert.Equal("31.10.2026", oneDay[oneDay.IndexOf("Leistungsdatum") + 1]);
+        Assert.DoesNotContain(oneDay, text => text.StartsWith("Leistungsdatum:", StringComparison.Ordinal));
+    }
+
     private static List<string> Print(InvoiceDocument document) =>
         PdfText.Of(new InvoicePdfRenderer().Render(document, InvoiceCalculator.Calculate(document)));
 }
