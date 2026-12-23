@@ -28,6 +28,10 @@ public sealed record ServiceResult(bool Succeeded, IReadOnlyList<FieldError> Pro
     public string? ErrorFor(string field) =>
         Problems.Where(p => p.Field == field).Select(p => p.Message).FirstOrDefault();
 
+    /// <summary>Ohne die Meldungen zu diesem Feld – es wurde inzwischen geändert.</summary>
+    public ServiceResult Without(string field) =>
+        ErrorFor(field) is null ? this : this with { Problems = Problems.Where(p => p.Field != field).ToList() };
+
     public static ServiceResult Ok(int? id = null) => new(true, [], id);
 
     public static ServiceResult Fail(params string[] errors) => new(false, errors.Select(e => new FieldError(null, e)).ToList());
@@ -47,7 +51,7 @@ internal static partial class FormRules
     public const string InvalidIban = "Die IBAN ist ungültig. Bitte prüfe sie noch einmal.";
     public const string UnknownCountry = "Bitte wähle ein Land aus der Liste.";
     public const string UnknownTax = "Bitte wähle eine Umsatzsteuer aus der Liste.";
-    public const string InvalidPercent = "Gib einen Satz zwischen 0 und 100 % an (höchstens zwei Nachkommastellen).";
+    public const string InvalidPercent = "Gib einen Satz zwischen 0 und 100\u00A0% an (höchstens zwei Nachkommastellen).";
 
     public static bool IsPercent(decimal value) => value is >= 0m and <= 100m && decimal.Round(value, 2) == value;
 
@@ -422,17 +426,17 @@ public static class TaxChoices
 {
     public static readonly IReadOnlyList<TaxChoice> All = Enum.GetValues<TaxChoice>();
 
-    // Der Satz steht vorn: In der schmalen Spalte der Positionen ist nur der Anfang zu sehen.
+    // Das Unterscheidende steht vorn: In der schmalen Spalte der Positionen ist nur der Anfang zu sehen.
     public static string Label(this TaxChoice choice) => choice switch
     {
         TaxChoice.Full => "19 %",
         TaxChoice.Reduced => "7 %",
-        TaxChoice.Exempt => "0 % – steuerfrei (§ 4 UStG)",
-        TaxChoice.ZeroRated => "0 % – Photovoltaik (§ 12 Abs. 3 UStG)",
-        TaxChoice.ReverseCharge => "0 % – Kunde schuldet die Steuer (§ 13b UStG)",
-        TaxChoice.IntraCommunity => "0 % – Lieferung in ein anderes EU-Land",
-        TaxChoice.Export => "0 % – Ausfuhr in ein Land außerhalb der EU",
-        TaxChoice.OutOfScope => "0 % – in Deutschland nicht steuerbar",
+        TaxChoice.Exempt => "Steuerfrei (§ 4 UStG)",
+        TaxChoice.ZeroRated => "0 % Photovoltaik (§ 12 Abs. 3 UStG)",
+        TaxChoice.ReverseCharge => "§ 13b UStG: Der Kunde schuldet die Steuer",
+        TaxChoice.IntraCommunity => "EU-Lieferung, steuerfrei",
+        TaxChoice.Export => "Ausfuhr aus der EU, steuerfrei",
+        TaxChoice.OutOfScope => "Nicht steuerbar in Deutschland",
         _ => throw new ArgumentOutOfRangeException(nameof(choice)),
     };
 

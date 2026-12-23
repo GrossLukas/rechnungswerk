@@ -85,7 +85,7 @@
 <ul class="list" role="list">
     @foreach (var row in shown)
     {
-        <ListRow @key="row.Invoice.Id" Href="@($"rechnungen/{row.Invoice.Id}")" Title="@row.Invoice.Number" Detail="@Detail(row.Invoice)">
+        <ListRow @key="row.Invoice.Id" Href="@($"rechnungen/{row.Invoice.Id}")" Title="@row.Invoice.Number" Detail="@Detail(row)">
             <Trailing>
                 <span class="amount">@GermanFormat.Money(row.Amount, row.Invoice.Currency)</span>
                 <InvoiceStatus Row="row" />
@@ -132,10 +132,12 @@
     private static decimal OpenTotal(IEnumerable<InvoiceRow> rows, bool overdueOnly) =>
         rows.Where(r => !overdueOnly || r.State == InvoiceState.Overdue).Sum(r => r.OpenAmount);
 
-    private static string Detail(Invoice invoice)
+    /// <summary>Die Art der Rechnung steht nur dabei, wenn der Status daneben nicht schon genauso heißt („Gutschrift“, „Storno“).</summary>
+    internal static string Detail(InvoiceRow row)
     {
-        var detail = $"{GermanFormat.Date(invoice.IssueDate)} · {invoice.CustomerName}";
-        return invoice.Kind == InvoiceKind.Invoice ? detail : $"{detail} · {invoice.Kind.Label()}";
+        var detail = $"{GermanFormat.Date(row.Invoice.IssueDate)} · {row.Invoice.CustomerName}";
+        var kind = row.Invoice.Kind.Label();
+        return row.Invoice.Kind == InvoiceKind.Invoice || kind == InvoiceStatus.LabelOf(row) ? detail : $"{detail} · {kind}";
     }
 
     /// <summary>Suche und Auswahl in die Adresse schreiben – „Zurück“ von einer Rechnung führt dann wieder genau hierher.</summary>

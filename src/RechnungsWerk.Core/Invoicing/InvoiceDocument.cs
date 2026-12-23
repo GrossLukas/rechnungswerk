@@ -162,12 +162,14 @@ public sealed record InvoiceDocument
     /// <summary>Firmenlogo (PNG oder JPEG) für das PDF.</summary>
     public byte[]? Logo { get; init; }
 
+    /// <summary>Käuferreferenz, soweit eine eingetragen ist; die Leitweg-ID geht vor.</summary>
+    public string? GivenBuyerReference => FirstFilled(Buyer.LeitwegId, BuyerReference);
+
     /// <summary>
-    /// Käuferreferenz, wie sie in die E-Rechnung geschrieben wird. XRechnung verlangt sie immer (BR-DE-15):
-    /// zuerst die Leitweg-ID, dann eine eigene Referenz, zuletzt die Kundennummer.
+    /// Käuferreferenz für die XRechnung, die sie immer verlangt (BR-DE-15): ohne eine eigene die Kundennummer, zuletzt die
+    /// Rechnungsnummer.
     /// </summary>
-    public string EffectiveBuyerReference =>
-        FirstFilled(Buyer.LeitwegId, BuyerReference, Buyer.CustomerNumber) ?? Number;
+    public string RequiredBuyerReference => FirstFilled(GivenBuyerReference, Buyer.CustomerNumber) ?? Number;
 
     private static string? FirstFilled(params string?[] values) =>
         values.Select(v => v?.Trim()).FirstOrDefault(v => !string.IsNullOrEmpty(v));

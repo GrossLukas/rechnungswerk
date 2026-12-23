@@ -16,7 +16,7 @@
             <Field Label="Registergericht" For="() => Model.RegisterCourt"><InputText @bind-Value="Model.RegisterCourt" placeholder="z. B. Amtsgericht Stuttgart" /></Field>
             <Field Label="Registernummer" For="() => Model.RegisterNumber"><InputText @bind-Value="Model.RegisterNumber" placeholder="z. B. HRB 12345" /></Field>
         </div>
-        <Field Label="Geschäftsführung" For="() => Model.Management"><InputText @bind-Value="Model.Management" placeholder="z. B. Geschäftsführerin: Anna Beispiel" /></Field>
+        <Field Label="Geschäftsführung" For="() => Model.Management"><InputText @bind-Value="Model.Management" placeholder="z. B. Anna Beispiel, Max Muster" /></Field>
         <Field Label="@($"Sitz, wenn er nicht in {CityName} ist")" For="() => Model.LegalSeat"><InputText @bind-Value="Model.LegalSeat" /></Field>
     </details>
 </fieldset>

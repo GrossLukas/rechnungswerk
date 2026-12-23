@@ -15,7 +15,8 @@
 
 @if (form is not null && state is not null)
 {
-    <EditForm Model="form" OnValidSubmit="SaveAsync" OnInvalidSubmit="() => saved = false" novalidate class="form">
+    <EditForm Model="form" OnValidSubmit="SaveAsync" OnInvalidSubmit="() => saved = false" novalidate class="form" data-guard>
+        <FieldChanges OnChanged="field => result = result?.Without(field.FieldName)" />
         <ModelValidator />
         <fieldset class="section">
             <legend>Aufbewahrung</legend>

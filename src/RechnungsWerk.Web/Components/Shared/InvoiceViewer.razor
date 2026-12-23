@@ -123,12 +123,12 @@
                                 }
                                 @Detail(line.ExemptionReason)
                             </td>
-                            <td role="cell" class="num">@(line.Quantity is { } quantity ? GermanFormat.Quantity(quantity) : "") @UnitCodes.Label(line.UnitCode)</td>
+                            <td role="cell" class="num">@(line.Quantity is { } quantity ? $"{GermanFormat.Quantity(quantity)} {UnitCodes.Label(line.UnitCode, quantity)}" : UnitCodes.Label(line.UnitCode))</td>
                             <td role="cell" class="num" data-label="à">
                                 @(line.UnitPrice is { } price ? GermanFormat.UnitPrice(price, View.Currency) : "")
                                 @if (line.PriceBaseQuantity is { } baseQuantity and not (0 or 1))
                                 {
-                                    @Detail($"je {GermanFormat.Quantity(baseQuantity)} {UnitCodes.Label(line.PriceBaseUnitCode ?? line.UnitCode)}")
+                                    @Detail($"je {GermanFormat.Quantity(baseQuantity)} {UnitCodes.Label(line.PriceBaseUnitCode ?? line.UnitCode, baseQuantity)}")
                                 }
                             </td>
                             <td role="cell" class="num" data-label="USt">@(line.VatRate is { } rate ? GermanFormat.Percent(rate) : "")</td>
@@ -192,7 +192,7 @@
                             <tr role="row">
                                 <td role="cell" class="stack-row">
                                     @CodeLabels.TaxCategory(tax.CategoryCode)
-                                    @Detail(ExemptionText(tax))
+                                    @Detail(CodeLabels.TaxExemption(tax.CategoryCode, tax.ExemptionReason, tax.ExemptionCode))
                                 </td>
                                 <td role="cell" class="num">@(tax.Rate is { } rate ? GermanFormat.Percent(rate) : "")</td>
                                 <td role="cell" class="num" data-label="auf">@GermanFormat.Money(tax.TaxableAmount, View.Currency)</td>
@@ -232,38 +232,41 @@
         </section>
     </div>
 
-    <section class="invoice-section">
-        <h3>Zahlung</h3>
-        <dl class="detail-list">
-            @if (View.Payment.Means.Count > 0 && View.Payee?.Name is { } payee)
-            {
-                @* Bei Factoring geht das Geld an jemand anderen – das darf man beim Überweisen nicht übersehen. *@
-                <div><dt>Zahlung an</dt><dd><strong>@payee</strong></dd></div>
-            }
-            @foreach (var (index, means) in View.Payment.Means.Index())
-            {
-                @Pay("Zahlungsart", MeansText(means), startsGroup: index > 0)
-                @Pay("IBAN", GermanFormat.Iban(means.Account?.Iban), mono: true)
-                @Pay("BIC", means.Account?.Bic, mono: true)
-                @Pay("Bank", means.Account?.BankName)
-                @Pay("Kontoinhaber", means.Account?.AccountName)
-                @Pay("Kartennummer", means.CardNumber, mono: true)
-                @Pay("Karteninhaber", means.CardHolder)
-                @Pay("Belastetes Konto", GermanFormat.Iban(means.DebitedIban), mono: true)
-            }
-            @Pay("Verwendungszweck", View.Payment.PaymentReference, mono: true)
-            @foreach (var term in View.Payment.DiscountTerms)
-            {
-                @Pay(term.IsPenalty ? "Verzugszinsen" : "Skonto", DiscountText(term))
-            }
-            @foreach (var term in View.Payment.Terms)
-            {
-                @Pay("Bedingungen", term)
-            }
-            @Pay("Gläubiger-ID", View.Payment.CreditorId, mono: true)
-            @Pay("Mandatsreferenz", View.Payment.MandateReference, mono: true)
-        </dl>
-    </section>
+    @if (HasPayment)
+    {
+        <section class="invoice-section">
+            <h3>Zahlung</h3>
+            <dl class="detail-list">
+                @if (View.Payment.Means.Count > 0 && View.Payee?.Name is { } payee)
+                {
+                    @* Bei Factoring geht das Geld an jemand anderen – das darf man beim Überweisen nicht übersehen. *@
+                    <div><dt>Zahlung an</dt><dd><strong>@payee</strong></dd></div>
+                }
+                @foreach (var (index, means) in View.Payment.Means.Index())
+                {
+                    @Pay("Zahlungsart", CodeLabels.PaymentMeans(means.Code, means.Information), startsGroup: index > 0)
+                    @Pay("IBAN", GermanFormat.Iban(means.Account?.Iban), mono: true)
+                    @Pay("BIC", means.Account?.Bic, mono: true)
+                    @Pay("Bank", means.Account?.BankName)
+                    @Pay("Kontoinhaber", means.Account?.AccountName)
+                    @Pay("Kartennummer", means.CardNumber, mono: true)
+                    @Pay("Karteninhaber", means.CardHolder)
+                    @Pay("Belastetes Konto", GermanFormat.Iban(means.DebitedIban), mono: true)
+                }
+                @Pay("Verwendungszweck", View.Payment.PaymentReference, mono: true)
+                @foreach (var term in View.Payment.DiscountTerms)
+                {
+                    @Pay(term.IsPenalty ? "Verzugszinsen" : "Skonto", DiscountText(term))
+                }
+                @foreach (var term in View.Payment.Terms)
+                {
+                    @Pay("Bedingungen", term)
+                }
+                @Pay("Gläubiger-ID", View.Payment.CreditorId, mono: true)
+                @Pay("Mandatsreferenz", View.Payment.MandateReference, mono: true)
+            </dl>
+        </section>
+    }
 
     @if (View.Notes.Count > 0)
     {
@@ -413,6 +416,16 @@
         ? null
         : @<div><dt>@label</dt><dd>@value</dd></div>;
 
+    /// <summary>Ein Storno etwa sagt nichts zur Zahlung – dann fehlt auch die Überschrift.</summary>
+    private bool HasPayment => View.Payment.DiscountTerms.Count > 0
+        || View.Payment.Means.SelectMany(m => new[]
+            {
+                CodeLabels.PaymentMeans(m.Code, m.Information), m.Account?.Iban, m.Account?.Bic, m.Account?.BankName, m.Account?.AccountName,
+                m.CardNumber, m.CardHolder, m.DebitedIban,
+            })
+            .Concat([View.Payment.PaymentReference, View.Payment.CreditorId, View.Payment.MandateReference, .. View.Payment.Terms])
+            .Any(value => !string.IsNullOrWhiteSpace(value));
+
     private static RenderFragment? Pay(string label, string? value, bool mono = false, bool startsGroup = false) => string.IsNullOrWhiteSpace(value)
         ? null
         : @<div class="@(startsGroup ? "group-start" : null)"><dt>@label</dt><dd class="@(mono ? "mono" : "pre-line")">@value</dd></div>;
@@ -447,22 +460,10 @@
         _ => null,
     };
 
-    private static string? ExemptionText(TaxView tax)
-    {
-        var reason = tax.ExemptionReason ?? CodeLabels.ExemptionReason(tax.ExemptionCode);
-        return reason is null ? tax.ExemptionCode : tax.ExemptionCode is null ? reason : $"{reason} ({tax.ExemptionCode})";
-    }
-
     private static string PrepaymentText(PrepaymentView prepayment)
     {
         var text = prepayment.Description is { } description ? $"davon {description}" : "davon";
         return prepayment.Date is { } date ? $"{text} am {GermanFormat.Date(date)}" : text;
-    }
-
-    private static string? MeansText(PaymentMeansView means)
-    {
-        var label = CodeLabels.PaymentMeans(means.Code);
-        return means.Information is null || means.Information == label ? label : label.Length == 0 ? means.Information : $"{label} – {means.Information}";
     }
 
     private string DiscountText(DiscountTermView term)

@@ -19,6 +19,52 @@ document.addEventListener('click', (event) => {
     }
 });
 
+// Ungespeicherte Eingaben: Ein Klick auf einen Verweis führte ohne Rückfrage weg, und alles Getippte wäre verloren.
+// Gemerkt wird das Formular (data-guard), in dem zuletzt jemand etwas geändert hat; ist es von der Seite verschwunden,
+// gibt es auch nichts mehr zu verlieren.
+let edited = null;
+const hasEdits = () => edited?.isConnected === true;
+const guardOf = (event, selector) => (event.target instanceof Element ? event.target.closest(selector)?.closest('[data-guard]') : null);
+for (const type of ['input', 'change']) {
+    document.addEventListener(type, (event) => {
+        edited = guardOf(event, 'input, select, textarea') ?? edited;
+    });
+}
+document.addEventListener('click', (event) => {
+    // Positionen kommen und gehen per Knopf, ganz ohne Eingabe.
+    edited = guardOf(event, '.lines button') ?? edited;
+});
+document.addEventListener('submit', (event) => {
+    if (event.target === edited) {
+        edited = null;
+    }
+}, true);
+document.addEventListener('click', (event) => {
+    const link = event.target instanceof Element ? event.target.closest('a[href]') : null;
+    if (!link || !hasEdits() || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey
+        || link.target === '_blank' || link.hasAttribute('download') || link.classList.contains('skip-link')) {
+        return;
+    }
+
+    event.preventDefault();
+    event.stopPropagation();
+    const dialog = document.getElementById('leave-dialog');
+    dialog.returnValue = '';
+    dialog.addEventListener('close', () => {
+        if (dialog.returnValue === 'discard') {
+            edited = null;
+            link.click();
+        }
+    }, { once: true });
+    dialog.showModal();
+}, true);
+// Tab schließen und neu laden kann nur der Browser aufhalten.
+window.addEventListener('beforeunload', (event) => {
+    if (hasEdits()) {
+        event.preventDefault();
+    }
+});
+
 // Strg/Cmd+Enter speichert das Formular, in dem der Fokus steht.
 document.addEventListener('keydown', (event) => {
     if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey) || !(event.target instanceof Element)) {
@@ -73,6 +119,10 @@ window.rechnungsWerk = {
     setQuery: (url) => {
         history.replaceState(history.state, '', url);
     },
+    // Die Seite wird gleich neu geladen, ohne dass jemand noch etwas retten könnte.
+    forgetEdits: () => {
+        edited = null;
+    },
     // Fokus auf ein Element, das erst mit dem letzten Zeichnen erschienen ist.
     focus: (selector) => {
         document.querySelector(selector)?.focus();
@@ -89,8 +139,10 @@ window.rechnungsWerk = {
     // Nach erfolglosem Absenden: Fokus auf das erste Feld mit Fehler, das rollt es auch ins Bild. Ohne Feld wenigstens
     // die erste allgemeine Meldung zeigen.
     focusFirstError: () => {
+        // Nicht gespeichert – die Eingaben sind also weiter in Gefahr.
+        edited = document.querySelector('[data-guard]');
         const field = document.querySelector(
-            'main :is(input, select, textarea).invalid, main .has-error :is(input, select, textarea), main .line:has(.field-error) input');
+            'main :is(input, select, textarea).invalid, main .has-error :is(input, select, textarea)');
         if (field) {
             // In einem zugeklappten Bereich ließe sich das Feld weder sehen noch ansteuern.
             field.closest('details')?.setAttribute('open', '');

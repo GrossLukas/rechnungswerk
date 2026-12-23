@@ -149,8 +149,11 @@ h1:focus,
     top: var(--space-2);
 }
 
-.mobile-only {
-    display: none;
+/* Mit !important: Die Anordnung der Klassen daneben (.form-actions) stünde sonst weiter unten und zeigte es doch. */
+@media (min-width: 720.02px) {
+    .mobile-only {
+        display: none !important;
+    }
 }
 
 /* Nur für Screenreader, z. B. Meldungen in einer Live-Region. */
@@ -324,6 +327,12 @@ h1:focus,
     overflow-wrap: break-word;
 }
 
+/* Über schmalem Inhalt endet der Kopf dort, wo er endet – auf breiten Schirmen stünde die Aktion sonst weit daneben. */
+.page-header-narrow,
+.content:has(> .invoice-sheet) > .page-header {
+    max-width: var(--document-width);
+}
+
 .page-action {
     display: flex;
     flex: none;
@@ -421,9 +430,10 @@ section > .section-title:first-child {
     gap: var(--space-2);
 }
 
+/* An der Schrift ausgerichtet, damit der Status in einem Satz auf dessen Zeile steht; der Punkt sitzt auf der Mitte. */
 .status {
     display: inline-flex;
-    align-items: center;
+    align-items: baseline;
     gap: 6px;
     font-size: var(--text-sm);
     color: var(--color-text-secondary);
@@ -434,6 +444,7 @@ section > .section-title:first-child {
     content: "";
     width: 8px;
     height: 8px;
+    align-self: center;
     border-radius: 50%;
     background: currentColor;
 }
@@ -659,9 +670,17 @@ select {
     padding-block: 0;
 }
 
+/* Eine zu lange Auswahl endet mit „…“ statt mitten im Buchstaben. */
+select {
+    text-overflow: ellipsis;
+}
+
+/* Das Feld wächst mit seinem Text, statt ihn zu verstecken. */
 textarea {
     min-height: 96px;
+    max-height: 70vh;
     resize: vertical;
+    field-sizing: content;
 }
 
 input:focus,
@@ -684,13 +703,24 @@ input[type="radio"] {
     accent-color: var(--color-accent);
 }
 
+/* Das Kästchen steht neben der ersten Zeile, auch wenn die Beschriftung umbricht. */
 .check {
     display: inline-flex;
-    align-items: center;
+    align-items: flex-start;
     gap: var(--space-2);
     min-height: var(--control-height);
     margin-right: var(--space-5);
+    padding-block: calc((var(--control-height) - 24px) / 2);
+    line-height: 24px;
     cursor: pointer;
+}
+
+.check > input {
+    margin-top: 3px;
+}
+
+.check + .field {
+    margin-top: var(--space-2);
 }
 
 /* Zusatz zu einem Kästchen: eigene Zeile, bündig mit seiner Beschriftung (Kästchen 18px + Abstand). */
@@ -769,6 +799,11 @@ input[type="radio"] {
     max-width: none;
 }
 
+/* Direkt über einem Formular endet die Meldung mit den Feldern. */
+.notice:has(+ .form:not(.form-invoice)) {
+    max-width: var(--form-width);
+}
+
 .notice-error {
     --notice: var(--color-danger);
 }
@@ -840,6 +875,11 @@ input[type="radio"] {
     margin-right: auto;
 }
 
+/* Textknopf am linken Rand: Seine Schrift beginnt unter den Feldern, nicht eingerückt. */
+.form-actions > .button-danger-text {
+    margin-left: calc(-1 * var(--space-3));
+}
+
 .saved {
     font-size: 14px;
     font-weight: 500;
@@ -895,9 +935,11 @@ input[type="radio"] {
     margin: var(--space-2) 0 var(--space-4);
 }
 
+/* Bricht die Überschrift um, geht sie unter ihrem ersten Wort weiter statt unter dem Dreieck. */
 .more > summary {
-    padding: var(--space-2) 0;
+    padding: var(--space-2) 0 var(--space-2) 17px;
     margin-bottom: var(--space-2);
+    text-indent: -17px;
     font-weight: 500;
     color: var(--color-accent-text);
     cursor: pointer;
@@ -1034,7 +1076,12 @@ input[type="radio"] {
 }
 
 /* Fließtext: Die Zeile bricht als Satz um, nicht in einzelnen Stücken. */
+.status-line a {
+    white-space: nowrap;
+}
+
 .status-line {
+    max-width: var(--document-width);
     margin-bottom: var(--space-4);
     font-size: 14px;
     color: var(--color-text-secondary);
@@ -1096,7 +1143,8 @@ input[type="radio"] {
 
 .form-invoice > .field,
 .form-invoice > .field-row,
-.form-invoice > .choice {
+.form-invoice > .choice,
+.form-invoice > .notice {
     max-width: var(--form-width);
 }
 
@@ -1110,24 +1158,24 @@ input[type="radio"] {
 .lines-head,
 .line {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 88px 128px 128px 84px minmax(136px, auto) 36px;
+    grid-template-columns: minmax(0, 1fr) 80px 144px 112px 120px minmax(104px, auto) 36px;
     gap: var(--space-2);
     align-items: start;
 }
 
 .lines.no-vat .lines-head,
 .lines.no-vat .line {
-    grid-template-columns: minmax(0, 1fr) 88px 128px 128px minmax(136px, auto) 36px;
+    grid-template-columns: minmax(0, 1fr) 88px 144px 128px minmax(120px, auto) 36px;
 }
 
 .lines.has-discount .lines-head,
 .lines.has-discount .line {
-    grid-template-columns: minmax(0, 1fr) 80px 116px 112px 84px 80px minmax(116px, auto) 36px;
+    grid-template-columns: minmax(0, 1fr) 72px 136px 104px 76px 108px minmax(100px, auto) 36px;
 }
 
 .lines.has-discount.no-vat .lines-head,
 .lines.has-discount.no-vat .line {
-    grid-template-columns: minmax(0, 1fr) 88px 128px 120px 84px minmax(128px, auto) 36px;
+    grid-template-columns: minmax(0, 1fr) 80px 144px 112px 80px minmax(112px, auto) 36px;
 }
 
 .lines-head {
@@ -1153,10 +1201,16 @@ input[type="radio"] {
     border-bottom: 1px solid var(--color-separator);
 }
 
-.line label {
+.line label,
+.line-cell {
     display: flex;
     flex-direction: column;
     gap: 2px;
+}
+
+/* Schmale Auswahlfelder: weniger Rand, damit „Quadratmeter“ und „Steuerfrei“ ganz zu lesen sind. */
+.line select {
+    padding-inline: 8px 4px;
 }
 
 .line-texts {
@@ -1165,13 +1219,12 @@ input[type="radio"] {
     gap: 6px;
 }
 
-/* Eine Zeile hoch; mit dem Text wächst das Feld mit. */
+/* Leer nur eine Zeile hoch. */
 .line-texts .line-desc-input {
     min-height: 34px;
     padding-block: 5px;
     font-size: 14px;
     line-height: 22px;
-    field-sizing: content;
 }
 
 .line-label {
@@ -1257,6 +1310,11 @@ input[type="radio"] {
     margin: var(--space-4) calc(36px + var(--space-2)) 0 auto;
 }
 
+/* Beschriftung und Zahl auf einer Schriftlinie, auch wenn unter der Beschriftung eine Meldung steht. */
+.totals-list .total-discount {
+    align-items: baseline;
+}
+
 .total-discount input {
     width: 96px !important;
 }
@@ -1300,21 +1358,40 @@ input[type="radio"] {
         color: transparent;
     }
 
-    /* Betrag an der rechten Kante, Entfernen links daneben. */
     .line-cell:has(> .line-amount) {
         grid-column: 2;
         text-align: right;
     }
 
+    /* Entfernen steht auch hier am Ende der ersten Zeile, neben der Bezeichnung (13px hoch 1,5, dann 2px Abstand). */
+    .line {
+        position: relative;
+    }
+
+    .line-texts > label:first-child {
+        padding-right: calc(36px + var(--space-2));
+    }
+
     .line > .button-icon {
-        grid-column: 1;
-        justify-self: start;
-        align-self: end;
-        margin: 0 0 calc((var(--control-height) - 36px) / 2) calc(-1 * var(--space-3));
+        position: absolute;
+        top: calc(var(--space-3) + var(--text-sm) * 1.5 + 2px + (var(--control-height) - 36px) / 2);
+        right: 0;
+        margin: 0;
     }
 
     .totals-list.editor-totals {
         margin-right: 0;
+    }
+}
+
+/* So schmal beginnen auch die Summen am linken Rand. */
+@container (max-width: 480px) {
+    .totals-list.editor-totals {
+        width: 100%;
+    }
+
+    .invoice-head > .meta-list {
+        flex: 1 1 100%;
     }
 }
 
@@ -1326,9 +1403,9 @@ input[type="radio"] {
     align-items: start;
 }
 
-/* Der Knopf steht auf der Höhe der Felder, unter der Zeile mit ihren Beschriftungen. */
+/* Der Knopf steht auf der Höhe der Felder, unter der Zeile mit ihren Beschriftungen (14px hoch 1,5, dann 6px Abstand). */
 .cash-discount > .button-icon {
-    margin-top: calc(1lh + 6px + (var(--control-height) - 36px) / 2);
+    margin-top: calc(14px * 1.5 + 6px + (var(--control-height) - 36px) / 2);
 }
 
 .field-action {
@@ -1419,6 +1496,16 @@ input[type="radio"] {
 .detail-list.compact {
     margin-top: var(--space-2);
     font-size: 14px;
+}
+
+/* Passt der Wert nicht mehr neben die Bezeichnung, steht er darunter – statt „buchhaltung@h / olzbau.exampl / e“. */
+.detail-list.compact div {
+    flex-wrap: wrap;
+    gap: 0 var(--space-4);
+}
+
+.detail-list.compact dd {
+    margin-left: auto;
 }
 
 .parties {
@@ -1651,6 +1738,11 @@ input[type="radio"] {
     flex: none;
 }
 
+/* Die Schrift endet an der Kante der Beträge, nicht der unsichtbare Rand des Knopfs. */
+.attachment-list .button-plain {
+    margin-right: calc(-1 * var(--space-3));
+}
+
 .invoice-extra {
     margin-bottom: var(--space-5);
 }
@@ -1873,6 +1965,7 @@ input[type="radio"] {
 }
 
 .document-meta {
+    max-width: var(--document-width);
     margin-bottom: var(--space-4);
     font-size: 14px;
     color: var(--color-text-secondary);
@@ -2026,7 +2119,7 @@ input[type="radio"] {
 }
 
 /* Trennlinie statt nur Schatten: Im Dunkelmodus hätte der Hinweis sonst dieselbe Fläche wie die Seite dahinter. */
-#components-reconnect-modal {
+.dialog {
     width: min(360px, calc(100vw - 2 * var(--space-4)));
     max-width: none;
     padding: var(--space-6) var(--space-5) var(--space-5);
@@ -2039,20 +2132,32 @@ input[type="radio"] {
     box-shadow: 0 20px 60px rgba(0, 0, 0, 0.25);
 }
 
-#components-reconnect-modal .logo {
+.dialog .logo {
     margin: 0 auto var(--space-4);
 }
 
-#components-reconnect-modal h2 {
+.dialog h2 {
     font-size: var(--text-lg);
     line-height: 1.35;
 }
 
-#components-reconnect-modal p {
+.dialog p {
     color: var(--color-text-secondary);
 }
 
-#components-reconnect-modal::backdrop {
+.dialog h2 + p {
+    margin-top: var(--space-2);
+}
+
+.dialog-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: var(--space-2);
+    margin-top: var(--space-5);
+}
+
+.dialog::backdrop {
     background: rgba(0, 0, 0, 0.35);
 }
 
@@ -2194,10 +2299,6 @@ input[type="radio"] {
     .batch-list .batch-note {
         max-width: none;
         text-align: left;
-    }
-
-    .mobile-only {
-        display: flex;
     }
 
     .field-row,

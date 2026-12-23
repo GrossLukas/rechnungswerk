@@ -2,6 +2,12 @@
 const reconnectModal = document.getElementById("components-reconnect-modal");
 reconnectModal.addEventListener("components-reconnect-state-changed", handleReconnectStateChanged);
 
+// Ohne Verbindung lässt sich nichts mehr speichern – eine Rückfrage zu den Eingaben hielte das Neuladen nur auf.
+function reload() {
+    window.rechnungsWerk?.forgetEdits();
+    location.reload();
+}
+
 const retryButton = document.getElementById("components-reconnect-button");
 retryButton.addEventListener("click", retry);
 
@@ -35,7 +41,7 @@ function handleReconnectStateChanged(event) {
     if (state === "hide") {
         hideModal();
     } else if (state === "rejected") {
-        location.reload();
+        reload();
     } else {
         // show, retrying, failed, paused: Der Hinweis muss sichtbar sein, auch wenn er zwischendurch zu war.
         showModal();
@@ -61,7 +67,7 @@ async function retry() {
             // We'll reload the page so the user can continue using the app as quickly as possible.
             const resumeSuccessful = await Blazor.resumeCircuit();
             if (!resumeSuccessful) {
-                location.reload();
+                reload();
             } else {
                 hideModal();
             }
@@ -76,7 +82,7 @@ async function resume() {
     try {
         const successful = await Blazor.resumeCircuit();
         if (!successful) {
-            location.reload();
+            reload();
         }
     } catch {
         reconnectModal.classList.replace("components-reconnect-paused", "components-reconnect-resume-failed");

@@ -34,7 +34,7 @@ internal static class UblInvoiceWriter
             new XElement(Cbc + (isCreditNote ? "CreditNoteTypeCode" : "InvoiceTypeCode"), document.Kind.TypeCode()),
             InvoiceTexts.Notes(document).Select(note => Block(Cbc + "Note", note)),
             new XElement(Cbc + "DocumentCurrencyCode", document.Currency),
-            Line(Cbc + "BuyerReference", document.EffectiveBuyerReference),
+            Line(Cbc + "BuyerReference", document.RequiredBuyerReference),
             document.ServicePeriodStart is { } start && document.ServicePeriodEnd is { } end
                 ? new XElement(Cac + "InvoicePeriod", Date(Cbc + "StartDate", start), Date(Cbc + "EndDate", end))
                 : null,

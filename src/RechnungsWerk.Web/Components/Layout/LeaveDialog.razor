@@ -1,0 +1,11 @@
+@* Rückfrage, bevor ungespeicherte Eingaben verloren gehen; app.js öffnet sie. Der ungefährliche Knopf steht vorn und hat
+   beim Öffnen den Fokus. *@
+<dialog id="leave-dialog" class="dialog" data-nosnippet aria-labelledby="leave-title">
+    <Logo Width="36" />
+    <h2 id="leave-title">Änderungen verwerfen?</h2>
+    <p>Was du hier eingegeben hast, ist noch nicht gespeichert.</p>
+    <form method="dialog" class="dialog-actions">
+        <button class="button button-secondary">Weiter bearbeiten</button>
+        <button class="button button-danger" value="discard">Verwerfen</button>
+    </form>
+</dialog>

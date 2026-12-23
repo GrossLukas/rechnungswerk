@@ -124,6 +124,21 @@ public sealed class ZugferdPdfTests
         Assert.DoesNotContain('…', UsedCharacters(pdf));
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void Every_unit_fits_into_its_column(int quantity)
+    {
+        var document = TestInvoices.Sample() with
+        {
+            Lines = UnitCodes.Common.Select(u => new InvoiceLineItem { Name = "Ware", Quantity = quantity, UnitCode = u.Code, UnitPrice = 1m, VatRate = 19m }).ToList(),
+        };
+
+        var pdf = new InvoicePdfRenderer().Render(document, InvoiceCalculator.Calculate(document));
+
+        Assert.DoesNotContain('…', UsedCharacters(pdf));
+    }
+
     /// <summary>Alle Zeichen, die das PDF laut ToUnicode-Tabellen seiner Schriften tatsächlich zeichnet.</summary>
     private static HashSet<char> UsedCharacters(byte[] pdf)
     {

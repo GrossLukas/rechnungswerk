@@ -2,6 +2,7 @@
 @rendermode AppRenderModes.Live
 @attribute [Authorize(Roles = AppRoles.Staff)]
 @inject ArticleService Articles
+@inject CompanyService Companies
 
 <DocumentTitle Text="Artikel" />
 
@@ -29,7 +30,7 @@ else
     <ul class="list" role="list">
         @foreach (var article in articles)
         {
-            <ListRow Href="@($"artikel/{article.Id}")" Title="@article.Name" Detail="@($"{UnitCodes.Label(article.UnitCode)} · {TaxLabel(article)}")">
+            <ListRow Href="@($"artikel/{article.Id}")" Title="@article.Name" Detail="@Detail(article)">
                 <Trailing>
                     <span class="amount">@GermanFormat.UnitPrice(article.UnitPrice)</span>
                 </Trailing>
@@ -40,10 +41,22 @@ else
 
 @code {
     private List<Article>? articles;
+    private bool smallBusiness;
 
-    protected override async Task OnInitializedAsync() => articles = await Articles.ListAsync();
+    protected override async Task OnInitializedAsync()
+    {
+        smallBusiness = (await Companies.GetAsync())?.IsSmallBusiness ?? false;
+        articles = await Articles.ListAsync();
+    }
 
-    private static string TaxLabel(Article article) => article.VatCategory == VatCategory.Standard
-        ? $"{GermanFormat.Percent(article.VatRate)} USt"
-        : TaxChoices.From(article.VatCategory, article.VatRate).Label();
+    private string Detail(Article article)
+    {
+        var unit = UnitCodes.Label(article.UnitCode);
+        return (smallBusiness, article.VatCategory) switch
+        {
+            (true, _) => unit,
+            (_, VatCategory.Standard) => $"{unit} · {GermanFormat.Percent(article.VatRate)} USt",
+            _ => $"{unit} · {TaxChoices.From(article.VatCategory, article.VatRate).Label()}",
+        };
+    }
 }

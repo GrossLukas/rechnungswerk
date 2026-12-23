@@ -31,10 +31,10 @@ public sealed class EInvoiceWriter(InvoicePdfRenderer pdfRenderer)
         return format switch
         {
             EInvoiceFormat.XRechnungUbl => UblInvoiceWriter.Write(document, calculation, XRechnung),
-            EInvoiceFormat.XRechnungCii => CiiInvoiceWriter.Write(document, calculation, XRechnung, attachmentsInPdf: false),
+            EInvoiceFormat.XRechnungCii => CiiInvoiceWriter.Write(document, calculation, XRechnung, document.RequiredBuyerReference, attachmentsInPdf: false),
             // Das Profil „EN 16931“ (früher Comfort) enthält alles, was die Norm kennt; Beilagen liegen offen im PDF.
             EInvoiceFormat.ZugferdPdf => pdfRenderer.RenderZugferd(document, calculation,
-                CiiInvoiceWriter.Write(document, calculation, En16931, attachmentsInPdf: true)),
+                CiiInvoiceWriter.Write(document, calculation, En16931, document.GivenBuyerReference, attachmentsInPdf: true)),
             _ => throw new ArgumentOutOfRangeException(nameof(format)),
         };
     }
@@ -45,7 +45,7 @@ public sealed class EInvoiceWriter(InvoicePdfRenderer pdfRenderer)
 
     /// <summary>Rechnungsdaten für die Vorschau eines Entwurfs, auch wenn noch etwas fehlt. Nicht zum Versenden.</summary>
     public static byte[] WritePreview(InvoiceDocument document) =>
-        CiiInvoiceWriter.Write(document, InvoiceCalculator.Calculate(document), XRechnung, attachmentsInPdf: false);
+        CiiInvoiceWriter.Write(document, InvoiceCalculator.Calculate(document), En16931, document.GivenBuyerReference, attachmentsInPdf: false);
 }
 
 /// <summary>Die Rechnungsdaten lassen sich nicht als E-Rechnung schreiben; die deutsche Meldung darf direkt angezeigt werden.</summary>

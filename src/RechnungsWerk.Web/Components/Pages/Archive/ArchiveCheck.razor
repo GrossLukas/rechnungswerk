@@ -11,7 +11,7 @@
 @* Von Anfang an da und leer: Nur so sagen Screenreader spätere Meldungen sicher an. *@
 <p class="visually-hidden" role="status">@announcement</p>
 
-<PageHeader Title="Archiv">
+<PageHeader Title="Archiv" Narrow="true">
     <Action>
         @if (canWrite)
         {
@@ -40,6 +40,9 @@
 }
 
 <FormErrors Messages="errors" />
+
+@* Der Seitenkopf fehlt im Druck – auf Papier sagt diese Zeile, was hier in Ordnung ist. *@
+<p class="print-only report-source">Kontrolle des Archivs</p>
 
 <section class="check-summary" aria-label="Ergebnis">
     @if (report is null)
@@ -79,7 +82,7 @@
                             @* Eine Datei ohne Beleg bleibt sonst für immer eine Auffälligkeit: Übernommen wird sie ein Beleg wie
                                jeder andere. Was kein Beleg sein kann, lässt sich aus dem Archivordner herausnehmen – gelöscht
                                wird es dabei nicht, und es steht im Protokoll. *@
-                            <div class="finding-actions">
+                            <div class="finding-actions no-print">
                                 @if (ArchiveStorage.IsValidPath(stray))
                                 {
                                     <button type="button" class="button button-secondary" @onclick="() => AdoptAsync(stray)" aria-disabled="@(checking ? "true" : null)">Als Beleg übernehmen</button>
@@ -128,7 +131,7 @@
     <section class="seal" aria-label="Siegel">
         <h2 class="section-title">Siegel</h2>
         <code class="seal-value hash">@seal</code>
-        <div class="field-row field-row-action">
+        <div class="field-row field-row-action no-print">
             <div class="field">
                 <label>
                     <span class="field-label">Früheres Siegel</span>

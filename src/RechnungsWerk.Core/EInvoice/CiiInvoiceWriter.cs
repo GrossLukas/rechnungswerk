@@ -22,8 +22,9 @@ internal static class CiiInvoiceWriter
     /// <param name="document">Die Rechnung.</param>
     /// <param name="calculation">Ihre Beträge.</param>
     /// <param name="specification">Kennung der Vorgabe, der die Datei folgt (BT-24).</param>
+    /// <param name="buyerReference">Käuferreferenz (BT-10); nur die XRechnung besteht auf einer.</param>
     /// <param name="attachmentsInPdf">Beilagen liegen im umgebenden PDF; das XML verweist nur auf sie.</param>
-    public static byte[] Write(InvoiceDocument document, InvoiceCalculation calculation, string specification, bool attachmentsInPdf) =>
+    public static byte[] Write(InvoiceDocument document, InvoiceCalculation calculation, string specification, string? buyerReference, bool attachmentsInPdf) =>
         Save(new XElement(Rsm + "CrossIndustryInvoice",
             new XAttribute(XNamespace.Xmlns + "rsm", Rsm),
             new XAttribute(XNamespace.Xmlns + "ram", Ram),
@@ -39,7 +40,7 @@ internal static class CiiInvoiceWriter
                 InvoiceTexts.Notes(document).Select(note => Group(Ram + "IncludedNote", Block(Ram + "Content", note)))),
             new XElement(Rsm + "SupplyChainTradeTransaction",
                 calculation.Lines.Select(Item),
-                Agreement(document, calculation, attachmentsInPdf),
+                Agreement(document, calculation, buyerReference, attachmentsInPdf),
                 // Das Schema verlangt dieses Element auch dann, wenn es nichts zu sagen hat (Leistungszeitraum ohne Lieferanschrift).
                 new XElement(Ram + "ApplicableHeaderTradeDelivery",
                     ShipTo(InvoiceFields.DeliverTo(document, calculation)),
@@ -60,8 +61,9 @@ internal static class CiiInvoiceWriter
             line.DiscountAmount == 0m ? null : Discount(line.Item.DiscountPercent, line.AmountBeforeDiscount, line.DiscountAmount, tax: null),
             new XElement(Ram + "SpecifiedTradeSettlementLineMonetarySummation", new XElement(Ram + "LineTotalAmount", Amount(line.NetAmount)))));
 
-    private static XElement Agreement(InvoiceDocument document, InvoiceCalculation calculation, bool attachmentsInPdf) => new(Ram + "ApplicableHeaderTradeAgreement",
-        Line(Ram + "BuyerReference", document.EffectiveBuyerReference),
+    private static XElement Agreement(InvoiceDocument document, InvoiceCalculation calculation, string? buyerReference, bool attachmentsInPdf) => new(
+        Ram + "ApplicableHeaderTradeAgreement",
+        Line(Ram + "BuyerReference", buyerReference),
         Seller(document, calculation),
         Buyer(document.Buyer, calculation),
         Group(Ram + "BuyerOrderReferencedDocument", Line(Ram + "IssuerAssignedID", document.OrderReference)),

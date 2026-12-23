@@ -3,6 +3,7 @@
 @rendermode AppRenderModes.Live
 @attribute [Authorize(Roles = AppRoles.Staff)]
 @inject ArticleService Articles
+@inject CompanyService Companies
 @inject NavigationManager Navigation
 
 <DocumentTitle Text="@Title" />
@@ -21,7 +22,7 @@
 
 <PageHeader Title="@Title" />
 
-<EditForm Model="form" OnValidSubmit="SaveAsync" novalidate class="form">
+<EditForm Model="form" OnValidSubmit="SaveAsync" novalidate class="form" data-guard>
     <ModelValidator />
     <Field Label="Bezeichnung" For="() => form.Name"><InputText @bind-Value="form.Name" /></Field>
     <Field Label="Beschreibung" For="() => form.Description"><InputTextArea @bind-Value="form.Description" rows="2" /></Field>
@@ -33,15 +34,18 @@
             }
         </InputSelect>
     </Field>
-    <Field Label="Preis netto (€)" For="() => form.UnitPrice"><DecimalInput @bind-Value="form.UnitPrice" MinDecimals="2" /></Field>
-    <Field Label="Umsatzsteuer" For="() => form.Tax">
-        <InputSelect @bind-Value="form.Tax">
-            @foreach (var tax in TaxChoices.All)
-            {
-                <option value="@tax">@tax.Label()</option>
-            }
-        </InputSelect>
-    </Field>
+    <Field Label="@(smallBusiness ? "Preis (€)" : "Preis netto (€)")" For="() => form.UnitPrice"><DecimalInput @bind-Value="form.UnitPrice" MinDecimals="2" /></Field>
+    @if (!smallBusiness)
+    {
+        <Field Label="Umsatzsteuer" For="() => form.Tax">
+            <InputSelect @bind-Value="form.Tax">
+                @foreach (var tax in TaxChoices.All)
+                {
+                    <option value="@tax">@tax.Label()</option>
+                }
+            </InputSelect>
+        </Field>
+    }
 
     <FormErrors Messages="errors" />
     <div class="form-actions">
@@ -74,12 +78,15 @@
     private bool notFound;
     private bool saving;
     private bool confirmDelete;
+    private bool smallBusiness;
 
     private string Title => Id is null ? "Neuer Artikel" : name ?? "Artikel";
 
     protected override async Task OnParametersSetAsync()
     {
         loading = true;
+        // Wer keine Umsatzsteuer ausweist, braucht auch keine Auswahl dafür; der gespeicherte Satz bleibt für später stehen.
+        smallBusiness = (await Companies.GetAsync())?.IsSmallBusiness ?? false;
         if (Id is { } id)
         {
             var article = await Articles.GetAsync(id);
@@ -110,6 +117,7 @@
 
         errors = result.Errors;
         saving = false;
+        FocusFirstErrorAfterRender();
     }
 
     private void AskDelete()
@@ -135,8 +143,9 @@
         if (Id is { } id && await Articles.DeleteAsync(id, await ActorAsync()) is { Succeeded: false } refused)
         {
             errors = refused.Errors;
-            confirmDelete = false;
             saving = false;
+            // Der Knopf mit dem Fokus verschwindet mit der Rückfrage.
+            CancelDelete();
             return;
         }
 

@@ -22,7 +22,7 @@
 
 <PageHeader Title="@Title" />
 
-<EditForm Model="form" OnValidSubmit="SaveAsync" novalidate class="form">
+<EditForm Model="form" OnValidSubmit="SaveAsync" novalidate class="form" data-guard>
     <ModelValidator />
     <fieldset class="section">
         <legend>Anschrift</legend>
@@ -155,6 +155,7 @@
 
         errors = result.Errors;
         saving = false;
+        FocusFirstErrorAfterRender();
     }
 
     private void AskDelete()
@@ -180,8 +181,9 @@
         if (Id is { } id && await Customers.DeleteAsync(id, await ActorAsync()) is { Succeeded: false } refused)
         {
             errors = refused.Errors;
-            confirmDelete = false;
             saving = false;
+            // Der Knopf mit dem Fokus verschwindet mit der Rückfrage.
+            CancelDelete();
             return;
         }
 

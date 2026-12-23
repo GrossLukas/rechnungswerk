@@ -14,7 +14,7 @@
     return;
 }
 
-<EditForm Model="form" OnValidSubmit="SaveAsync" OnInvalidSubmit="() => saved = false" novalidate class="form">
+<EditForm Model="form" OnValidSubmit="SaveAsync" OnInvalidSubmit="() => saved = false" novalidate class="form" data-guard>
     <ModelValidator />
     <CompanyFields Model="form" />
     <FormErrors Messages="errors" />
@@ -39,11 +39,11 @@
         <Notice Alert="true">@logoError</Notice>
     }
     <div class="form-actions">
-        <span class="saved" role="status">@logoStatus</span>
         @if (hasLogo)
         {
             <button type="button" class="button button-plain button-danger-text" @onclick="() => SaveLogoAsync(null)" aria-disabled="@(logoBusy ? "true" : null)">Logo entfernen</button>
         }
+        <span class="saved" role="status">@logoStatus</span>
     </div>
 </section>
 

@@ -20,6 +20,19 @@ public sealed class CompanyDetailTests
     [InlineData(null, false)]
     public void Creditor_ids_are_checked_by_their_check_digits(string? value, bool valid) => Assert.Equal(valid, CreditorId.IsValid(value));
 
+    [Theory]
+    [InlineData("Anna Beispiel, Max Muster", "Geschäftsführung: Anna Beispiel, Max Muster")]
+    [InlineData("Geschäftsführerin: Anna Beispiel", "Geschäftsführerin: Anna Beispiel")]
+    [InlineData("Vorstand: Anna Beispiel; Aufsichtsrat: Max Muster", "Vorstand: Anna Beispiel; Aufsichtsrat: Max Muster")]
+    public void Names_of_the_management_never_stand_without_their_role(string entered, string expected)
+    {
+        var seller = TestInvoices.Seller() with { RegisterCourt = "Amtsgericht Stuttgart", RegisterNumber = "HRB 12345", LegalSeat = "Stuttgart", Management = entered };
+
+        Assert.Equal($"Sitz: Stuttgart; Amtsgericht Stuttgart; {expected}", InvoiceTexts.LegalInformation(seller));
+        Assert.Equal($"Sitz: Stuttgart · Amtsgericht Stuttgart · HRB 12345 · {expected}", InvoiceTexts.LegalLine(seller));
+        Assert.Null(InvoiceTexts.LegalInformation(TestInvoices.Seller()));
+    }
+
     [Fact]
     public void A_logo_that_would_break_the_next_invoice_is_turned_away_at_once()
     {

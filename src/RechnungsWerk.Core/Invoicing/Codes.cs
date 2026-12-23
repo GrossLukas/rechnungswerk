@@ -1,67 +1,80 @@
 namespace RechnungsWerk.Core.Invoicing;
 
-/// <summary>Häufige Einheiten nach UN/ECE Recommendation 20 mit deutscher Bezeichnung.</summary>
+/// <summary>Einheiten nach UN/ECE Recommendation 20 und 21 mit deutscher Bezeichnung.</summary>
 public static class UnitCodes
 {
-    public static readonly IReadOnlyList<(string Code, string Label)> Common =
+    /// <param name="Code">Code, wie er in der E-Rechnung steht.</param>
+    /// <param name="One">Bezeichnung für genau eins: „1 Stunde“.</param>
+    /// <param name="Many">Bezeichnung für alles andere: „0,5 Stunden“.</param>
+    /// <param name="Symbol">Kurzform für schmale Spalten, wo eine üblich ist.</param>
+    private sealed record Unit(string Code, string One, string Many, string? Symbol = null);
+
+    /// <summary>Stehen in Rechnungen und Artikeln zur Auswahl.</summary>
+    private static readonly Unit[] Offered =
     [
-        ("C62", "Stück"),
-        ("HUR", "Stunde"),
-        ("MIN", "Minute"),
-        ("DAY", "Tag"),
-        ("WEE", "Woche"),
-        ("MON", "Monat"),
-        ("ANN", "Jahr"),
-        ("LS", "Pauschale"),
-        ("SET", "Satz"),
-        ("E48", "Serviceeinheit"),
-        ("KGM", "Kilogramm"),
-        ("TNE", "Tonne"),
-        ("MTR", "Meter"),
-        ("KMT", "Kilometer"),
-        ("MTK", "Quadratmeter"),
-        ("MTQ", "Kubikmeter"),
-        ("LTR", "Liter"),
-        ("P1", "Prozent"),
-        ("H87", "Stück (Teil)"),
+        new("C62", "Stück", "Stück"),
+        new("HUR", "Stunde", "Stunden"),
+        new("MIN", "Minute", "Minuten"),
+        new("DAY", "Tag", "Tage"),
+        new("WEE", "Woche", "Wochen"),
+        new("MON", "Monat", "Monate"),
+        new("ANN", "Jahr", "Jahre"),
+        new("LS", "Pauschale", "Pauschalen", "pauschal"),
+        new("E48", "Einheit", "Einheiten"),
+        new("SET", "Satz", "Sätze"),
+        new("PR", "Paar", "Paar"),
+        new("XPK", "Packung", "Packungen"),
+        new("XRO", "Rolle", "Rollen"),
+        new("XPX", "Palette", "Paletten"),
+        new("MTR", "Meter", "Meter", "m"),
+        new("LM", "laufender Meter", "laufende Meter", "lfm"),
+        new("KMT", "Kilometer", "Kilometer", "km"),
+        new("MTK", "Quadratmeter", "Quadratmeter", "m²"),
+        new("MTQ", "Kubikmeter", "Kubikmeter", "m³"),
+        new("LTR", "Liter", "Liter", "l"),
+        new("KGM", "Kilogramm", "Kilogramm", "kg"),
+        new("TNE", "Tonne", "Tonnen", "t"),
+        new("KWH", "Kilowattstunde", "Kilowattstunden", "kWh"),
+        new("P1", "Prozent", "Prozent", "%"),
+        new("H87", "Stück (Teil)", "Stück (Teile)", "Stück"),
     ];
 
     /// <summary>Weitere Einheiten, die in empfangenen Rechnungen üblich sind; zur Auswahl stehen sie nicht.</summary>
-    private static readonly (string Code, string Label)[] Received =
+    private static readonly Unit[] Received =
     [
-        ("EA", "Stück"),
-        ("NAR", "Stück"),
-        ("XPP", "Stück"),
-        ("PR", "Paar"),
-        ("NPR", "Paar"),
-        ("DZN", "Dutzend"),
-        ("SEC", "Sekunde"),
-        ("GRM", "Gramm"),
-        ("MMT", "Millimeter"),
-        ("CMT", "Zentimeter"),
-        ("LM", "laufender Meter"),
-        ("MLT", "Milliliter"),
-        ("KWH", "Kilowattstunde"),
-        ("MWH", "Megawattstunde"),
-        ("XPK", "Packung"),
-        ("XPA", "Päckchen"),
-        ("XBX", "Schachtel"),
-        ("XCT", "Karton"),
-        ("XPX", "Palette"),
-        ("XBG", "Beutel"),
-        ("XBO", "Flasche"),
-        ("XCR", "Kiste"),
-        ("XRO", "Rolle"),
+        new("EA", "Stück", "Stück"),
+        new("NAR", "Stück", "Stück"),
+        new("XPP", "Stück", "Stück"),
+        new("NPR", "Paar", "Paar"),
+        new("DZN", "Dutzend", "Dutzend"),
+        new("SEC", "Sekunde", "Sekunden"),
+        new("GRM", "Gramm", "Gramm", "g"),
+        new("MMT", "Millimeter", "Millimeter", "mm"),
+        new("CMT", "Zentimeter", "Zentimeter", "cm"),
+        new("MLT", "Milliliter", "Milliliter", "ml"),
+        new("MWH", "Megawattstunde", "Megawattstunden", "MWh"),
+        new("XPA", "Päckchen", "Päckchen"),
+        new("XBX", "Schachtel", "Schachteln"),
+        new("XCT", "Karton", "Kartons"),
+        new("XBG", "Beutel", "Beutel"),
+        new("XBO", "Flasche", "Flaschen"),
+        new("XCR", "Kiste", "Kisten"),
     ];
 
-    private static readonly Dictionary<string, string> Labels =
-        Common.Concat(Received).ToDictionary(u => u.Code, u => u.Label, StringComparer.OrdinalIgnoreCase);
+    private static readonly Dictionary<string, Unit> Units =
+        Offered.Concat(Received).ToDictionary(u => u.Code, StringComparer.OrdinalIgnoreCase);
 
-    public static bool IsKnown(string? code) => code is not null && Labels.ContainsKey(code);
+    public static readonly IReadOnlyList<(string Code, string Label)> Common = Offered.Select(u => (u.Code, u.One)).ToList();
 
-    /// <summary>Deutsche Bezeichnung oder der Code selbst, wenn er nicht in der Liste steht.</summary>
-    public static string Label(string? code) =>
-        code is null ? "" : Labels.TryGetValue(code, out var label) ? label : code;
+    public static bool IsKnown(string? code) => code is not null && Units.ContainsKey(code);
+
+    /// <summary>Deutsche Bezeichnung zur Menge oder der Code selbst, wenn er nicht in der Liste steht.</summary>
+    public static string Label(string? code, decimal quantity = 1m) =>
+        code is null ? "" : !Units.TryGetValue(code, out var unit) ? code : Math.Abs(quantity) == 1m ? unit.One : unit.Many;
+
+    /// <summary>Kurzform für schmale Spalten („m²“); ohne eine übliche Kurzform die Bezeichnung.</summary>
+    public static string Symbol(string? code, decimal quantity) =>
+        code is not null && Units.TryGetValue(code, out var unit) && unit.Symbol is { } symbol ? symbol : Label(code, quantity);
 }
 
 /// <summary>Bezeichnungen für Codelisten, die in empfangenen Rechnungen vorkommen.</summary>
@@ -81,6 +94,18 @@ public static class CodeLabels
         null or "" => "",
         _ => code,
     };
+
+    /// <summary>Grund der Befreiung samt Code (VATEX). Was schon die Kategorie sagt, steht nicht noch einmal da.</summary>
+    public static string? TaxExemption(string? categoryCode, string? reason, string? exemptionCode)
+    {
+        reason ??= ExemptionReason(exemptionCode);
+        if (string.IsNullOrWhiteSpace(reason) || string.Equals(reason, TaxCategory(categoryCode), StringComparison.OrdinalIgnoreCase))
+        {
+            return exemptionCode;
+        }
+
+        return exemptionCode is null ? reason : $"{reason} ({exemptionCode})";
+    }
 
     public static string InvoiceType(string? code) => code switch
     {
@@ -119,6 +144,21 @@ public static class CodeLabels
         null or "" => "",
         _ => $"Zahlungsart {code}",
     };
+
+    /// <summary>
+    /// Zahlungsart in Worten. Was der Rechnungssteller selbst dazu schreibt, kommt nur dazu, wenn es mehr sagt als der Code;
+    /// „nicht festgelegt“ sagt gar nichts und entfällt.
+    /// </summary>
+    public static string? PaymentMeans(string? code, string? information)
+    {
+        var label = code == "1" ? "" : PaymentMeans(code);
+        if (string.IsNullOrWhiteSpace(information) || label.Contains(information, StringComparison.OrdinalIgnoreCase))
+        {
+            return label.Length == 0 ? null : label;
+        }
+
+        return information.Contains(label, StringComparison.OrdinalIgnoreCase) ? information : $"{label} – {information}";
+    }
 
     /// <summary>Verzeichnis einer elektronischen Adresse (EAS) – wohin die Rechnung ging.</summary>
     public static string ElectronicAddressScheme(string? code) => code switch

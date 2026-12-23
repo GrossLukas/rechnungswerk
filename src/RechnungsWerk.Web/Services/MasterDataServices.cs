@@ -220,7 +220,10 @@ public sealed class CustomerService(IDbContextFactory<AppDbContext> dbFactory, T
         }
     }
 
-    /// <summary>Bestehende Rechnungen behalten ihre Kundendaten.</summary>
+    /// <summary>
+    /// Bestehende Rechnungen behalten ihre Kundendaten. Eine Abschlagsrechnung hängt aber am Kunden, bis sie abgezogen ist:
+    /// Ohne ihn ließe sie sich in keiner Schlussrechnung mehr auswählen.
+    /// </summary>
     public async Task<ServiceResult> DeleteAsync(int id, Actor actor, CancellationToken cancellationToken = default)
     {
         if (!actor.CanWrite)
@@ -228,15 +231,33 @@ public sealed class CustomerService(IDbContextFactory<AppDbContext> dbFactory, T
             return ServiceResult.Fail(ArchiveService.NotAllowed);
         }
 
-        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
-        var customer = await db.Customers.FirstOrDefaultAsync(c => c.Id == id, cancellationToken);
-        if (customer is not null)
+        await InvoiceService.Gate.WaitAsync(cancellationToken);
+        try
         {
+            await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
+            var customer = await db.Customers.FirstOrDefaultAsync(c => c.Id == id, cancellationToken);
+            if (customer is null)
+            {
+                return ServiceResult.Ok();
+            }
+
+            var partials = await InvoiceService.OpenPartialInvoicesAsync(db, id, null, cancellationToken);
+            if (partials.Count > 0)
+            {
+                var numbers = string.Join(", ", partials.Take(3).Select(i => i.Number)) + (partials.Count > 3 ? " …" : null);
+                return ServiceResult.Fail(partials.Count == 1
+                    ? $"Von diesem Kunden ist noch eine Abschlagsrechnung offen ({numbers}), die in keiner Schlussrechnung steht. Schreib zuerst die Schlussrechnung oder storniere den Abschlag."
+                    : $"Von diesem Kunden sind noch {partials.Count} Abschlagsrechnungen offen ({numbers}), die in keiner Schlussrechnung stehen. Schreib zuerst die Schlussrechnung oder storniere die Abschläge.");
+            }
+
             db.Customers.Remove(customer);
             await db.SaveChangesAsync(cancellationToken);
+            return ServiceResult.Ok();
         }
-
-        return ServiceResult.Ok();
+        finally
+        {
+            InvoiceService.Gate.Release();
+        }
     }
 }
 

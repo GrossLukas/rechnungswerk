@@ -79,7 +79,11 @@
 </section>
 
 @code {
-    private const string MailNotConfigured = "Dafür muss der Versand eingerichtet sein (Einstellungen → Versand).";
+    /// <summary>Den Versand richtet nur ein Administrator ein; allen anderen nützte der Verweis nichts.</summary>
+    private RenderFragment MailNotConfigured => CanEditCompany
+        ? @<text>Dafür muss der <a href="einstellungen/versand">Versand eingerichtet</a> sein.</text>
+        : @<text>Dafür muss ein Administrator den Versand einrichten.</text>;
+
 
     private EInvoiceFormat format;
     private bool byMail;

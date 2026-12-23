@@ -105,6 +105,25 @@ public sealed class EInvoiceRoundTripTests
     }
 
     [Theory]
+    [InlineData(EInvoiceFormat.XRechnungUbl, null, "2026-0042")]
+    [InlineData(EInvoiceFormat.XRechnungCii, null, "2026-0042")]
+    [InlineData(EInvoiceFormat.ZugferdPdf, null, null)]
+    [InlineData(EInvoiceFormat.ZugferdPdf, "KST 4711", "KST 4711")]
+    public void Only_XRechnung_makes_up_a_buyer_reference_because_it_insists_on_one(EInvoiceFormat format, string? given, string? expected)
+    {
+        var document = TestInvoices.Sample() with
+        {
+            Number = "2026-0042",
+            BuyerReference = given,
+            Buyer = TestInvoices.Sample().Buyer with { LeitwegId = null, CustomerNumber = null },
+        };
+
+        Assert.Equal(expected, reader.Read(writer.Write(document, format)).View.BuyerReference);
+        // Die Vorschau zeigt nur, was wirklich eingetragen ist.
+        Assert.Equal(given, reader.Read(EInvoiceWriter.WritePreview(document)).View.BuyerReference);
+    }
+
+    [Theory]
     [InlineData(EInvoiceFormat.XRechnungCii)]
     [InlineData(EInvoiceFormat.ZugferdPdf)]
     public void Service_period_keeps_the_mandatory_cii_delivery_element(EInvoiceFormat format)
@@ -146,5 +165,17 @@ public sealed class EInvoiceRoundTripTests
         Assert.Null(view.DeliveryDate);
         Assert.Equal(document.ServicePeriodStart, view.PeriodStart);
         Assert.Equal(document.ServicePeriodEnd, view.PeriodEnd);
+    }
+
+    [Theory]
+    [InlineData("Behörde", true)]
+    [InlineData("Barzahlung", true)]
+    // Ein Storno fordert nichts und sagt deshalb nichts zur Zahlung – auch keine leere Überschrift.
+    [InlineData("Storno", false)]
+    public async Task The_payment_section_appears_only_with_something_in_it(string name, bool expected)
+    {
+        var view = reader.Read(writer.Write(TestInvoices.BusinessCases[name], EInvoiceFormat.ZugferdPdf)).View;
+
+        Assert.Equal(expected, (await OfficialInvoiceTests.RenderAsync(view)).Contains(" Zahlung ", StringComparison.Ordinal));
     }
 }

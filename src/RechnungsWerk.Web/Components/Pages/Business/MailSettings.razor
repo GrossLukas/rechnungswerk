@@ -13,7 +13,7 @@
 
 @if (form is not null)
 {
-    <EditForm Model="form" OnValidSubmit="SaveAsync" OnInvalidSubmit="() => saved = false" novalidate class="form">
+    <EditForm Model="form" OnValidSubmit="SaveAsync" OnInvalidSubmit="() => saved = false" novalidate class="form" data-guard>
         <ModelValidator />
         <fieldset class="section">
             <legend>SMTP-Server</legend>

@@ -107,6 +107,7 @@ internal static class TestInvoices
                 DiscountPercent = 3m,
                 Lines = Sample().Lines.Select((l, i) => l with { DiscountPercent = i == 1 ? 0m : 12.5m }).ToList(),
             },
+            ["Alle Einheiten"] = plain with { Lines = UnitCodes.Common.Select(u => goods with { Name = u.Label, UnitCode = u.Code }).ToList() },
             ["Skonto"] = plain with { CashDiscounts = [new CashDiscount(14, 2m), new CashDiscount(7, 3.5m)], PaymentTerms = "Zahlbar bis 17.11.2026 ohne Abzug." },
             ["Bauleistung § 13b"] = plain with { Lines = [service with { VatCategory = VatCategory.ReverseCharge }, goods with { VatCategory = VatCategory.ReverseCharge }] },
             ["§ 13b ohne USt-IdNr."] = plain with

@@ -124,7 +124,7 @@
         <div class="no-print">
             @if (canWrite)
             {
-                <EditForm Model="form" OnValidSubmit="SaveAsync" OnInvalidSubmit="() => saved = false" novalidate class="form">
+                <EditForm Model="form" OnValidSubmit="SaveAsync" OnInvalidSubmit="() => saved = false" novalidate class="form" data-guard>
                     <ModelValidator />
                     <div class="field-row">
                         @if (!document.FactsFromFile)

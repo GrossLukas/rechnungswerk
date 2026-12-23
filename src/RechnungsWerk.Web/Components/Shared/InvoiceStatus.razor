@@ -1,26 +1,27 @@
 @* Wo eine Rechnung steht. Was jemand tun muss, geht vor: Eine Rechnung, die nicht ankam, ist nicht einfach „offen“. *@
-<span class="status @Style">@Label</span>
+<span class="status @Style">@LabelOf(Row)</span>
 
 @code {
     [Parameter, EditorRequired]
     public InvoiceRow Row { get; set; } = default!;
 
-    private bool IsUnfiled => Row.Invoice is { IsLocked: true, ArchiveDocumentId: null };
+    private static bool IsUnfiled(InvoiceRow row) => row.Invoice is { IsLocked: true, ArchiveDocumentId: null };
 
-    private bool IsUndelivered => Row is { State: not InvoiceState.Paid and not InvoiceState.Cancelled, Invoice: { SentAt: null, LastMailError: not null } };
+    private static bool IsUndelivered(InvoiceRow row) =>
+        row is { State: not InvoiceState.Paid and not InvoiceState.Cancelled, Invoice: { SentAt: null, LastMailError: not null } };
 
-    private string Label => this switch
+    internal static string LabelOf(InvoiceRow row) => row switch
     {
-        { IsUnfiled: true } => "Nicht archiviert",
-        { IsUndelivered: true } => "Versand fehlgeschlagen",
-        _ => Row.State switch
+        _ when IsUnfiled(row) => "Nicht archiviert",
+        _ when IsUndelivered(row) => "Versand fehlgeschlagen",
+        _ => row.State switch
         {
             InvoiceState.Draft => "Entwurf",
             InvoiceState.Open => "Offen",
             InvoiceState.Overdue => "Überfällig",
             InvoiceState.Paid => "Bezahlt",
             InvoiceState.Cancelled => "Storniert",
-            _ => Row.Invoice.Kind switch
+            _ => row.Invoice.Kind switch
             {
                 InvoiceKind.Cancellation => "Storno",
                 InvoiceKind.CreditNote => "Gutschrift",
@@ -29,10 +30,10 @@
         },
     };
 
-    private string? Style => this switch
+    private string? Style => Row switch
     {
-        { IsUnfiled: true } => "status-warning",
-        { IsUndelivered: true } => "status-error",
+        _ when IsUnfiled(Row) => "status-warning",
+        _ when IsUndelivered(Row) => "status-error",
         _ => Row.State switch
         {
             InvoiceState.Overdue => "status-error",

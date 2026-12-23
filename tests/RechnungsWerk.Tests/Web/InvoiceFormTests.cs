@@ -51,6 +51,32 @@ public sealed class InvoiceFormTests
     }
 
     [Fact]
+    public void A_message_goes_away_once_its_field_has_changed()
+    {
+        var result = ServiceResult.Fail([new FieldError("CustomerId", "Bitte wähle einen Kunden."), new FieldError("Lines[0].Name", "Bitte gib eine Bezeichnung ein."), new FieldError(null, "Allgemein")]);
+
+        var changed = result.Without("CustomerId");
+
+        Assert.Equal(["Bitte gib eine Bezeichnung ein.", "Allgemein"], changed.Errors);
+        Assert.Same(changed, changed.Without("Note"));
+    }
+
+    [Theory]
+    [InlineData(InvoiceKind.Invoice, InvoiceState.Open, "22.12.2026 · Holzbau Beispiel OHG")]
+    [InlineData(InvoiceKind.Final, InvoiceState.Paid, "22.12.2026 · Holzbau Beispiel OHG · Schlussrechnung")]
+    [InlineData(InvoiceKind.CreditNote, InvoiceState.Draft, "22.12.2026 · Holzbau Beispiel OHG · Gutschrift")]
+    // Der Status daneben heißt schon „Gutschrift“ und „Storno“.
+    [InlineData(InvoiceKind.CreditNote, InvoiceState.Settled, "22.12.2026 · Holzbau Beispiel OHG")]
+    [InlineData(InvoiceKind.Cancellation, InvoiceState.Settled, "22.12.2026 · Holzbau Beispiel OHG")]
+    public void The_list_names_the_kind_unless_the_status_does(InvoiceKind kind, InvoiceState state, string detail) =>
+        Assert.Equal(detail, InvoiceList.Detail(new InvoiceRow(new Invoice
+        {
+            Number = "RE-2026-0001", Kind = kind, IssueDate = new DateOnly(2026, 12, 22), CustomerName = "Holzbau Beispiel OHG",
+            Seller = TestInvoices.Seller(), Buyer = TestInvoices.Sample().Buyer,
+            IssuedAt = state == InvoiceState.Draft ? null : DateTime.UnixEpoch, ArchiveDocumentId = 1,
+        }, state, 0m)));
+
+    [Fact]
     public void Some_rules_do_not_apply_to_every_kind_of_invoice()
     {
         // Bei einem Abschlag steht die Leistung noch aus.
@@ -76,8 +102,11 @@ public sealed class InvoiceFormTests
     public void Tax_choices_survive_the_way_into_the_database_and_back()
     {
         Assert.All(TaxChoices.All, choice => Assert.Equal(choice, TaxChoices.From(choice.Category(), choice.Rate())));
-        Assert.All(TaxChoices.All, choice => Assert.StartsWith(RechnungsWerk.Core.Formatting.GermanFormat.Percent(choice.Rate()).Replace('\u00a0', ' '), choice.Label().Replace('\u00a0', ' ')));
     }
+
+    [Fact]
+    public void Tax_choices_can_be_told_apart_in_a_narrow_column() =>
+        Assert.Equal(TaxChoices.All.Count, TaxChoices.All.Select(c => c.Label()).Select(l => l[..Math.Min(l.Length, 8)]).Distinct().Count());
 
     [Fact]
     public void Only_files_that_may_travel_with_an_invoice_are_attached()

@@ -21,7 +21,8 @@
 
 <PageHeader Title="@Title" />
 
-<EditForm Model="form" OnValidSubmit="SaveAsync" novalidate class="form">
+<EditForm Model="form" OnValidSubmit="SaveAsync" novalidate class="form" data-guard>
+    <FieldChanges OnChanged="field => result = result?.Without(field.FieldName)" />
     <ModelValidator />
     <fieldset class="section">
         <legend>Benutzer</legend>

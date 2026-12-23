@@ -5,7 +5,7 @@
 
 <DocumentTitle Text="Protokoll" />
 
-<PageHeader Title="Archiv">
+<PageHeader Title="Archiv" Narrow="true">
     <Action>
         <a class="button button-primary" href="archiv/protokoll/protokoll.csv" download data-enhance-nav="false">Als CSV</a>
     </Action>
@@ -23,6 +23,8 @@
         <option value="@Scope.All">Alle Einträge</option>
     </select>
 </div>
+
+<p class="print-only report-source">Protokoll des Archivs · @Extent</p>
 
 @if (entries.Count == 0)
 {
@@ -74,6 +76,11 @@ else
     private int take = PageSize;
     private int total;
     private bool isAdmin;
+
+    /// <summary>Auf Papier gibt es kein „Mehr anzeigen“: Ein Ausschnitt muss dort als solcher zu erkennen sein.</summary>
+    private string Extent => entries?.Count < total
+        ? $"die letzten {entries?.Count} von {total} Einträgen"
+        : ArchiveDisplay.Count(total, "Eintrag", "Einträge");
 
     protected override async Task OnInitializedAsync()
     {

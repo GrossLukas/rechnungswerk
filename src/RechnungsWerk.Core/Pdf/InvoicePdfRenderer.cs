@@ -383,7 +383,7 @@ public sealed class InvoicePdfRenderer
 
                 Text(line.Position.ToString(GermanFormat.Culture), numberFont, muted, Left + 1.5 * Mm, y);
                 TextRight(GermanFormat.Quantity(line.Item.Quantity), numberFont, ink, ColQtyRight, y);
-                Text(Fit(UnitCodes.Label(line.Item.UnitCode), numberFont, 16 * Mm), numberFont, ink, ColUnit, y);
+                Text(Fit(UnitCodes.Symbol(line.Item.UnitCode, line.Item.Quantity), numberFont, 16 * Mm), numberFont, ink, ColUnit, y);
                 TextRight(GermanFormat.UnitPrice(line.Item.UnitPrice, doc.Currency), numberFont, ink, ColPriceRight, y);
                 if (showVat)
                 {

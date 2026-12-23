@@ -93,10 +93,10 @@ public static class InvoiceTexts
         document.Kind.IsCorrection() || calculation.DuePayable <= 0m ? [] : document.CashDiscounts.OrderBy(d => d.Days).ToList();
 
     /// <summary>Rechtliche Angaben eingetragener Firmen (BT-33). Die Registernummer hat in der E-Rechnung ein eigenes Feld.</summary>
-    public static string? LegalInformation(SellerInfo seller) => Join("; ", Seat(seller), seller.RegisterCourt, seller.Management);
+    public static string? LegalInformation(SellerInfo seller) => Join("; ", Seat(seller), seller.RegisterCourt, Management(seller));
 
     /// <summary>Dieselben Angaben für die Fußzeile des PDFs, dort mit Registernummer.</summary>
-    public static string? LegalLine(SellerInfo seller) => Join(" · ", Seat(seller), seller.RegisterCourt, seller.RegisterNumber, seller.Management);
+    public static string? LegalLine(SellerInfo seller) => Join(" · ", Seat(seller), seller.RegisterCourt, seller.RegisterNumber, Management(seller));
 
     // Der Sitz ist nur bei eingetragenen Firmen eine Angabe für sich; sonst steht er schon in der Anschrift.
     private static string? Seat(SellerInfo seller)
@@ -106,6 +106,10 @@ public static class InvoiceTexts
             : seller.LegalSeat;
         return seat is null ? null : $"Sitz: {seat.Trim()}";
     }
+
+    // Wer nur Namen einträgt, bekommt die Funktion dazu; „Vorstand: …“ oder „Geschäftsführerin: …“ bleibt, wie es ist.
+    private static string? Management(SellerInfo seller) =>
+        string.IsNullOrWhiteSpace(seller.Management) || seller.Management.Contains(':') ? seller.Management : $"Geschäftsführung: {seller.Management.Trim()}";
 
     private static string? Join(string separator, params string?[] parts)
     {

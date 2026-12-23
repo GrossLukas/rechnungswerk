@@ -6,7 +6,7 @@
         <span>Position</span>
         <span class="num over-field">Menge</span>
         <span>Einheit</span>
-        <span class="num over-field">Preis netto</span>
+        <span class="num over-field">@PriceLabel</span>
         @if (showDiscounts)
         {
             <span class="num over-field">Rabatt %</span>
@@ -26,24 +26,24 @@
             var number = index + 1;
             <li class="line" @key="line">
                 <div class="line-texts">
-                    <label><span class="line-label">Bezeichnung</span><InputText @bind-Value="line.Name" placeholder="Bezeichnung" /></label>
-                    <label><span class="line-label">Beschreibung</span><InputTextArea @bind-Value="line.Description" placeholder="Beschreibung" class="line-desc-input" rows="1" /></label>
+                    <label class="@Marked(index, nameof(InvoiceLineForm.Name))"><span class="line-label">Bezeichnung</span><InputText @bind-Value="line.Name" placeholder="Bezeichnung" /></label>
+                    <label class="@Marked(index, nameof(InvoiceLineForm.Description))"><span class="line-label">Beschreibung</span><InputTextArea @bind-Value="line.Description" placeholder="Beschreibung" class="line-desc-input" rows="1" /></label>
                 </div>
-                <label class="line-cell"><span class="line-label">Menge</span><DecimalInput @bind-Value="line.Quantity" DisplayName="Menge" class="num" /></label>
-                <label class="line-cell"><span class="line-label">Einheit</span><InputSelect @bind-Value="line.UnitCode">
+                <label class="line-cell @Marked(index, nameof(InvoiceLineForm.Quantity))"><span class="line-label">Menge</span><DecimalInput @bind-Value="line.Quantity" DisplayName="Menge" class="num" /></label>
+                <label class="line-cell @Marked(index, nameof(InvoiceLineForm.UnitCode))"><span class="line-label">Einheit</span><InputSelect @bind-Value="line.UnitCode">
                     @foreach (var (unitCode, unitLabel) in UnitCodes.Common)
                     {
                         <option value="@unitCode">@unitLabel</option>
                     }
                 </InputSelect></label>
-                <label class="line-cell"><span class="line-label">Preis netto</span><DecimalInput @bind-Value="line.UnitPrice" MinDecimals="2" DisplayName="Preis" class="num" /></label>
+                <label class="line-cell @Marked(index, nameof(InvoiceLineForm.UnitPrice))"><span class="line-label">@PriceLabel</span><DecimalInput @bind-Value="line.UnitPrice" MinDecimals="2" DisplayName="Preis" class="num" /></label>
                 @if (showDiscounts)
                 {
-                    <label class="line-cell"><span class="line-label">Rabatt %</span><DecimalInput @bind-Value="line.DiscountPercent" DisplayName="Rabatt" class="num" /></label>
+                    <label class="line-cell @Marked(index, nameof(InvoiceLineForm.DiscountPercent))"><span class="line-label">Rabatt %</span><DecimalInput @bind-Value="line.DiscountPercent" DisplayName="Rabatt" class="num" /></label>
                 }
                 @if (!SmallBusiness)
                 {
-                    <label class="line-cell"><span class="line-label">USt</span><InputSelect @bind-Value="line.Tax">
+                    <label class="line-cell @Marked(index, nameof(InvoiceLineForm.Tax))"><span class="line-label">USt</span><InputSelect @bind-Value="line.Tax">
                         @foreach (var tax in TaxChoices.All)
                         {
                             <option value="@tax">@tax.Label()</option>
@@ -105,7 +105,10 @@
                 <div><dt>Rabatt</dt><dd>@GermanFormat.Money(-calculation.DiscountTotal)</dd></div>
             }
         }
-        <div><dt>Netto</dt><dd>@GermanFormat.Money(calculation.NetTotal)</dd></div>
+        @if (!SmallBusiness)
+        {
+            <div><dt>Netto</dt><dd>@GermanFormat.Money(calculation.NetTotal)</dd></div>
+        }
         @foreach (var tax in calculation.Taxes.Where(t => t.VatCategory == VatCategory.Standard))
         {
             <div><dt>USt @GermanFormat.Percent(tax.Rate)</dt><dd>@GermanFormat.Money(tax.TaxAmount)</dd></div>
@@ -154,12 +157,19 @@
     [Parameter]
     public EventCallback OnLineRemoved { get; set; }
 
+    /// <summary>Ohne Umsatzsteuer gibt es kein Netto und Brutto.</summary>
+    private string PriceLabel => SmallBusiness ? "Preis" : "Preis netto";
+
     private string? DiscountError => Result?.ErrorFor(nameof(InvoiceForm.DiscountPercent));
 
     protected override void OnInitialized() => showDiscounts = Form.DiscountPercent != 0m || Form.Lines.Any(l => l.DiscountPercent != 0m);
 
     private InvoiceCalculation Calculate() => InvoiceCalculator.Calculate(Form.ToItems(SmallBusiness), SmallBusiness, Form.TaxExemptionReason,
         Form.DiscountPercent, Prepaid);
+
+    /// <summary>Die Meldung steht unter der Zeile – der rote Rahmen zeigt, welches Feld sie meint.</summary>
+    private string? Marked(int index, string field) =>
+        Result?.ErrorFor($"{nameof(InvoiceForm.Lines)}[{index}].{field}") is null ? null : "has-error";
 
     private string? LineError(int index)
     {

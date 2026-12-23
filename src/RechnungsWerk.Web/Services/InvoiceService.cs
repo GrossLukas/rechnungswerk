@@ -32,11 +32,18 @@ public enum InvoiceState
 public sealed record InvoiceRow(Invoice Invoice, InvoiceState State, decimal OpenAmount)
 {
     /// <summary>Um diesen Betrag geht es hier: bei einer Schlussrechnung ohne die Abschläge, bei einer Gutschrift negativ.</summary>
-    public decimal Amount => (Invoice.GrandTotal - Invoice.Prepayments.Sum(p => p.GrossAmount)) * (Invoice.Kind == InvoiceKind.CreditNote ? -1 : 1);
+    public decimal Amount => AmountOf(Invoice);
+
+    internal static decimal AmountOf(Invoice invoice) =>
+        (invoice.GrandTotal - invoice.Prepayments.Sum(p => p.GrossAmount)) * (invoice.Kind == InvoiceKind.CreditNote ? -1 : 1);
 }
 
-/// <summary>Eine Rechnung, die mit einer anderen zusammenhängt.</summary>
-public sealed record RelatedInvoice(int Id, string Number, InvoiceKind Kind, DateOnly IssueDate, decimal GrandTotal, bool IsIssued);
+/// <summary>Eine Rechnung, die mit einer anderen zusammenhängt; der Betrag ist der aus der Liste.</summary>
+public sealed record RelatedInvoice(int Id, string Number, InvoiceKind Kind, DateOnly IssueDate, decimal Amount, bool IsIssued, bool IsPaid)
+{
+    internal static RelatedInvoice From(Invoice invoice) => new(invoice.Id, invoice.Number, invoice.Kind, invoice.IssueDate,
+        InvoiceRow.AmountOf(invoice), invoice.IsLocked, invoice.PaidAt is not null || invoice.PaymentMethod.IsAlreadyPaid());
+}
 
 /// <param name="Corrected">Bei Storno und Gutschrift: die Rechnung, um die es geht.</param>
 /// <param name="Cancellation">Das Storno zu dieser Rechnung.</param>
@@ -76,7 +83,7 @@ public sealed class InvoiceService(IDbContextFactory<AppDbContext> dbFactory, Ar
 
     /// <summary>Wo eine einzelne Rechnung steht.</summary>
     public InvoiceRow Row(Invoice invoice, InvoiceLinks links) =>
-        Row(invoice, links.Cancellation is not null, links.CreditNotes.Where(i => i.IsIssued).Sum(i => i.GrandTotal), Display.Today(time));
+        Row(invoice, links.Cancellation is not null, -links.CreditNotes.Where(i => i.IsIssued).Sum(i => i.Amount), Display.Today(time));
 
     private static InvoiceRow Row(Invoice invoice, bool isCancelled, decimal credited, DateOnly today)
     {
@@ -104,8 +111,6 @@ public sealed class InvoiceService(IDbContextFactory<AppDbContext> dbFactory, Ar
     public async Task<InvoiceLinks> LinksAsync(Invoice invoice, CancellationToken cancellationToken = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
-        static RelatedInvoice Related(Invoice i) => new(i.Id, i.Number, i.Kind, i.IssueDate, i.GrandTotal, i.IsLocked);
-
         var corrected = invoice.CorrectedInvoiceId is { } id
             ? await db.Invoices.AsNoTracking().FirstOrDefaultAsync(i => i.Id == id, cancellationToken)
             : null;
@@ -117,11 +122,11 @@ public sealed class InvoiceService(IDbContextFactory<AppDbContext> dbFactory, Ar
             : [];
 
         return new InvoiceLinks(
-            corrected is null ? null : Related(corrected),
-            corrections.Where(i => i is { Kind: InvoiceKind.Cancellation, IsLocked: true }).Select(Related).FirstOrDefault(),
-            corrections.Where(i => i.Kind == InvoiceKind.CreditNote).Select(Related).ToList(),
-            finals.Select(Related).ToList(),
-            partials.Select(Related).ToList());
+            corrected is null ? null : RelatedInvoice.From(corrected),
+            corrections.Where(i => i is { Kind: InvoiceKind.Cancellation, IsLocked: true }).Select(RelatedInvoice.From).FirstOrDefault(),
+            corrections.Where(i => i.Kind == InvoiceKind.CreditNote).Select(RelatedInvoice.From).ToList(),
+            finals.Select(RelatedInvoice.From).ToList(),
+            partials.Select(RelatedInvoice.From).ToList());
     }
 
     /// <summary>Vorschlag für eine neue Rechnung: heute, Fälligkeit nach dem Zahlungsziel aus dem Firmenprofil.</summary>
@@ -214,7 +219,7 @@ public sealed class InvoiceService(IDbContextFactory<AppDbContext> dbFactory, Ar
     {
         await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
         var partials = await OpenPartialInvoicesAsync(db, customerId, forInvoiceId, cancellationToken);
-        return partials.Select(i => new RelatedInvoice(i.Id, i.Number, i.Kind, i.IssueDate, i.GrandTotal, true)).ToList();
+        return partials.Select(RelatedInvoice.From).ToList();
     }
 
     /// <summary>
@@ -492,7 +497,7 @@ public sealed class InvoiceService(IDbContextFactory<AppDbContext> dbFactory, Ar
         return finals.Where(i => i.Prepayments.Any(p => p.Number == partialNumber)).ToList();
     }
 
-    private static async Task<List<Invoice>> OpenPartialInvoicesAsync(AppDbContext db, int customerId, int? forInvoiceId, CancellationToken cancellationToken)
+    internal static async Task<List<Invoice>> OpenPartialInvoicesAsync(AppDbContext db, int customerId, int? forInvoiceId, CancellationToken cancellationToken)
     {
         var invoices = await db.Invoices.AsNoTracking()
             .Where(i => i.CustomerId == customerId && (i.Kind == InvoiceKind.Partial || i.Kind == InvoiceKind.Final)

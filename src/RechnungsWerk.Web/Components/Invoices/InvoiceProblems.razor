@@ -10,7 +10,7 @@
                     @problem.Message
                     @if (Target(problem.Source) is { } target)
                     {
-                        <a href="@target.Href">@target.Text</a>
+                        @(" ")<a href="@target.Href">@target.Text</a>
                     }
                 </li>
             }

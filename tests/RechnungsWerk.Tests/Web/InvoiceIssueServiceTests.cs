@@ -404,7 +404,9 @@ public sealed class InvoiceIssueServiceTests
             Partial(form);
             form.CustomerId = scenario.CustomerAsync(c => c.Name = "Andere GmbH").GetAwaiter().GetResult();
         });
-        Assert.Equal([first, second], (await scenario.Invoices.OpenPartialInvoicesAsync(scenario.CustomerId, null, Ct)).Select(p => p.Id));
+        Succeed(await scenario.Invoices.SetPaidAsync(first, new DateOnly(2026, 11, 20), Staff, Ct));
+        Assert.Equal([(first, 357m, true), (second, 357m, false)],
+            (await scenario.Invoices.OpenPartialInvoicesAsync(scenario.CustomerId, null, Ct)).Select(p => (p.Id, p.Amount, p.IsPaid)));
 
         void Final(InvoiceForm form)
         {
@@ -434,6 +436,8 @@ public sealed class InvoiceIssueServiceTests
         // Nach dem Storno der Schlussrechnung sind die Abschläge wieder frei.
         var cancellation = Succeed(await scenario.Issuer.CancelAsync(final, null, Staff, Ct));
         Assert.Equal((-1190m, -476m), (await scenario.RowAsync(cancellation)) is var reversed ? (reversed.Invoice.GrandTotal, reversed.Amount) : default);
+        // Verweise nennen denselben Betrag wie die Liste.
+        Assert.Equal(-476m, (await scenario.Invoices.LinksAsync(await scenario.GetAsync(final), Ct)).Cancellation?.Amount);
         Assert.Equal([first, second], (await scenario.Invoices.OpenPartialInvoicesAsync(scenario.CustomerId, null, Ct)).Select(p => p.Id));
     }
 
@@ -452,6 +456,24 @@ public sealed class InvoiceIssueServiceTests
         Succeed(await scenario.Invoices.SaveAsync(form, Staff, Ct));
         Succeed(await scenario.Issuer.IssueAsync(final, EInvoiceFormat.XRechnungUbl, Staff, Ct));
         Assert.Equal(1190m, (await scenario.RowAsync(final)).OpenAmount);
+    }
+
+    [Fact]
+    public async Task A_customer_cannot_be_deleted_while_a_partial_invoice_waits_for_its_final_invoice()
+    {
+        using var scenario = await CreateAsync();
+        var partial = await scenario.IssuedAsync(form => form.Kind = InvoiceKind.Partial);
+        await scenario.IssuedAsync();
+
+        // Mit dem Kunden ginge die Verbindung verloren: Der Abschlag ließe sich nie mehr abziehen.
+        Assert.Equal("Von diesem Kunden ist noch eine Abschlagsrechnung offen (RE-2026-0001), die in keiner Schlussrechnung steht. Schreib zuerst die Schlussrechnung oder storniere den Abschlag.",
+            Refused(await scenario.Customers.DeleteAsync(scenario.CustomerId, Staff, Ct)));
+        Assert.NotNull(await scenario.Customers.GetAsync(scenario.CustomerId, Ct));
+
+        Succeed(await scenario.Issuer.CancelAsync(partial, null, Staff, Ct));
+        Succeed(await scenario.Customers.DeleteAsync(scenario.CustomerId, Staff, Ct));
+        Assert.Null(await scenario.Customers.GetAsync(scenario.CustomerId, Ct));
+        Assert.Equal("Holzbau Beispiel OHG", (await scenario.GetAsync(partial)).CustomerName);
     }
 
     // ------------------------------------------------------------------ Ansicht

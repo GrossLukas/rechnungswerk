@@ -1,5 +1,5 @@
 @* Seitentitel mit höchstens einer Hauptaktion rechts. *@
-<header class="page-header">
+<header class="page-header @(Narrow ? "page-header-narrow" : null)">
     <h1 tabindex="-1" @ref="heading">@Title</h1>
     @if (Action is not null)
     {
@@ -15,6 +15,10 @@
 
     [Parameter]
     public RenderFragment? Action { get; set; }
+
+    /// <summary>Der Inhalt darunter ist schmaler als die Seite: Die Aktion soll an seiner rechten Kante stehen.</summary>
+    [Parameter]
+    public bool Narrow { get; set; }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
