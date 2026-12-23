@@ -7,7 +7,9 @@ using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
 using RechnungsWerk.Core.Archive;
+using RechnungsWerk.Core.EInvoice;
 using RechnungsWerk.Core.Formatting;
+using RechnungsWerk.Core.Mail;
 using RechnungsWerk.Web.Data;
 using RechnungsWerk.Web.Infrastructure;
 
@@ -92,6 +94,27 @@ public sealed class ArchiveLedger(IDbContextFactory<AppDbContext> dbFactory, Tim
             await journal.AppendAsync(actor, action, data, cancellationToken);
             return true;
         }, cancellationToken);
+
+    /// <summary>
+    /// Speichert, was im Kontext geändert wurde, zusammen mit seinem Protokolleintrag. Traut das Protokoll der Uhr gerade
+    /// nicht, wird trotzdem gespeichert – Firmendaten und Versand hängen nicht am Datum –, und der Eintrag folgt später.
+    /// </summary>
+    public async Task SaveAsync(AppDbContext db, Actor actor, ArchiveAction action, object data, CancellationToken cancellationToken = default)
+    {
+        if (await ClockProblemAsync(cancellationToken) is not null)
+        {
+            await db.SaveChangesAsync(cancellationToken);
+            Defer(actor, action, data);
+            return;
+        }
+
+        await RunAsync(db, async journal =>
+        {
+            await db.SaveChangesAsync(cancellationToken);
+            await journal.AppendAsync(actor, action, data, cancellationToken);
+            return true;
+        }, cancellationToken);
+    }
 
     /// <summary>
     /// Für etwas, das schon geschehen ist oder jetzt geschehen muss: Traut das Protokoll der Uhr gerade nicht, wird der
@@ -514,7 +537,8 @@ public static class JournalText
 
             var before = Value(change.Name, change.Value[0]);
             var after = Value(change.Name, change.Value[1]);
-            parts.Add($"{FieldLabel(change.Name)}: {before} → {after}");
+            // Das Passwort und lange Texte stehen nicht im Protokoll – nur, was mit ihnen geschah.
+            parts.Add(change.Name is "password" or "bodyTemplate" ? $"{FieldLabel(change.Name)}: {after}" : $"{FieldLabel(change.Name)}: {before} → {after}");
         }
 
         return string.Join(" · ", parts);
@@ -545,6 +569,10 @@ public static class JournalText
             "direction" when Enum.TryParse<ArchiveDirection>(text, out var direction) => direction.Label(),
             "role" => RoleLabel(text) ?? text,
             "retentionYears" => $"{text} Jahre",
+            "defaultPaymentDays" => $"{text} Tage",
+            "defaultFormat" when Enum.TryParse<EInvoiceFormat>(text, out var format) => format.Label(),
+            "security" when Enum.TryParse<SmtpSecurity>(text, out var security) => security.Label(),
+            "isSmallBusiness" or "watchFolderEnabled" or "isActive" or "password" or "bodyTemplate" => text,
             _ => $"„{text}“",
         };
     }
@@ -570,6 +598,32 @@ public static class JournalText
         "role" => "Rolle",
         "displayName" => "Name",
         "isActive" => "Aktiv",
+        "companyName" => "Firmenname",
+        "street" => "Straße",
+        "postalCode" => "PLZ",
+        "city" => "Ort",
+        "countryCode" => "Land",
+        "vatId" => "USt-IdNr.",
+        "taxNumber" => "Steuernummer",
+        "contactName" => "Ansprechperson",
+        "phone" => "Telefon",
+        "iban" => "IBAN",
+        "bic" => "BIC",
+        "bankName" => "Bank",
+        "isSmallBusiness" => "Kleinunternehmer",
+        "invoiceNumberPrefix" => "Vorsatz der Rechnungsnummer",
+        "nextInvoiceNumber" => "Nächste Rechnungsnummer",
+        "defaultPaymentDays" => "Zahlungsziel",
+        "defaultFormat" => "Format",
+        "host" => "Server",
+        "port" => "Port",
+        "security" => "Verschlüsselung",
+        "userName" => "Benutzername",
+        "password" => "Passwort",
+        "senderName" => "Absender",
+        "senderEmail" => "Absenderadresse",
+        "subjectTemplate" => "Betreff",
+        "bodyTemplate" => "Text der Mail",
         _ => field,
     };
 

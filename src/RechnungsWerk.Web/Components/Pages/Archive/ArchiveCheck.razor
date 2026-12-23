@@ -71,7 +71,7 @@
                             @problem.Text
                             @if (problem.DocumentId is { } documentId)
                             {
-                                <span> · <a href="@($"archiv/{documentId}")">Beleg @documentId</a></span>
+                                <span> · <a href="@($"archiv/{documentId}")" aria-label="@($"Beleg {documentId} öffnen")">Öffnen</a></span>
                             }
                         </p>
                         @if (isAdmin && problem.StrayPath is { } stray)

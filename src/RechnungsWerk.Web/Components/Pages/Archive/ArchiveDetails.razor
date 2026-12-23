@@ -1,6 +1,7 @@
 @page "/archiv/{Id:int}"
 @rendermode AppRenderModes.Live
 @inject ArchiveService Archive
+@inject ArchiveBackupService Backups
 @inject KositValidatorClient Validator
 @inject NavigationManager Navigation
 
@@ -92,7 +93,28 @@
 
 @if (fileProblem is not null)
 {
-    <Notice Alert="true">@fileProblem</Notice>
+    <Notice Kind="@(loss is null ? NoticeKind.Error : NoticeKind.Warning)" Class="no-print" Alert="@(loss is null)">
+        <ChildContent>
+            @if (loss is not null)
+            {
+                <span>Die Datei dieses Belegs ist verloren. Bestätigt am @Display.Timestamp(loss.At) von @loss.Actor: @loss.Reason</span>
+            }
+            else if (hasCopy)
+            {
+                <span>Die Datei dieses Belegs fehlt oder wurde verändert. Im Sicherungsordner liegt eine Kopie.</span>
+            }
+            else
+            {
+                <span>@fileProblem</span>
+            }
+        </ChildContent>
+        <Action>
+            @if (hasCopy)
+            {
+                <button type="button" class="button button-plain" @onclick="ReinsertAsync" aria-disabled="@(busy ? "true" : null)">Aus der Sicherung einsetzen</button>
+            }
+        </Action>
+    </Notice>
 }
 
 <FormErrors Messages="errors" />
@@ -237,6 +259,19 @@ else if (viewError is not null)
                     <button type="button" class="button button-secondary" @onclick="VoidAsync" aria-disabled="@(busy ? "true" : null)">Als irrtümlich markieren</button>
                 </div>
             }
+            @if (isAdmin && fileProblem is not null && loss is null)
+            {
+                <div class="field-row field-row-action section-gap">
+                    <div class="field">
+                        <label>
+                            <span class="field-label">Datei nicht mehr aufzutreiben: Grund</span>
+                            <input type="text" @bind="lossReason" maxlength="500" aria-label="Grund für den Verlust der Datei" aria-describedby="loss-note" />
+                        </label>
+                    </div>
+                    <button type="button" class="button button-secondary" @onclick="ConfirmLossAsync" aria-disabled="@(busy ? "true" : null)">Verlust bestätigen</button>
+                </div>
+                <p id="loss-note" class="field-note">Kontrolle, Sicherung und Export nennen den Beleg danach nur noch, statt daran zu scheitern. Er selbst bleibt.</p>
+            }
             @if (isAdmin && ExtensionYears.Count > 0)
             {
                 <div class="field-row section-gap">
@@ -317,9 +352,12 @@ else if (viewError is not null)
     private IReadOnlyList<string>? moreErrors;
     private string? viewError;
     private string? fileProblem;
+    private ConfirmedLoss? loss;
+    private bool hasCopy;
     private int bookedRound;
     private string? announcement;
     private string? voidReason;
+    private string? lossReason;
     private string? extendReason;
     private int extendYear;
     private int? nextId;
@@ -368,7 +406,8 @@ else if (viewError is not null)
         }
 
         loading = true;
-        (saved, report, errors, moreErrors, viewError, voidReason, extendReason, confirmExtend, confirmDispose) = (false, null, null, null, null, null, null, false, false);
+        (saved, report, errors, moreErrors, viewError, confirmExtend, confirmDispose) = (false, null, null, null, null, false, false);
+        (voidReason, lossReason, extendReason) = (null, null, null);
         await LoadAsync();
         loadedId = Id;
         loading = false;
@@ -414,6 +453,9 @@ else if (viewError is not null)
                 fileProblem = ex.Message;
             }
         }
+
+        loss = fileProblem is null ? null : await Archive.LossAsync(Id);
+        hasCopy = fileProblem is not null && canWrite && await Backups.HasCopyAsync(Id);
     }
 
     private async Task SaveAsync()
@@ -465,6 +507,26 @@ else if (viewError is not null)
     {
         await RunAsync(async actor => await Archive.SetVoidedAsync(Id, false, null, actor), "Markierung entfernt", keepForm: true);
         FocusAfterRender("h1");
+    }
+
+    private async Task ReinsertAsync()
+    {
+        await RunAsync(async actor => await Backups.ReinsertAsync(Id, actor), "Datei wieder eingesetzt", keepForm: true);
+        if (errors is null)
+        {
+            // Die Meldung ist mit ihrem Knopf verschwunden, die Vorschau wieder da.
+            FocusAfterRender("h1");
+        }
+    }
+
+    private async Task ConfirmLossAsync()
+    {
+        await RunAsync(async actor => await Archive.ConfirmLossAsync(Id, lossReason, actor), "Verlust bestätigt", keepForm: true, inMore: true);
+        if (moreErrors is null)
+        {
+            lossReason = null;
+            FocusAfterRender(".more summary");
+        }
     }
 
     private void AskExtend(bool ask)
@@ -562,11 +624,11 @@ else if (viewError is not null)
             if (result.Succeeded)
             {
                 // Was im Formular steht, aber noch nicht gespeichert ist, bleibt beim Abhaken von „Gebucht“ erhalten.
-                var typed = form;
+                var (typed, before) = (form, loadedForm);
                 await LoadAsync();
                 if (keepForm && document is { IsDisposed: false })
                 {
-                    form = typed;
+                    (form, loadedForm) = ArchiveDetailsForm.AfterReload(typed, before, loadedForm);
                 }
 
                 announcement = done;

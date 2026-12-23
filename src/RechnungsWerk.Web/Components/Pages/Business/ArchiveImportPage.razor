@@ -72,7 +72,7 @@
                         {
                             <p class="muted">und @(preview.SkippedCount - ArchiveImportService.MaxListed) weitere</p>
                         }
-                        <button type="button" class="button button-plain" @onclick="() => SaveListAsync(ArchiveImportService.SkippedCsv(preview))">Liste speichern</button>
+                        <button type="button" class="button button-plain button-flush" @onclick="() => SaveListAsync(ArchiveImportService.SkippedCsv(preview))">Liste speichern</button>
                     </details>
                 }
                 <div class="field @(passwordError is null ? null : "has-error")">

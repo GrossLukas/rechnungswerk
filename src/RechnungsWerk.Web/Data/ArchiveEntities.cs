@@ -1,4 +1,5 @@
 using RechnungsWerk.Core.Archive;
+using RechnungsWerk.Web.Infrastructure;
 
 namespace RechnungsWerk.Web.Data;
 
@@ -109,6 +110,21 @@ public sealed class ArchiveDocument
     public bool LacksDetails => !FactsFromFile && !IsDisposed && !IsStock
         && (Partner is null || InvoiceDate is null
             || (DocumentType != ArchiveDocumentType.Other && (InvoiceNumber is null || GrossAmount is null)));
+
+    /// <summary>Davor gab es keine Rechnung, die hier noch jemand archiviert.</summary>
+    public const int EarliestInvoiceYear = 1990;
+
+    /// <summary>
+    /// Kann das Rechnungsdatum stimmen? In einer fremden E-Rechnung steht, was ihr Absender hineingeschrieben hat – auch
+    /// das Jahr 0001 oder 9999. Dieselbe Regel steht als Abfrage in <see cref="Services.ArchivePeriods"/>.
+    /// </summary>
+    public bool HasUsableInvoiceDate => InvoiceDate is { } date && date.Year >= EarliestInvoiceYear && date.Year <= ArchivedAt.Year + 1;
+
+    /// <summary>
+    /// Der Tag, unter dem der Beleg einsortiert wird – in der Auswahl nach Jahr, im Export und in dessen Ordnern: das
+    /// Rechnungsdatum, sonst der Tag des Archivierens in Deutschland.
+    /// </summary>
+    public DateOnly FiledUnder => HasUsableInvoiceDate ? InvoiceDate!.Value : DateOnly.FromDateTime(Display.ToGermanTime(ArchivedAt));
 
     /// <summary>
     /// Titel in Listen und im Seitenkopf: der Name des Gegenübers, sonst „Beleg 123“ – Scans heißen alle ähnlich, ihr

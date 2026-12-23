@@ -17,6 +17,16 @@ public enum SmtpSecurity
     None,
 }
 
+public static class SmtpSecurityExtensions
+{
+    public static string Label(this SmtpSecurity security) => security switch
+    {
+        SmtpSecurity.StartTls => "STARTTLS",
+        SmtpSecurity.SslOnConnect => "SSL/TLS",
+        _ => "Keine",
+    };
+}
+
 public sealed record SmtpConnectionSettings
 {
     public required string Host { get; init; }

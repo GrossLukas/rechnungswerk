@@ -13,6 +13,14 @@ public static class Display
     public static string Timestamp(DateTime? utc) =>
         utc is null ? "" : ToGermanTime(utc.Value).ToString("dd.MM.yyyy, HH:mm 'Uhr'", GermanFormat.Culture);
 
+    /// <summary>Beginn eines Tages in Deutschland, in UTC – für Zeiträume über gespeicherte Zeitpunkte.</summary>
+    public static DateTime StartOfGermanDay(DateOnly day)
+    {
+        var midnight = day.ToDateTime(TimeOnly.MinValue);
+        // Eine Zeitumstellung um Mitternacht gab es zuletzt vor hundert Jahren – scheitern soll daran trotzdem nichts.
+        return TimeZoneInfo.ConvertTimeToUtc(GermanTime.IsInvalidTime(midnight) ? midnight.AddHours(1) : midnight, GermanTime);
+    }
+
     public static DateOnly Today(TimeProvider time) => DateOnly.FromDateTime(ToGermanTime(time.GetUtcNow().UtcDateTime));
 
     private static TimeZoneInfo FindGermanTimeZone()

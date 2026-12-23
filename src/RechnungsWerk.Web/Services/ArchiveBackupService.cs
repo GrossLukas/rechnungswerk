@@ -172,6 +172,7 @@ public sealed class ArchiveBackupService(
     ArchiveStorage storage,
     ArchiveSettingsService settings,
     ArchiveIntegrityService integrity,
+    ArchiveService archive,
     ILogger<ArchiveBackupService> logger)
 {
     /// <summary>So viele Tage zurück bleibt je Tag der jüngste vollständige Stand der Datenbank erhalten.</summary>
@@ -286,6 +287,60 @@ public sealed class ArchiveBackupService(
             }
         }, cancellationToken);
         return result;
+    }
+
+    /// <summary>Liegt im Sicherungsordner eine Kopie der Datei dieses Belegs? Nur nachgesehen – ob sie stimmt, zeigt das Einsetzen.</summary>
+    public async Task<bool> HasCopyAsync(int documentId, CancellationToken cancellationToken = default) =>
+        await FindCopyAsync(documentId, cancellationToken) is not null;
+
+    /// <summary>
+    /// Setzt die fehlende oder beschädigte Datei eines Belegs aus dem Sicherungsordner wieder ein – ohne dass jemand sie
+    /// dort unter ihrer Prüfsumme heraussuchen und von Hand hochladen muss.
+    /// </summary>
+    public async Task<ServiceResult> ReinsertAsync(int documentId, Actor actor, CancellationToken cancellationToken = default)
+    {
+        if (!actor.CanWrite)
+        {
+            return ServiceResult.Fail(ArchiveService.NotAllowed);
+        }
+
+        if (await FindCopyAsync(documentId, cancellationToken) is not var (document, copy))
+        {
+            return ServiceResult.Fail("Im Sicherungsordner liegt keine Kopie dieser Datei – oder er ist gerade nicht erreichbar.");
+        }
+
+        byte[] content;
+        try
+        {
+            content = await File.ReadAllBytesAsync(copy, cancellationToken);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            logger.LogWarning(ex, "Kopie von Beleg {DocumentId} in der Sicherung lässt sich nicht lesen", documentId);
+            return ServiceResult.Fail("Die Kopie im Sicherungsordner lässt sich nicht lesen. Bitte versuche es noch einmal.");
+        }
+
+        if (ArchiveHash.Sha256Hex(content) != document.Sha256)
+        {
+            return ServiceResult.Fail("Auch die Kopie im Sicherungsordner stimmt nicht mehr mit der Prüfsumme des Belegs überein. Es wurde nichts eingesetzt.");
+        }
+
+        var result = await archive.ArchiveAsync(new ArchiveUpload("Sicherungsordner", content), actor, cancellationToken);
+        return result.Outcome == ArchiveOutcome.Rejected ? ServiceResult.Fail(result.Message ?? "Die Datei ließ sich nicht einsetzen.") : ServiceResult.Ok(documentId);
+    }
+
+    private async Task<(ArchiveDocument Document, string Copy)?> FindCopyAsync(int documentId, CancellationToken cancellationToken)
+    {
+        if (FindTarget(await settings.GetAsync(cancellationToken), out _) is not { } target
+            || await archive.GetAsync(documentId, cancellationToken) is not { IsDisposed: false } document
+            || !ArchiveStorage.IsValidPath(document.StoragePath))
+        {
+            return null;
+        }
+
+        var copy = new FileInfo(ArchiveStorage.Combine(Path.Combine(target, BackupLayout.ArchiveFolder), document.StoragePath));
+        // Andere Länge heißt: sicher nicht mehr dieselbe Datei – dann hilft sie auch nicht.
+        return copy.Exists && copy.Length == document.Size ? (document, copy.FullName) : null;
     }
 
     private async Task<long> LastSequenceAsync(CancellationToken cancellationToken)
@@ -438,11 +493,13 @@ public sealed class ArchiveBackupService(
         string? seal;
         long sequence;
         List<ArchiveDocument> documents;
+        IReadOnlyDictionary<int, ConfirmedLoss> losses;
         var options = new DbContextOptionsBuilder<AppDbContext>()
             .UseSqlite(new SqliteConnectionStringBuilder { DataSource = temp, Mode = SqliteOpenMode.ReadOnly, Pooling = false }.ToString()).Options;
         await using (var copy = new AppDbContext(options))
         {
             documents = await copy.ArchiveDocuments.AsNoTracking().OrderBy(d => d.Id).ToListAsync(cancellationToken);
+            losses = await ArchiveLosses.LoadAsync(copy, cancellationToken: cancellationToken);
             var last = await copy.ArchiveJournal.AsNoTracking().OrderByDescending(e => e.Sequence).Select(e => new { e.Sequence, e.Hash })
                 .FirstOrDefaultAsync(cancellationToken);
             seal = last is null ? null : new ArchiveSeal(last.Sequence, last.Hash).ToString();
@@ -458,6 +515,7 @@ public sealed class ArchiveBackupService(
         var mirror = Directory.CreateDirectory(Path.Combine(target, BackupLayout.ArchiveFolder)).FullName;
         var livePaths = documents.Where(d => !d.IsDisposed).Select(d => d.StoragePath).ToHashSet(StringComparer.Ordinal);
         var copied = 0;
+        var lost = 0;
         var problems = new List<string>();
         var list = new StringBuilder().Append(ArchiveCsv.DocumentHeader).Append("\r\n");
         var today = DateOnly.FromDateTime(Display.ToGermanTime(now));
@@ -486,18 +544,11 @@ public sealed class ArchiveBackupService(
                 continue;
             }
 
-            list.Append(ArchiveCsv.DocumentRow(document, $"{BackupLayout.ArchiveFolder}/{document.StoragePath}")).Append("\r\n");
+            string? problem;
+            var isNew = false;
             try
             {
-                var (problem, isNew) = await CopyDocumentAsync(document, copyPath, verify: document.Id % VerifyCycle == verify, cancellationToken);
-                if (problem is not null)
-                {
-                    problems.Add($"Beleg {document.Id}: {problem}");
-                }
-                else if (isNew)
-                {
-                    copied++;
-                }
+                (problem, isNew) = await CopyDocumentAsync(document, copyPath, verify: document.Id % VerifyCycle == verify, cancellationToken);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && TargetIsThere(target))
             {
@@ -505,7 +556,22 @@ public sealed class ArchiveBackupService(
                 // beginnt, sollen alle anderen Belege noch ihre Kopie bekommen. Ist dagegen das Ziel weg oder voll,
                 // endet der Lauf: Derselbe Fehler bei jedem weiteren Beleg sagte nichts Neues.
                 logger.LogError(ex, "Beleg {DocumentId} ließ sich nicht sichern", document.Id);
-                problems.Add($"Beleg {document.Id}: Die Datei ließ sich nicht kopieren ({Shorten(ex.Message)}).");
+                problem = $"Die Datei ließ sich nicht kopieren ({Shorten(ex.Message)}).";
+            }
+
+            list.Append(ArchiveCsv.DocumentRow(document, problem is null ? $"{BackupLayout.ArchiveFolder}/{document.StoragePath}" : ArchiveCsv.FileMissing)).Append("\r\n");
+            if (problem is null)
+            {
+                copied += isNew ? 1 : 0;
+            }
+            else if (losses.ContainsKey(document.Id))
+            {
+                // Bestätigt verloren: Mehr als alles andere zu sichern ist nicht möglich – der Stand gilt als vollständig.
+                lost++;
+            }
+            else
+            {
+                problems.Add($"Beleg {document.Id}: {problem}");
             }
         }
 
@@ -530,12 +596,9 @@ public sealed class ArchiveBackupService(
             return (new BackupResult(false, Shorten($"{problems.Count} Auffälligkeiten, zuerst: {problems[0]}")), sequence);
         }
 
-        return (new BackupResult(true, copied switch
-        {
-            0 => live == 1 ? "1 Beleg gesichert, nichts Neues" : $"{live} Belege gesichert, nichts Neues",
-            1 => live == 1 ? "1 Beleg gesichert, 1 neu" : $"{live} Belege gesichert, 1 neu",
-            _ => $"{live} Belege gesichert, {copied} neu",
-        }), sequence);
+        var saved = live - lost;
+        return (new BackupResult(true, $"{(saved == 1 ? "1 Beleg" : $"{saved} Belege")} gesichert, {(copied == 0 ? "nichts Neues" : $"{copied} neu")}"
+                                       + (lost == 0 ? "" : $" · {lost} bekannt verloren")), sequence);
     }
 
     /// <summary>Sorgt dafür, dass die Kopie eines Belegs in der Sicherung liegt und stimmt.</summary>
@@ -972,7 +1035,7 @@ public static class ArchiveRestore
             var temp = paths.Database + ".wiederherstellung";
             File.Copy(snapshot, temp, overwrite: true);
             File.SetAttributes(temp, FileAttributes.Normal);
-            var (description, seal, checkedFiles, broken) = PrepareDatabase(temp, paths);
+            var (description, seal, checkedFiles, broken, lost) = PrepareDatabase(temp, paths);
             failures += broken.Count;
             foreach (var line in broken.Take(20))
             {
@@ -1008,10 +1071,23 @@ public static class ArchiveRestore
             }
 
             summary.AppendLine(description);
-            summary.AppendLine(failures == 0
-                ? $"Nachgerechnet: {checkedFiles} Belege, alle Dateien vorhanden und unverändert."
-                : $"Nachgerechnet: {checkedFiles} Belege, {failures} Auffälligkeiten:");
+            summary.AppendLine((failures, lost.Count) switch
+            {
+                (0, 0) => $"Nachgerechnet: {checkedFiles} Belege, alle Dateien vorhanden und unverändert.",
+                (0, _) => $"Nachgerechnet: {checkedFiles} Belege, alle übrigen Dateien vorhanden und unverändert.",
+                _ => $"Nachgerechnet: {checkedFiles} Belege, {failures} Auffälligkeiten:",
+            });
             summary.Append(report);
+            foreach (var id in lost.Take(20))
+            {
+                summary.AppendLine(CultureInfo.InvariantCulture, $"Beleg {id}: Die Datei war schon vor dieser Sicherung verloren (bestätigt).");
+            }
+
+            if (lost.Count > 20)
+            {
+                summary.AppendLine(CultureInfo.InvariantCulture, $"… und {lost.Count - 20} weitere, deren Verlust bestätigt ist.");
+            }
+
             if (failures > 0)
             {
                 summary.AppendLine("Ließen sich Dateien nicht lesen (Kabel, Laufwerk, Netz), gib denselben Befehl noch einmal, bevor du RechnungsWerk "
@@ -1075,14 +1151,15 @@ public static class ArchiveRestore
     /// und Siegel-Adresse aus der Sicherung gelten hier nicht mehr – und eine verfälschte Sicherung soll die nächste
     /// Tagessicherung nicht an einen fremden Ort lenken können.
     /// </summary>
-    private static (string Description, string? Seal, int Checked, List<string> Broken) PrepareDatabase(string databaseFile, DataPaths paths)
+    private static (string Description, string? Seal, int Checked, List<string> Broken, List<int> Lost) PrepareDatabase(string databaseFile, DataPaths paths)
     {
         using var connection = BackupLayout.Open(databaseFile, SqliteOpenMode.ReadWrite);
         var broken = new List<string>();
+        var lost = new List<int>();
         if (!BackupLayout.HasTable(connection, "ArchiveDocuments"))
         {
             // Stand aus einer Version ohne Archiv: nichts herzurichten, nichts nachzurechnen.
-            return ("Der Stand stammt aus einer Version ohne Archiv.", null, 0, broken);
+            return ("Der Stand stammt aus einer Version ohne Archiv.", null, 0, broken, lost);
         }
 
         using (var reset = connection.CreateCommand())
@@ -1096,6 +1173,7 @@ public static class ArchiveRestore
         var description = $"Administratoren: {admins ?? "keine"}" + (seal is null ? "" : $"{Environment.NewLine}Siegel des Stands: {seal}");
 
         var count = 0;
+        var confirmed = ArchiveLosses.Load(connection);
         using var documents = connection.CreateCommand();
         documents.CommandText = "SELECT Id, StoragePath, Sha256 FROM ArchiveDocuments WHERE DisposedAt IS NULL ORDER BY Id";
         using var reader = documents.ExecuteReader();
@@ -1103,27 +1181,35 @@ public static class ArchiveRestore
         {
             count++;
             var id = reader.GetInt32(0);
+            string? problem = null;
             try
             {
                 var file = ArchiveStorage.Combine(paths.Archive, reader.GetString(1));
                 if (!File.Exists(file))
                 {
-                    broken.Add($"Beleg {id}: Die Datei fehlt in der Sicherung.");
-                    continue;
+                    problem = "Die Datei fehlt in der Sicherung.";
                 }
-
-                if (Sha256(file) != reader.GetString(2))
+                else if (Sha256(file) != reader.GetString(2))
                 {
-                    broken.Add($"Beleg {id}: Die Datei stimmt nicht mit ihrer Prüfsumme überein.");
+                    problem = "Die Datei stimmt nicht mit ihrer Prüfsumme überein.";
                 }
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
             {
-                broken.Add($"Beleg {id}: Die Datei lässt sich nicht lesen.");
+                problem = "Die Datei lässt sich nicht lesen.";
+            }
+
+            if (problem is not null && confirmed.Contains(id))
+            {
+                lost.Add(id);
+            }
+            else if (problem is not null)
+            {
+                broken.Add($"Beleg {id}: {problem}");
             }
         }
 
-        return (description, seal, count, broken);
+        return (description, seal, count, broken, lost);
     }
 
     /// <summary>

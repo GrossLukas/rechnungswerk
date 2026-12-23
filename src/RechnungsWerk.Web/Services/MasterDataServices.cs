@@ -4,7 +4,7 @@ using RechnungsWerk.Web.Infrastructure;
 
 namespace RechnungsWerk.Web.Services;
 
-public sealed class CompanyService(IDbContextFactory<AppDbContext> dbFactory, TimeProvider time)
+public sealed class CompanyService(IDbContextFactory<AppDbContext> dbFactory, ArchiveLedger ledger, TimeProvider time)
 {
     public async Task<CompanyProfile?> GetAsync(CancellationToken cancellationToken = default)
     {
@@ -12,7 +12,7 @@ public sealed class CompanyService(IDbContextFactory<AppDbContext> dbFactory, Ti
         return await db.CompanyProfiles.AsNoTracking().FirstOrDefaultAsync(p => p.Id == CompanyProfile.SingletonId, cancellationToken);
     }
 
-    /// <summary>Firmendaten ändert nur ein Administrator – sie stehen auf jeder Rechnung.</summary>
+    /// <summary>Firmendaten ändert nur ein Administrator – sie stehen auf jeder Rechnung. Jede Änderung kommt ins Protokoll.</summary>
     public async Task<ServiceResult> SaveAsync(CompanyForm form, Actor actor, CancellationToken cancellationToken = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
@@ -22,6 +22,7 @@ public sealed class CompanyService(IDbContextFactory<AppDbContext> dbFactory, Ti
         }
 
         var profile = await db.CompanyProfiles.FirstOrDefaultAsync(p => p.Id == CompanyProfile.SingletonId, cancellationToken);
+        var before = profile is null ? null : Facts(profile);
         if (profile is null)
         {
             profile = new CompanyProfile();
@@ -30,6 +31,7 @@ public sealed class CompanyService(IDbContextFactory<AppDbContext> dbFactory, Ti
 
         form.ApplyTo(profile);
         profile.UpdatedAt = time.GetUtcNow().UtcDateTime;
+        var changes = ChangeLog.Between(before, Facts(profile));
 
         // Entwürfe sind noch keine gestellten Rechnungen: Sie tragen den aktuellen Firmenstand (Anschrift, Bank, Steuerstatus).
         var seller = profile.ToSellerInfo();
@@ -39,9 +41,40 @@ public sealed class CompanyService(IDbContextFactory<AppDbContext> dbFactory, Ti
             draft.UpdateTotals();
         }
 
-        await db.SaveChangesAsync(cancellationToken);
+        if (changes.Any)
+        {
+            await ledger.SaveAsync(db, actor, ArchiveAction.CompanyChanged, changes.Data, cancellationToken);
+        }
+        else
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+
         return ServiceResult.Ok();
     }
+
+    /// <summary>Alle Angaben unter den Namen, unter denen sie im Protokoll stehen – die Namen ändern sich nie mehr.</summary>
+    private static Dictionary<string, object?> Facts(CompanyProfile profile) => new(StringComparer.Ordinal)
+    {
+        ["companyName"] = profile.Name,
+        ["street"] = profile.Street,
+        ["postalCode"] = profile.PostalCode,
+        ["city"] = profile.City,
+        ["countryCode"] = profile.CountryCode,
+        ["vatId"] = profile.VatId,
+        ["taxNumber"] = profile.TaxNumber,
+        ["contactName"] = profile.ContactName,
+        ["phone"] = profile.Phone,
+        ["email"] = profile.Email,
+        ["iban"] = profile.Iban,
+        ["bic"] = profile.Bic,
+        ["bankName"] = profile.BankName,
+        ["isSmallBusiness"] = profile.IsSmallBusiness,
+        ["invoiceNumberPrefix"] = profile.InvoiceNumberPrefix,
+        ["nextInvoiceNumber"] = profile.NextInvoiceNumber,
+        ["defaultPaymentDays"] = profile.DefaultPaymentDays,
+        ["defaultFormat"] = profile.DefaultFormat,
+    };
 }
 
 public sealed class CustomerService(IDbContextFactory<AppDbContext> dbFactory, TimeProvider time)

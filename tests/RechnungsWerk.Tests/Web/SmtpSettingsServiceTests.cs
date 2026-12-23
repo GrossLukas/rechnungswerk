@@ -24,7 +24,7 @@ public sealed class SmtpSettingsServiceTests
     public async Task Password_is_stored_encrypted_and_never_returned_to_the_form()
     {
         using var database = new TestDatabase();
-        var service = new SmtpSettingsService(database.Factory, new EphemeralDataProtectionProvider(), TimeProvider.System);
+        var service = new SmtpSettingsService(database.Factory, database.Ledger(), new EphemeralDataProtectionProvider(), TimeProvider.System);
         var ct = TestContext.Current.CancellationToken;
 
         await service.SaveAsync(Form(Password), Actor.System, ct);
@@ -50,7 +50,7 @@ public sealed class SmtpSettingsServiceTests
     public async Task Empty_password_field_keeps_the_stored_password_and_remove_clears_it()
     {
         using var database = new TestDatabase();
-        var service = new SmtpSettingsService(database.Factory, new EphemeralDataProtectionProvider(), TimeProvider.System);
+        var service = new SmtpSettingsService(database.Factory, database.Ledger(), new EphemeralDataProtectionProvider(), TimeProvider.System);
         var ct = TestContext.Current.CancellationToken;
 
         await service.SaveAsync(Form(Password), Actor.System, ct);
@@ -68,7 +68,7 @@ public sealed class SmtpSettingsServiceTests
     public async Task The_stored_password_only_ever_goes_to_the_access_it_was_entered_for()
     {
         using var database = new TestDatabase();
-        var service = new SmtpSettingsService(database.Factory, new EphemeralDataProtectionProvider(), TimeProvider.System);
+        var service = new SmtpSettingsService(database.Factory, database.Ledger(), new EphemeralDataProtectionProvider(), TimeProvider.System);
         var ct = TestContext.Current.CancellationToken;
         Assert.True((await service.SaveAsync(Form(Password), Actor.System, ct)).Succeeded);
 
@@ -109,10 +109,10 @@ public sealed class SmtpSettingsServiceTests
     {
         using var database = new TestDatabase();
         var ct = TestContext.Current.CancellationToken;
-        await new SmtpSettingsService(database.Factory, new EphemeralDataProtectionProvider(), TimeProvider.System).SaveAsync(Form(Password), Actor.System, ct);
+        await new SmtpSettingsService(database.Factory, database.Ledger(), new EphemeralDataProtectionProvider(), TimeProvider.System).SaveAsync(Form(Password), Actor.System, ct);
 
         // Neue Schlüssel, z. B. weil der Datenordner ohne „keys“ wiederhergestellt wurde.
-        var service = new SmtpSettingsService(database.Factory, new EphemeralDataProtectionProvider(), TimeProvider.System);
+        var service = new SmtpSettingsService(database.Factory, database.Ledger(), new EphemeralDataProtectionProvider(), TimeProvider.System);
         var settings = await service.LoadAsync(ct);
 
         var error = Assert.Throws<MailSendException>(() => service.ToConnection(settings!));

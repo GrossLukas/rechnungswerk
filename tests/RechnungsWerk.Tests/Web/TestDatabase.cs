@@ -1,6 +1,9 @@
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
 using RechnungsWerk.Web.Data;
+using RechnungsWerk.Web.Infrastructure;
+using RechnungsWerk.Web.Services;
 
 namespace RechnungsWerk.Tests.Web;
 
@@ -23,6 +26,10 @@ internal sealed class TestDatabase : IDisposable
     public DbContextOptions<AppDbContext> Options { get; }
 
     public IDbContextFactory<AppDbContext> Factory => new ContextFactory(Options);
+
+    /// <summary>Das Protokoll dieser Datenbank. Aufgehobene Einträge gibt es hier nie: Die Uhr stimmt.</summary>
+    public ArchiveLedger Ledger(TimeProvider? time = null) => new(Factory, time ?? TimeProvider.System, new ArchiveOptions(),
+        new PendingEntries(new DataPaths(Path.Combine(AppContext.BaseDirectory, "testdaten", "ohne-datenordner")), NullLogger<PendingEntries>.Instance));
 
     public AppDbContext Create() => new(Options);
 

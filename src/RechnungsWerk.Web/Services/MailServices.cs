@@ -15,7 +15,8 @@ namespace RechnungsWerk.Web.Services;
 /// Speichert den SMTP-Zugang. Das Passwort wird mit DataProtection verschlüsselt abgelegt, nie an die Oberfläche
 /// zurückgegeben und nur für den eigentlichen Versand entschlüsselt.
 /// </summary>
-public sealed class SmtpSettingsService(IDbContextFactory<AppDbContext> dbFactory, IDataProtectionProvider dataProtection, TimeProvider time)
+public sealed class SmtpSettingsService(IDbContextFactory<AppDbContext> dbFactory, ArchiveLedger ledger, IDataProtectionProvider dataProtection,
+    TimeProvider time)
 {
     internal const string ProtectorPurpose = "RechnungsWerk.SmtpPassword.v1";
 
@@ -43,7 +44,10 @@ public sealed class SmtpSettingsService(IDbContextFactory<AppDbContext> dbFactor
         return (form, settings.ProtectedPassword is not null, true);
     }
 
-    /// <summary>Den Versand richtet nur ein Administrator ein: Server und Zugangsdaten entscheiden, wohin Rechnungen gehen.</summary>
+    /// <summary>
+    /// Den Versand richtet nur ein Administrator ein: Server und Zugangsdaten entscheiden, wohin Rechnungen gehen. Jede
+    /// Änderung kommt ins Protokoll – das Passwort nur als „neu gesetzt“ oder „entfernt“.
+    /// </summary>
     public async Task<ServiceResult> SaveAsync(SmtpForm form, Actor actor, CancellationToken cancellationToken = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
@@ -58,6 +62,8 @@ public sealed class SmtpSettingsService(IDbContextFactory<AppDbContext> dbFactor
             return ServiceResult.FailAt(nameof(SmtpForm.NewPassword), PasswordAgain);
         }
 
+        var before = settings is null ? null : Facts(settings);
+        var (bodyBefore, passwordBefore) = (settings?.BodyTemplate ?? MailTemplate.DefaultBody, settings?.ProtectedPassword);
         if (settings is null)
         {
             settings = new SmtpSettings();
@@ -82,9 +88,41 @@ public sealed class SmtpSettingsService(IDbContextFactory<AppDbContext> dbFactor
         }
 
         settings.UpdatedAt = time.GetUtcNow().UtcDateTime;
-        await db.SaveChangesAsync(cancellationToken);
+
+        var changes = ChangeLog.Between(before, Facts(settings));
+        if (settings.ProtectedPassword != passwordBefore)
+        {
+            changes.Add("password", null, settings.ProtectedPassword is null ? "entfernt" : "neu gesetzt");
+        }
+
+        if (settings.BodyTemplate != bodyBefore)
+        {
+            changes.Add("bodyTemplate", null, "geändert");
+        }
+
+        if (changes.Any)
+        {
+            await ledger.SaveAsync(db, actor, ArchiveAction.MailSettingsChanged, changes.Data, cancellationToken);
+        }
+        else
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+
         return ServiceResult.Ok();
     }
+
+    /// <summary>Alle Angaben außer Passwort und Mailtext unter den Namen, unter denen sie im Protokoll stehen.</summary>
+    private static Dictionary<string, object?> Facts(SmtpSettings settings) => new(StringComparer.Ordinal)
+    {
+        ["host"] = settings.Host,
+        ["port"] = settings.Port,
+        ["security"] = settings.Security,
+        ["userName"] = settings.UserName,
+        ["senderName"] = settings.SenderName,
+        ["senderEmail"] = settings.SenderEmail,
+        ["subjectTemplate"] = settings.SubjectTemplate,
+    };
 
     internal const string PasswordAgain = "Die Zugangsdaten haben sich geändert. Gib das Passwort neu ein – das gespeicherte gilt nur für den bisherigen Zugang.";
 

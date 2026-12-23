@@ -54,12 +54,8 @@ else
     {
         get
         {
-            var term = search.Trim();
-            return term.Length == 0
-                ? customers ?? []
-                : (customers ?? []).Where(c => c.Name.Contains(term, StringComparison.OrdinalIgnoreCase)
-                                               || c.City.Contains(term, StringComparison.OrdinalIgnoreCase)
-                                               || (c.Email?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false));
+            var words = SearchWord.Split(search);
+            return (customers ?? []).Where(c => SearchWord.AllIn(words, c.Name, c.City, c.Email, c.CustomerNumber));
         }
     }
 

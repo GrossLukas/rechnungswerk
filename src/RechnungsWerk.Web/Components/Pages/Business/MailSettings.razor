@@ -21,9 +21,10 @@
             <div class="field-row">
                 <Field Label="Verschlüsselung" For="() => form.Security">
                     <InputSelect Value="form.Security" ValueChanged="(SmtpSecurity value) => ChangeSecurity(value)" ValueExpression="() => form.Security">
-                        <option value="@SmtpSecurity.StartTls">STARTTLS</option>
-                        <option value="@SmtpSecurity.SslOnConnect">SSL/TLS</option>
-                        <option value="@SmtpSecurity.None">Keine</option>
+                        @foreach (var security in Enum.GetValues<SmtpSecurity>())
+                        {
+                            <option value="@security">@security.Label()</option>
+                        }
                     </InputSelect>
                 </Field>
                 <Field Label="Port" For="() => form.Port"><InputNumber @bind-Value="form.Port" min="1" max="65535" ParsingErrorMessage="Bitte gib eine ganze Zahl ein." /></Field>

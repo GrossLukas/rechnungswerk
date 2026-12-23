@@ -421,7 +421,7 @@ public sealed class ArchiveIntegrityTests
             var report = await CheckAsync(host);
 
             Assert.False(report.Ok);
-            Assert.Contains(report.Problems, p => p.Text.Contains("lassen sich nach Beleg", StringComparison.Ordinal));
+            Assert.Contains(report.Problems, p => p.Text.StartsWith("Die Belege lassen sich nicht lesen", StringComparison.Ordinal));
             Assert.False((await host.Settings.GetAsync(Ct)).LastIntegrityOk);
         }
     }

@@ -14,7 +14,24 @@ namespace RechnungsWerk.Web.Services;
 public sealed record ExportRequest(DateOnly? From = null, DateOnly? To = null, ArchiveDirection? Direction = null);
 
 /// <summary>Fertige ZIP-Datei im Zwischenordner; wer sie ausliefert, löscht sie danach.</summary>
-public sealed record ExportFile(string Path, string DownloadName, int Documents);
+public sealed record ExportFile(string Path, string DownloadName, int Documents)
+{
+    /// <summary>Belege, die nur in der Liste stehen, weil ihre Datei fehlt oder verändert ist.</summary>
+    public IReadOnlyList<int> Missing { get; init; } = [];
+}
+
+/// <summary>
+/// Bei diesen Belegen fehlt die Datei oder sie ist verändert, und niemand hat das bisher bestätigt. Einen Export mit
+/// Lücken gibt es nur auf ausdrücklichen Wunsch.
+/// </summary>
+public sealed class ExportIncompleteException(IReadOnlyList<int> documents) : ArchiveIntegrityException(Describe(documents))
+{
+    public IReadOnlyList<int> Documents { get; } = documents;
+
+    private static string Describe(IReadOnlyList<int> documents) => documents.Count == 1
+        ? $"Die Datei von Beleg {documents[0]} fehlt oder wurde verändert."
+        : $"Bei {documents.Count} Belegen fehlt die Datei oder sie wurde verändert: {string.Join(", ", documents.Take(20))}{(documents.Count > 20 ? " …" : "")}";
+}
 
 /// <summary>
 /// Merkt sich fertige Exporte, bis sie abgeholt sind. Die Seite erstellt den Export und bekommt eine Kennung; nur das
@@ -104,6 +121,9 @@ internal static class ArchiveCsv
 {
     public static readonly UTF8Encoding Encoding = new(encoderShouldEmitUTF8Identifier: true);
 
+    /// <summary>Steht statt des Orts der Datei, wenn sie nicht dabei ist.</summary>
+    public const string FileMissing = "fehlt";
+
     public static string DocumentHeader => Csv.Line("Nr.", "Richtung", "Art", "Lieferant/Kunde", "Rechnungsnummer", "Rechnungsdatum", "Betrag", "Währung",
         "Format", "Dateiname", "Datei", "Größe (Byte)", "SHA-256", "Archiviert am", "Archiviert von", "Quelle", "Aufbewahrung bis", "Gebucht am",
         "Irrtümlich archiviert", "Notiz");
@@ -169,9 +189,15 @@ public sealed class ArchiveExportService(
     // Ein Export zur Zeit: Jeder ist eine vollständige Kopie der gewählten Belege auf demselben Datenträger.
     private static readonly SemaphoreSlim Running = new(1, 1);
 
-    /// <exception cref="ArchiveIntegrityException">wenn eine Datei fehlt oder verändert ist – dann entsteht kein Export.</exception>
+    /// <param name="request">Welche Belege.</param>
+    /// <param name="actor">Wer exportiert.</param>
+    /// <param name="cancellationToken">Bricht ab.</param>
+    /// <param name="withoutMissingFiles">Auf ausdrücklichen Wunsch auch dann, wenn Dateien fehlen: Die Belege stehen in der Liste,
+    /// und die Anleitung nennt jeden. Ist ein Verlust bestätigt, gilt das für diesen Beleg ohnehin.</param>
+    /// <exception cref="ExportIncompleteException">wenn Dateien fehlen oder verändert sind – dann entsteht kein Export.</exception>
     /// <exception cref="IOException">wenn der Platz auf dem Datenträger nicht reicht.</exception>
-    public async Task<ExportFile> CreateAsync(ExportRequest request, Actor actor, CancellationToken cancellationToken = default)
+    public async Task<ExportFile> CreateAsync(ExportRequest request, Actor actor, CancellationToken cancellationToken = default,
+        bool withoutMissingFiles = false)
     {
         if (!actor.IsSignedIn)
         {
@@ -182,7 +208,7 @@ public sealed class ArchiveExportService(
         try
         {
             RemoveStaleFiles();
-            return await CreateCoreAsync(request, actor, cancellationToken);
+            return await CreateCoreAsync(request, actor, withoutMissingFiles, cancellationToken);
         }
         finally
         {
@@ -190,7 +216,7 @@ public sealed class ArchiveExportService(
         }
     }
 
-    private async Task<ExportFile> CreateCoreAsync(ExportRequest request, Actor actor, CancellationToken cancellationToken)
+    private async Task<ExportFile> CreateCoreAsync(ExportRequest request, Actor actor, bool withoutMissingFiles, CancellationToken cancellationToken)
     {
         Directory.CreateDirectory(paths.Temp);
         var path = Path.Combine(paths.Temp, $"export-{Guid.NewGuid():N}.zip");
@@ -212,6 +238,9 @@ public sealed class ArchiveExportService(
             }
 
             entries.Sort((a, b) => a.Sequence.CompareTo(b.Sequence));
+            var losses = await ArchiveLosses.LoadAsync(db, cancellationToken: cancellationToken);
+            var missing = new List<ArchiveDocument>();
+            var refused = new List<int>();
             var seal = await integrity.SealAsync(cancellationToken);
             var createdAt = ledger.Now;
 
@@ -223,16 +252,47 @@ public sealed class ArchiveExportService(
                 foreach (var document in documents)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    var name = EntryName(document);
-                    var sha256 = await AddFileAsync(zip, name, document, cancellationToken);
-                    if (sha256 != document.Sha256)
+                    var tolerated = withoutMissingFiles || losses.ContainsKey(document.Id);
+                    if (refused.Count > 0 || tolerated)
                     {
-                        logger.LogError("Export abgebrochen: Datei von Beleg {DocumentId} stimmt nicht mit ihrer Prüfsumme überein", document.Id);
-                        throw new ArchiveIntegrityException($"Die Datei von Beleg {document.Id} wurde verändert. Der Export wurde abgebrochen – bitte das Archiv kontrollieren.");
+                        // Vorher nachgerechnet: Aus dem Archiv lässt sich eine Datei nicht wieder herausnehmen. Steht schon
+                        // fest, dass es keinen Export gibt, geht es nur noch darum, alle betroffenen Belege zu nennen.
+                        if (!await IsIntactAsync(document, cancellationToken))
+                        {
+                            if (tolerated)
+                            {
+                                missing.Add(document);
+                                list.Append(ArchiveCsv.DocumentRow(document, ArchiveCsv.FileMissing)).Append("\r\n");
+                            }
+                            else
+                            {
+                                refused.Add(document.Id);
+                            }
+
+                            continue;
+                        }
+
+                        if (refused.Count > 0)
+                        {
+                            continue;
+                        }
+                    }
+
+                    var name = EntryName(document);
+                    if (await AddFileAsync(zip, name, document, cancellationToken) != document.Sha256)
+                    {
+                        logger.LogError("Export: Datei von Beleg {DocumentId} fehlt oder stimmt nicht mit ihrer Prüfsumme überein", document.Id);
+                        refused.Add(document.Id);
+                        continue;
                     }
 
                     list.Append(ArchiveCsv.DocumentRow(document, name)).Append("\r\n");
-                    sums.Append(sha256).Append(" *").Append(name).Append('\n');
+                    sums.Append(document.Sha256).Append(" *").Append(name).Append('\n');
+                }
+
+                if (refused.Count > 0)
+                {
+                    throw new ExportIncompleteException(refused);
                 }
 
                 var journal = new StringBuilder().Append(ArchiveCsv.JournalHeader).Append("\r\n");
@@ -244,17 +304,24 @@ public sealed class ArchiveExportService(
                 AddText(zip, "Belegliste.csv", list.ToString(), ArchiveCsv.Encoding, createdAt);
                 AddText(zip, "Protokoll.csv", journal.ToString(), ArchiveCsv.Encoding, createdAt);
                 AddText(zip, "SHA256SUMS", sums.ToString(), new UTF8Encoding(false), createdAt);
-                AddText(zip, "LIESMICH.txt", ReadMe(request, documents.Count, actor, createdAt, seal), ArchiveCsv.Encoding, createdAt);
+                AddText(zip, "LIESMICH.txt", ReadMe(request, documents.Count, actor, createdAt, seal, missing, losses), ArchiveCsv.Encoding, createdAt);
             }
 
             if (await ledger.ClockProblemAsync(cancellationToken) is null)
             {
                 await ledger.AppendAsync(actor, ArchiveAction.Exported,
-                    new { from = ArchiveService.Iso(request.From), to = ArchiveService.Iso(request.To), direction = request.Direction?.ToString(), documents = documents.Count },
+                    new
+                    {
+                        from = ArchiveService.Iso(request.From),
+                        to = ArchiveService.Iso(request.To),
+                        direction = request.Direction?.ToString(),
+                        documents = documents.Count,
+                        missing = missing.Count > 0 ? missing.Count : (int?)null,
+                    },
                     cancellationToken);
             }
 
-            return new ExportFile(path, DownloadName(request, createdAt), documents.Count);
+            return new ExportFile(path, DownloadName(request, createdAt), documents.Count) { Missing = missing.Select(d => d.Id).ToList() };
         }
         catch
         {
@@ -299,19 +366,7 @@ public sealed class ArchiveExportService(
             documents = documents.Where(d => d.Direction == direction);
         }
 
-        if (request.From is { } first)
-        {
-            var from = first.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
-            documents = documents.Where(d => d.InvoiceDate != null ? d.InvoiceDate >= first : d.ArchivedAt >= from);
-        }
-
-        if (request.To is { } last)
-        {
-            var to = last.AddDays(1).ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
-            documents = documents.Where(d => d.InvoiceDate != null ? d.InvoiceDate <= last : d.ArchivedAt < to);
-        }
-
-        return documents;
+        return ArchivePeriods.Between(documents, request.From, request.To);
     }
 
     /// <summary>
@@ -320,10 +375,9 @@ public sealed class ArchiveExportService(
     /// </summary>
     internal static string EntryName(ArchiveDocument document)
     {
-        var year = document.InvoiceDate?.Year ?? Display.ToGermanTime(document.ArchivedAt).Year;
         var folder = document.IsVoided ? VoidedFolder : "Belege";
         // Der Name kommt aus der Datenbank – noch einmal bereinigt, damit er als Eintrag im ZIP nie aus dem Ordner führt.
-        return $"{folder}/{year:0000}/{document.Id:000000}_{ArchiveFileNames.Clean(document.OriginalFileName, document.Kind)}";
+        return $"{folder}/{document.FiledUnder.Year:0000}/{document.Id:000000}_{ArchiveFileNames.Clean(document.OriginalFileName, document.Kind)}";
     }
 
     public const string VoidedFolder = "Irrtümlich archiviert";
@@ -351,7 +405,21 @@ public sealed class ArchiveExportService(
         return $"RechnungsWerk-Belege-{period}{direction}.zip";
     }
 
-    private async Task<string> AddFileAsync(ZipArchive zip, string name, ArchiveDocument document, CancellationToken cancellationToken)
+    private async Task<bool> IsIntactAsync(ArchiveDocument document, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return storage.Exists(document.StoragePath) && await storage.HashAsync(document.StoragePath, cancellationToken) == document.Sha256;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            logger.LogWarning(ex, "Export: Datei von Beleg {DocumentId} lässt sich nicht lesen", document.Id);
+            return false;
+        }
+    }
+
+    /// <summary>Legt die Datei in das ZIP und gibt ihre Prüfsumme zurück – <c>null</c>, wenn sie sich nicht öffnen lässt.</summary>
+    private async Task<string?> AddFileAsync(ZipArchive zip, string name, ArchiveDocument document, CancellationToken cancellationToken)
     {
         FileStream source;
         try
@@ -360,8 +428,8 @@ public sealed class ArchiveExportService(
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
         {
-            logger.LogError(ex, "Export abgebrochen: Datei von Beleg {DocumentId} fehlt", document.Id);
-            throw new ArchiveIntegrityException($"Die Datei von Beleg {document.Id} fehlt. Der Export wurde abgebrochen – bitte das Archiv kontrollieren.");
+            logger.LogWarning(ex, "Export: Datei von Beleg {DocumentId} lässt sich nicht öffnen", document.Id);
+            return null;
         }
 
         await using (source)
@@ -372,9 +440,25 @@ public sealed class ArchiveExportService(
             await using var target = entry.Open();
             using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             var buffer = new byte[81920];
-            int read;
-            while ((read = await source.ReadAsync(buffer, cancellationToken)) > 0)
+            while (true)
             {
+                int read;
+                try
+                {
+                    read = await source.ReadAsync(buffer, cancellationToken);
+                }
+                catch (IOException ex)
+                {
+                    // Ein Lesefehler liegt an dieser Datei, nicht am Platz für den Export.
+                    logger.LogWarning(ex, "Export: Datei von Beleg {DocumentId} lässt sich nicht lesen", document.Id);
+                    return null;
+                }
+
+                if (read == 0)
+                {
+                    break;
+                }
+
                 hash.AppendData(buffer, 0, read);
                 await target.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
             }
@@ -394,7 +478,8 @@ public sealed class ArchiveExportService(
         stream.Write(bytes, 0, bytes.Length);
     }
 
-    private static string ReadMe(ExportRequest request, int count, Actor actor, DateTime createdAt, ArchiveSeal? seal)
+    private static string ReadMe(ExportRequest request, int count, Actor actor, DateTime createdAt, ArchiveSeal? seal,
+        IReadOnlyList<ArchiveDocument> missing, IReadOnlyDictionary<int, ConfirmedLoss> losses)
     {
         var period = (request.From, request.To) switch
         {
@@ -413,6 +498,21 @@ public sealed class ArchiveExportService(
         if (seal is { } current)
         {
             text.Append($"Siegel:    {current}\r\n");
+        }
+
+        if (missing.Count > 0)
+        {
+            text.Append("\r\nNicht enthalten\r\n---------------\r\n");
+            text.Append("Bei diesen Belegen fehlt die Datei im Archiv, oder sie stimmt nicht mehr mit ihrer Prüfsumme überein.\r\n");
+            text.Append($"Sie stehen in der Belegliste.csv mit dem Vermerk „{ArchiveCsv.FileMissing}“.\r\n");
+            foreach (var document in missing)
+            {
+                var facts = string.Join(", ", new[] { document.Partner, document.InvoiceNumber, document.InvoiceDate is { } date ? GermanFormat.Date(date) : null }
+                    .Where(f => !string.IsNullOrWhiteSpace(f)));
+                var confirmed = losses.TryGetValue(document.Id, out var loss)
+                    ? $" – Verlust bestätigt am {Display.Timestamp(loss.At)} von {loss.Actor}{(loss.Reason is null ? "" : $": {loss.Reason}")}" : "";
+                text.Append($"Beleg {document.Id}{(facts.Length > 0 ? $" ({facts})" : "")}{confirmed}\r\n");
+            }
         }
 
         text.Append("\r\nInhalt\r\n------\r\n");

@@ -88,11 +88,8 @@ else
     {
         get
         {
-            var term = search.Trim();
-            return term.Length == 0
-                ? invoices ?? []
-                : (invoices ?? []).Where(i => i.Number.Contains(term, StringComparison.OrdinalIgnoreCase)
-                                              || i.CustomerName.Contains(term, StringComparison.OrdinalIgnoreCase));
+            var words = SearchWord.Split(search);
+            return (invoices ?? []).Where(i => SearchWord.AllIn(words, i.Number, i.CustomerName));
         }
     }
 

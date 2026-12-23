@@ -22,9 +22,13 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : Ident
     public DbSet<ArchiveJournalEntry> ArchiveJournal => Set<ArchiveJournalEntry>();
     public DbSet<ArchiveSettings> ArchiveSettings => Set<ArchiveSettings>();
 
+    protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) =>
+        optionsBuilder.AddInterceptors(ConnectionSetup.Instance);
+
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
+        SearchFunctions.Map(builder);
 
         builder.Entity<AppUser>(entity =>
         {
@@ -96,6 +100,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : Ident
             entity.Ignore(d => d.IsDisposed);
             entity.Ignore(d => d.IsStock);
             entity.Ignore(d => d.LacksDetails);
+            entity.Ignore(d => d.HasUsableInvoiceDate);
+            entity.Ignore(d => d.FiledUnder);
             entity.Ignore(d => d.Title);
         });
 

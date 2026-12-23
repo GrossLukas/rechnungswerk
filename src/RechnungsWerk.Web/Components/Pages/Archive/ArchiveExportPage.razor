@@ -63,9 +63,29 @@
 
     <FormErrors Messages="@(error is null ? null : [error])" />
 
+    @if (incomplete.Count > 0)
+    {
+        @* Ein Export mit Lücken entsteht nur auf ausdrücklichen Wunsch. *@
+        <Notice Alert="true">
+            <ChildContent>
+                @(incomplete.Count == 1 ? "Die Datei eines Belegs fehlt oder wurde verändert:" : $"Bei {incomplete.Count} Belegen fehlt die Datei oder sie wurde verändert:")
+                @foreach (var (id, index) in incomplete.Take(MaxListed).Select((id, index) => (id, index)))
+                {
+                    <text>@(index > 0 ? ", " : " ")<a href="@($"archiv/{id}")">Beleg @id</a></text>
+                }
+                @(incomplete.Count > MaxListed ? $" und {incomplete.Count - MaxListed} weitere" : "")
+                <div class="muted">Exportierst du ohne sie, stehen die Belege trotzdem in der Liste, und die Anleitung im Export nennt sie.</div>
+            </ChildContent>
+        </Notice>
+    }
+
     <div class="form-actions">
         @if (ticket is { } ready)
         {
+            @if (withoutFile > 0)
+            {
+                <span class="muted">@(withoutFile == 1 ? "1 davon ohne Datei" : $"{withoutFile} davon ohne Datei")</span>
+            }
             @* Der Export liegt bereit; er lässt sich genau einmal abholen. *@
             <a class="button button-primary" href="@($"archiv/export/{ready}/belege.zip")" download data-enhance-nav="false" @onclick="Collected">@ArchiveDisplay.Count(exported, "Beleg", "Belege") herunterladen</a>
         }
@@ -76,7 +96,7 @@
         else
         {
             <button type="button" class="button button-primary" @onclick="CreateAsync" aria-disabled="@(creating ? "true" : null)">
-                @(creating ? "Wird erstellt …" : $"{ArchiveDisplay.Count(count, "Beleg", "Belege")} exportieren")
+                @(creating ? "Wird erstellt …" : incomplete.Count > 0 ? "Ohne diese Dateien exportieren" : $"{ArchiveDisplay.Count(count, "Beleg", "Belege")} exportieren")
             </button>
         }
     </div>
@@ -89,11 +109,15 @@
     private ArchiveDirection? direction;
     private int count;
     private int exported;
+    private int withoutFile;
+    private IReadOnlyList<int> incomplete = [];
     private Guid? ticket;
     private string? owner;
     private string? error;
     private string? announcement;
     private bool creating;
+
+    private const int MaxListed = 20;
 
     private string yearText
     {
@@ -142,6 +166,7 @@
         // Eine geänderte Auswahl gilt nicht mehr für den Export, der schon bereitliegt – seine Datei geht gleich mit.
         await DiscardAsync();
         error = null;
+        incomplete = [];
         count = await Exports.CountAsync(Request);
     }
 
@@ -177,12 +202,18 @@
         try
         {
             var actor = await ActorAsync();
-            var file = await Exports.CreateAsync(Request, actor);
+            var file = await Exports.CreateAsync(Request, actor, withoutMissingFiles: incomplete.Count > 0);
+            incomplete = [];
             exported = file.Documents;
+            withoutFile = file.Missing.Count;
             owner = actor.Name;
             ticket = Tickets.Add(file, actor.Name, Time.GetUtcNow().UtcDateTime);
             announcement = "Export bereit";
             FocusAfterRender(".form-actions .button-primary");
+        }
+        catch (ExportIncompleteException ex)
+        {
+            incomplete = ex.Documents;
         }
         catch (ArchiveIntegrityException ex)
         {

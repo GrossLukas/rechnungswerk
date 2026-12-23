@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using RechnungsWerk.Core.Archive;
 using RechnungsWerk.Web.Data;
@@ -102,7 +103,22 @@ public sealed class ArchiveIntegrityService(
             }
 
             var report = await RunAsync(cancellationToken);
-            await RecordAsync(report, actor, cancellationToken);
+            try
+            {
+                await RecordAsync(report, actor, cancellationToken);
+            }
+            catch (Exception ex) when (!scheduled && (IsUnreadable(ex) || ex is DbUpdateException))
+            {
+                // Ist die Datenbank beschädigt, nimmt sie auch das Ergebnis nicht mehr an. Gerade dann muss es auf der Seite
+                // stehen. Die tägliche Wartung lässt den Fehler durch: Sie meldet selbst, dass ihre Kontrolle abbrach.
+                logger.LogError(ex, "Das Ergebnis der Kontrolle ließ sich nicht festhalten");
+                report = report with
+                {
+                    Problems = [.. report.Problems, new IntegrityProblem($"Das Ergebnis dieser Kontrolle ließ sich nicht festhalten{Cause(ex)}.")],
+                    ProblemCount = report.ProblemCount + 1,
+                };
+            }
+
             return report;
         }
         finally
@@ -195,6 +211,22 @@ public sealed class ArchiveIntegrityService(
         return newest > checkedUpTo + 1;
     }
 
+    /// <summary>
+    /// Was beim Lesen schiefgehen kann, ohne dass es ein Fehler dieses Programms wäre: ein Wert, den es nie geschrieben hat,
+    /// eine beschädigte Datenbank, eine Platte, die nicht mehr liest. Die Kontrolle endet dann nicht stumm, sondern meldet
+    /// es – dafür gibt es sie.
+    /// </summary>
+    private static bool IsUnreadable(Exception ex) =>
+        ex is InvalidOperationException or FormatException or InvalidCastException or OverflowException or SqliteException or IOException or UnauthorizedAccessException;
+
+    private static string Cause(Exception ex) => (ex as SqliteException ?? ex.InnerException as SqliteException) switch
+    {
+        // SQLITE_CORRUPT und SQLITE_NOTADB
+        { SqliteErrorCode: 11 or 26 } => " – die Datenbank ist beschädigt",
+        { } error => $" – die Datenbank meldet: {error.Message}",
+        _ => ex is IOException or UnauthorizedAccessException ? $" – {ex.Message.TrimEnd('.')}" : "",
+    };
+
     private async Task<IntegrityReport> RunAsync(CancellationToken cancellationToken)
     {
         var problems = new List<IntegrityProblem>();
@@ -211,22 +243,34 @@ public sealed class ArchiveIntegrityService(
 
         await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
 
-        foreach (var guard in await ArchiveGuards.FindBrokenAsync(db, cancellationToken))
+        Limits limits;
+        try
         {
-            Add($"Die Sperre „{guard}“ der Datenbank fehlt oder wurde verändert.");
-        }
+            foreach (var guard in await ArchiveGuards.FindBrokenAsync(db, cancellationToken))
+            {
+                Add($"Die Sperre „{guard}“ der Datenbank fehlt oder wurde verändert.");
+            }
 
-        // Stand zu Beginn: Was während der Kontrolle dazukommt, prüft die nächste. Beleg und Protokolleintrag entstehen
-        // in derselben Transaktion – bis zu diesen beiden Nummern gehören sie also zusammen.
-        var limits = await db.Database.SqlQuery<Limits>(
-                $"SELECT (SELECT COALESCE(MAX(Id), 0) FROM ArchiveDocuments) AS MaxDocumentId, (SELECT COALESCE(MAX(Sequence), 0) FROM ArchiveJournal) AS MaxSequence")
-            .SingleAsync(cancellationToken);
+            // Stand zu Beginn: Was während der Kontrolle dazukommt, prüft die nächste. Beleg und Protokolleintrag entstehen
+            // in derselben Transaktion – bis zu diesen beiden Nummern gehören sie also zusammen.
+            limits = await db.Database.SqlQuery<Limits>(
+                    $"SELECT (SELECT COALESCE(MAX(Id), 0) FROM ArchiveDocuments) AS MaxDocumentId, (SELECT COALESCE(MAX(Sequence), 0) FROM ArchiveJournal) AS MaxSequence")
+                .SingleAsync(cancellationToken);
+        }
+        catch (Exception ex) when (IsUnreadable(ex))
+        {
+            // Ohne diese beiden Zahlen gibt es nichts zu vergleichen.
+            logger.LogError(ex, "Die Datenbank des Archivs lässt sich nicht lesen");
+            Add($"Das Archiv ließ sich nicht kontrollieren{Cause(ex)}.");
+            return new IntegrityReport(ledger.Now, 0, 0, null, problems, problemCount);
+        }
 
         // ----- Protokoll: lückenlos, verkettet, unverändert, Zeiten vorwärts -----
         var archivedInJournal = new Dictionary<int, string?>();
         var stateInJournal = new Dictionary<int, string?>();
         var disposedInJournal = new HashSet<int>();
         var restoredInJournal = new HashSet<int>();
+        var lossesInJournal = new Dictionary<int, (DateTime At, string Actor)>();
         var withoutDetails = new List<(long Sequence, int? DocumentId, ArchiveAction Action)>();
         long expected = 1;
         long entries = 0;
@@ -286,6 +330,11 @@ public sealed class ArchiveIntegrityService(
                     else if (entry.Action == ArchiveAction.FileRestored)
                     {
                         restoredInJournal.Add(documentId);
+                        lossesInJournal.Remove(documentId);
+                    }
+                    else if (entry.Action == ArchiveAction.LossConfirmed)
+                    {
+                        lossesInJournal[documentId] = (entry.At, entry.Actor);
                     }
 
                     // Der jüngste Eintrag mit Einzelheiten trägt den Stand, den die Zeile heute haben muss.
@@ -302,11 +351,11 @@ public sealed class ArchiveIntegrityService(
                 lastSequence = entry.Sequence;
             }
         }
-        catch (Exception ex) when (ex is InvalidOperationException or FormatException or InvalidCastException)
+        catch (Exception ex) when (IsUnreadable(ex))
         {
-            // Z. B. ein Aktionsname, den dieses Programm nie geschrieben hat.
+            // Z. B. ein Aktionsname, den dieses Programm nie geschrieben hat, oder eine beschädigte Seite der Datenbank.
             logger.LogError(ex, "Das Protokoll des Archivs lässt sich nicht vollständig lesen");
-            Add($"Das Protokoll lässt sich ab Eintrag {expected} nicht lesen.");
+            Add($"Das Protokoll lässt sich ab Eintrag {expected} nicht lesen{Cause(ex)}.");
         }
 
         // ----- Belege: Datei da und unverändert; Zeile so, wie das Protokoll sie zuletzt gesehen hat -----
@@ -358,31 +407,44 @@ public sealed class ArchiveIntegrityService(
                     suspects.Add((document, $"Die Angaben von Beleg {document.Id} wurden ohne Protokolleintrag geändert."));
                 }
 
+                string? fileProblem = null;
                 try
                 {
                     if (!storage.Exists(document.StoragePath))
                     {
-                        suspects.Add((document, $"Die Datei von Beleg {document.Id} fehlt."));
+                        fileProblem = "fehlt";
                     }
                     else if (storage.Length(document.StoragePath) != document.Size
                              || await storage.HashAsync(document.StoragePath, cancellationToken) != document.Sha256)
                     {
-                        suspects.Add((document, $"Die Datei von Beleg {document.Id} wurde verändert."));
+                        fileProblem = "wurde verändert";
                     }
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
                 {
-                    suspects.Add((document, $"Die Datei von Beleg {document.Id} lässt sich nicht lesen."));
+                    fileProblem = "lässt sich nicht lesen";
+                }
+
+                if (fileProblem is not null && lossesInJournal.TryGetValue(document.Id, out var loss))
+                {
+                    // Bekannt und bestätigt: Es bleibt stehen, ist aber kein Fund mehr, der jeden Tag Alarm schlägt.
+                    notes.Add($"Beleg {document.Id}: Die Datei ist verloren – bestätigt am {Display.Timestamp(loss.At)} von {loss.Actor}.");
+                }
+                else if (fileProblem is not null)
+                {
+                    suspects.Add((document, $"Die Datei von Beleg {document.Id} {fileProblem}."));
                 }
             }
         }
-        catch (Exception ex) when (ex is FormatException or InvalidCastException or InvalidOperationException)
+        catch (Exception ex) when (IsUnreadable(ex))
         {
-            // Ein Wert, den dieses Programm nie geschrieben hat (etwa ein Datum, das keines ist): Die Kontrolle endet
-            // nicht stumm, sondern meldet es – sonst liefe sie alle paar Minuten wieder in denselben Fehler.
+            // Etwa ein Datum, das keines ist, oder eine beschädigte Seite der Datenbank: Bräche die Kontrolle ab, liefe sie
+            // alle paar Minuten wieder in denselben Fehler, und niemand erführe davon.
             logger.LogError(ex, "Die Belege des Archivs lassen sich nicht vollständig lesen");
             documentsReadable = false;
-            Add($"Die Belege lassen sich nach Beleg {(seen.Count == 0 ? 0 : seen.Max())} nicht lesen – ein Eintrag der Datenbank wurde an RechnungsWerk vorbei verändert.");
+            var where = seen.Count == 0 ? "" : $" nach Beleg {seen.Max()}";
+            var cause = Cause(ex);
+            Add($"Die Belege lassen sich{where} nicht lesen{(cause.Length > 0 ? cause : " – ein Eintrag der Datenbank wurde an RechnungsWerk vorbei verändert")}.");
         }
 
         if (documentsReadable)
@@ -407,17 +469,49 @@ public sealed class ArchiveIntegrityService(
         // gelöscht). Dann ist sein Protokoll inzwischen weiter als der Stand vom Beginn – kein Fund.
         foreach (var (document, text) in suspects)
         {
-            var movedOn = await db.ArchiveJournal.AsNoTracking().AnyAsync(e => e.DocumentId == document.Id && e.Sequence > limits.MaxSequence, cancellationToken);
+            bool movedOn;
+            try
+            {
+                movedOn = await db.ArchiveJournal.AsNoTracking().AnyAsync(e => e.DocumentId == document.Id && e.Sequence > limits.MaxSequence, cancellationToken);
+            }
+            catch (Exception ex) when (IsUnreadable(ex))
+            {
+                // Dass sich das Protokoll nicht lesen lässt, steht schon da – der Verdacht bleibt dann ein Fund.
+                movedOn = false;
+            }
+
             if (!movedOn)
             {
                 Add(text, document.Id);
             }
         }
 
-        // ----- Dateien ohne Beleg -----
-        var strays = storage.EnumerateFiles().Where(file => !referenced.ContainsKey(file) && !leftovers.Contains(file)).ToList();
-        if (strays.Count > 0)
+        try
         {
+            await CheckStraysAsync();
+            if (await ledger.ClockProblemAsync(cancellationToken) is { } clock)
+            {
+                Add(clock);
+            }
+        }
+        catch (Exception ex) when (IsUnreadable(ex))
+        {
+            logger.LogError(ex, "Der Archivordner lässt sich nicht vollständig mit den Belegen vergleichen");
+            Add($"Der Archivordner lässt sich nicht vollständig mit den Belegen vergleichen{Cause(ex)}.");
+        }
+
+        var seal = lastHash is null ? null : new ArchiveSeal(lastSequence, lastHash).ToString();
+        return new IntegrityReport(ledger.Now, documents, entries, seal, problems, problemCount) { Notes = notes.Take(MaxListedProblems).ToList() };
+
+        // Dateien im Archivordner, die zu keinem Beleg gehören.
+        async Task CheckStraysAsync()
+        {
+            var strays = storage.EnumerateFiles().Where(file => !referenced.ContainsKey(file) && !leftovers.Contains(file)).ToList();
+            if (strays.Count == 0)
+            {
+                return;
+            }
+
             // Durch das Tor des Archivs: Dann ist kein Ablegen unterwegs, dessen Datei schon liegt, aber noch nicht eingetragen ist.
             var known = await ledger.RunAsync(async (inner, _) =>
             {
@@ -446,14 +540,6 @@ public sealed class ArchiveIntegrityService(
                 }
             }
         }
-
-        if (await ledger.ClockProblemAsync(cancellationToken) is { } clock)
-        {
-            Add(clock);
-        }
-
-        var seal = lastHash is null ? null : new ArchiveSeal(lastSequence, lastHash).ToString();
-        return new IntegrityReport(ledger.Now, documents, entries, seal, problems, problemCount) { Notes = notes.Take(MaxListedProblems).ToList() };
     }
 
     private async Task RecordAsync(IntegrityReport report, Actor actor, CancellationToken cancellationToken)

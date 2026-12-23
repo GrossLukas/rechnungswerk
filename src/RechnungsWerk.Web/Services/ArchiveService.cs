@@ -71,7 +71,7 @@ public sealed record ArchiveCounts(int Total, int LacksDetails, int Open, int Ex
 public sealed record ArchiveContent(ArchiveDocument Document, byte[] Bytes);
 
 /// <summary>Die Datei eines Belegs fehlt oder stimmt nicht mehr mit ihrer Prüfsumme überein.</summary>
-public sealed class ArchiveIntegrityException(string message) : Exception(message);
+public class ArchiveIntegrityException(string message) : Exception(message);
 
 /// <summary>Angaben zu einem Beleg, wie sie die Belegseite bearbeitet.</summary>
 public sealed class ArchiveDetailsForm : IValidatableObject
@@ -107,7 +107,7 @@ public sealed class ArchiveDetailsForm : IValidatableObject
             yield break;
         }
 
-        if (InvoiceDate is { } date && (date.Year < 1990 || date.Year > DateTime.UtcNow.Year + 1))
+        if (InvoiceDate is { } date && (date.Year < ArchiveDocument.EarliestInvoiceYear || date.Year > DateTime.UtcNow.Year + 1))
         {
             yield return new ValidationResult("Bitte prüfe das Datum.", [nameof(InvoiceDate)]);
         }
@@ -137,6 +137,25 @@ public sealed class ArchiveDetailsForm : IValidatableObject
     };
 
     public ArchiveDetailsForm Copy() => (ArchiveDetailsForm)MemberwiseClone();
+
+    /// <summary>Stehen dieselben Angaben darin?</summary>
+    public bool SameAs(ArchiveDetailsForm other) =>
+        Direction == other.Direction && DocumentType == other.DocumentType
+        && FormRules.Clean(Partner) == FormRules.Clean(other.Partner) && FormRules.Clean(InvoiceNumber) == FormRules.Clean(other.InvoiceNumber)
+        && InvoiceDate == other.InvoiceDate && GrossAmount == other.GrossAmount
+        && string.Equals(FormRules.Clean(Currency), FormRules.Clean(other.Currency), StringComparison.OrdinalIgnoreCase)
+        && FormRules.Clean(Note) == FormRules.Clean(other.Note);
+
+    /// <summary>
+    /// Was das Formular zeigt, nachdem eine andere Aktion der Seite (etwa „Gebucht“) den Beleg neu geladen hat: ungespeicherte
+    /// Eingaben – zusammen mit dem Stand, auf dem sie beruhen. Hielte das Speichern sie danach gegen den frischen Stand,
+    /// überschriebe es still, was jemand anderes inzwischen geändert hat.
+    /// </summary>
+    /// <param name="typed">Was gerade im Formular steht.</param>
+    /// <param name="before">Der Stand, mit dem das Formular geladen wurde.</param>
+    /// <param name="fresh">Der eben neu geladene Stand.</param>
+    public static (ArchiveDetailsForm Form, ArchiveDetailsForm Loaded) AfterReload(ArchiveDetailsForm typed, ArchiveDetailsForm before, ArchiveDetailsForm fresh) =>
+        typed.SameAs(before) ? (fresh.Copy(), fresh) : (typed, before);
 }
 
 /// <summary>
@@ -188,6 +207,15 @@ public sealed class ArchiveService(
             return new ArchiveResult(ArchiveOutcome.Rejected, shownName, Message: DiskFull) { Temporary = true };
         }
 
+        // Liegt genau dieser Inhalt schon da, ist er bereits gelesen – dann entscheidet allein die Prüfsumme. So geht eine
+        // zweite Übernahme schneller, und eine verlorene Datei findet auch dann zu ihrem Beleg zurück, wenn diese
+        // Programmversion sie neu nicht mehr annähme.
+        var sha256 = ArchiveHash.Sha256Hex(upload.Content);
+        if (await KnownAsync(upload, sha256, actor, cancellationToken) is { } known)
+        {
+            return known;
+        }
+
         InspectedFile inspected;
         await InspectGate.WaitAsync(cancellationToken);
         try
@@ -206,7 +234,6 @@ public sealed class ArchiveService(
         // Eine eigene Rechnung hat das Programm gerade selbst geschrieben; der Eingangsordner nimmt Torsos gar nicht erst an.
         var incomplete = upload.Source is ArchiveSource.Upload or ArchiveSource.Import && !FileCompleteness.LooksComplete(upload.Content);
         var fileName = ArchiveFileNames.Clean(upload.FileName, inspected.Kind);
-        var sha256 = ArchiveHash.Sha256Hex(upload.Content);
 
         return await ledger.RunAsync(async (db, journal) =>
         {
@@ -287,6 +314,24 @@ public sealed class ArchiveService(
 
                 throw;
             }
+        }, cancellationToken);
+    }
+
+    private async Task<ArchiveResult?> KnownAsync(ArchiveUpload upload, string sha256, Actor actor, CancellationToken cancellationToken)
+    {
+        await using (var db = await dbFactory.CreateDbContextAsync(cancellationToken))
+        {
+            if (!await db.ArchiveDocuments.AsNoTracking().AnyAsync(d => d.Sha256 == sha256 && d.DisposedAt == null, cancellationToken))
+            {
+                return null;
+            }
+        }
+
+        return await ledger.RunAsync(async (db, journal) =>
+        {
+            var existing = await db.ArchiveDocuments.AsNoTracking().FirstOrDefaultAsync(d => d.Sha256 == sha256 && d.DisposedAt == null, cancellationToken);
+            return existing is null ? null
+                : await DuplicateAsync(existing, upload.Content, ArchiveFileNames.Clean(upload.FileName, existing.Kind), actor, journal, cancellationToken);
         }, cancellationToken);
     }
 
@@ -534,20 +579,7 @@ public sealed class ArchiveService(
     public async Task<IReadOnlyList<int>> YearsAsync(CancellationToken cancellationToken = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
-        var active = db.ArchiveDocuments.AsNoTracking().Where(d => d.DisposedAt == null);
-        if (!await active.AnyAsync(cancellationToken))
-        {
-            return [];
-        }
-
-        var firstInvoice = await active.MinAsync(d => d.InvoiceDate, cancellationToken);
-        var lastInvoice = await active.MaxAsync(d => d.InvoiceDate, cancellationToken);
-        var firstArchived = await active.MinAsync(d => d.ArchivedAt, cancellationToken);
-        var lastArchived = await active.MaxAsync(d => d.ArchivedAt, cancellationToken);
-        var first = Math.Min(firstInvoice?.Year ?? int.MaxValue, Display.ToGermanTime(firstArchived).Year);
-        var last = Math.Max(lastInvoice?.Year ?? int.MinValue, Display.ToGermanTime(lastArchived).Year);
-        first = Math.Max(first, last - 40);
-        return Enumerable.Range(first, last - first + 1).Reverse().ToList();
+        return await ArchivePeriods.YearsAsync(db.ArchiveDocuments.AsNoTracking().Where(d => d.DisposedAt == null), cancellationToken);
     }
 
     /// <summary>Namen, die schon vorkommen – als Vorschläge beim Eintragen.</summary>
@@ -767,7 +799,7 @@ public sealed class ArchiveService(
                 return ServiceResult.Fail(Gone);
             }
 
-            if (document.FactsFromFile != form.FactsFromFile || (loaded is not null && !SameDetails(ArchiveDetailsForm.From(document), loaded)))
+            if (document.FactsFromFile != form.FactsFromFile || (loaded is not null && !loaded.SameAs(ArchiveDetailsForm.From(document))))
             {
                 return ServiceResult.Fail(ChangedMeanwhile);
             }
@@ -864,13 +896,6 @@ public sealed class ArchiveService(
         return null;
     }
 
-    private static bool SameDetails(ArchiveDetailsForm a, ArchiveDetailsForm b) =>
-        a.Direction == b.Direction && a.DocumentType == b.DocumentType
-        && FormRules.Clean(a.Partner) == FormRules.Clean(b.Partner) && FormRules.Clean(a.InvoiceNumber) == FormRules.Clean(b.InvoiceNumber)
-        && a.InvoiceDate == b.InvoiceDate && a.GrossAmount == b.GrossAmount
-        && string.Equals(FormRules.Clean(a.Currency), FormRules.Clean(b.Currency), StringComparison.OrdinalIgnoreCase)
-        && FormRules.Clean(a.Note) == FormRules.Clean(b.Note);
-
     public Task<ServiceResult> SetBookedAsync(int id, bool booked, Actor actor, CancellationToken cancellationToken = default) =>
         ChangeAsync(id, actor, requireAdmin: false, cancellationToken, (document, now) =>
         {
@@ -928,6 +953,58 @@ public sealed class ArchiveService(
             document.RetainUntil = until;
             return (ArchiveAction.RetentionExtended, new { from = Iso(before), to = Iso(until), reason = cleaned }, null);
         });
+
+    /// <summary>Hat jemand bestätigt, dass die Datei dieses Belegs verloren ist – und gilt das noch?</summary>
+    public async Task<ConfirmedLoss?> LossAsync(int id, CancellationToken cancellationToken = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
+        return (await ArchiveLosses.LoadAsync(db, id, cancellationToken)).GetValueOrDefault(id);
+    }
+
+    /// <summary>
+    /// Bestätigt, dass die Datei eines Belegs verloren ist. Kontrolle, Sicherung und Export nennen sie danach nur noch,
+    /// statt an ihr hängen zu bleiben. Der Beleg selbst bleibt, samt Angaben, Prüfsumme und Protokoll – und taucht die
+    /// Datei wieder auf, setzt erneutes Archivieren sie ein.
+    /// </summary>
+    public async Task<ServiceResult> ConfirmLossAsync(int id, string? reason, Actor actor, CancellationToken cancellationToken = default)
+    {
+        if (!actor.IsAdmin)
+        {
+            return ServiceResult.Fail(NotAllowed);
+        }
+
+        if (await GetAsync(id, cancellationToken) is not { IsDisposed: false } document)
+        {
+            return ServiceResult.Fail(Gone);
+        }
+
+        try
+        {
+            if (storage.Exists(document.StoragePath) && await storage.HashAsync(document.StoragePath, cancellationToken) == document.Sha256)
+            {
+                return ServiceResult.Fail("Die Datei dieses Belegs ist da und unverändert.");
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Gesperrt ist nicht verloren.
+            logger.LogWarning(ex, "Datei von Beleg {DocumentId} lässt sich nicht lesen", id);
+            return ServiceResult.Fail("Die Datei dieses Belegs ist da, lässt sich aber gerade nicht lesen. Bitte versuche es später noch einmal.");
+        }
+        catch (InvalidOperationException ex)
+        {
+            // Der Ablageort in der Datenbank ist keiner: Diese Datei findet niemand mehr.
+            logger.LogWarning(ex, "Der Ablageort von Beleg {DocumentId} ist ungültig", id);
+        }
+
+        if (await LossAsync(id, cancellationToken) is not null)
+        {
+            return ServiceResult.Ok(id);
+        }
+
+        return await ChangeAsync(id, actor, requireAdmin: true, cancellationToken, (_, _) =>
+            Limit(FormRules.Clean(reason), 500) is { } cleaned ? (ArchiveAction.LossConfirmed, new { reason = cleaned }, null) : (null, null, "Bitte gib einen Grund an."));
+    }
 
     /// <summary>Späteste Frist, bis zu der sich ein Beleg verlängern lässt: 30 Jahre nach dem Jahr des Archivierens.</summary>
     public static DateOnly MaxRetention(ArchiveDocument document) =>
@@ -1096,28 +1173,21 @@ public sealed class ArchiveService(
 
         if (query.Year is { } year and >= 1 and <= 9998)
         {
-            var first = new DateOnly(year, 1, 1);
-            var last = new DateOnly(year, 12, 31);
-            var from = new DateTime(year, 1, 1, 0, 0, 0, DateTimeKind.Utc);
-            var to = new DateTime(year + 1, 1, 1, 0, 0, 0, DateTimeKind.Utc);
-            documents = documents.Where(d => d.InvoiceDate != null
-                ? d.InvoiceDate >= first && d.InvoiceDate <= last
-                : d.ArchivedAt >= from && d.ArchivedAt < to);
+            documents = ArchivePeriods.Between(documents, new DateOnly(year, 1, 1), new DateOnly(year, 12, 31));
         }
 
         foreach (var word in (query.Search ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Take(6))
         {
-            var pattern = "%" + word.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("%", "\\%", StringComparison.Ordinal)
-                .Replace("_", "\\_", StringComparison.Ordinal) + "%";
+            var (plain, expanded) = new SearchWord(word);
             var number = int.TryParse(word.TrimStart('#'), NumberStyles.None, CultureInfo.InvariantCulture, out var parsed) ? parsed : -1;
             // Vom Kontoauszug aus sucht man nach dem Betrag: „119,00“ oder „1.234,50“.
             decimal? amount = GermanFormat.TryParseDecimal(word, out var value) && word.Contains(',') ? value : null;
-            documents = documents.Where(d => EF.Functions.Like(d.Partner!, pattern, "\\")
-                || EF.Functions.Like(d.InvoiceNumber!, pattern, "\\")
-                || EF.Functions.Like(d.OriginalFileName, pattern, "\\")
-                || EF.Functions.Like(d.Note!, pattern, "\\")
+            documents = documents.Where(d => SearchFunctions.Contains(d.Partner, plain, expanded)
+                || SearchFunctions.Contains(d.InvoiceNumber, plain, expanded)
+                || SearchFunctions.Contains(d.OriginalFileName, plain, expanded)
+                || SearchFunctions.Contains(d.Note, plain, expanded)
                 // Bei Belegen aus dem Bestand steht hier der Unterordner – oft das Jahr oder der Lieferant.
-                || EF.Functions.Like(d.SourceDetail!, pattern, "\\")
+                || SearchFunctions.Contains(d.SourceDetail, plain, expanded)
                 || d.Id == number
                 || (amount != null && d.GrossAmount == amount));
         }

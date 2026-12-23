@@ -115,6 +115,7 @@ internal sealed class ArchiveTestHost : IDisposable
         services.AddSingleton<WatchFolderStatus>();
         services.AddSingleton<MaintenanceStatus>();
         services.AddSingleton<ExportTickets>();
+        services.AddScoped<CompanyService>();
         services.AddScoped<InvoiceService>();
         services.AddScoped<SmtpSettingsService>();
         services.AddScoped<InvoiceMailService>();

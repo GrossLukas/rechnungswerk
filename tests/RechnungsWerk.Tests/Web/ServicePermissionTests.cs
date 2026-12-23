@@ -52,7 +52,7 @@ public sealed class ServicePermissionTests
     public async Task Company_and_dispatch_settings_are_changed_only_by_an_administrator_who_still_is_one()
     {
         using var host = new ArchiveTestHost();
-        var companies = new CompanyService(host.DbFactory, host.Clock);
+        var companies = host.Get<CompanyService>();
         var smtp = host.Get<SmtpSettingsService>();
         var company = new CompanyForm { Name = "Muster Software GmbH", Street = "Hafenstraße 1", PostalCode = "20095", City = "Hamburg" };
         var server = new SmtpForm { Host = "smtp.example.org", Port = 587, SenderName = "Muster", SenderEmail = "rechnung@muster.example" };
@@ -129,7 +129,7 @@ public sealed class ServicePermissionTests
     {
         using var host = new ArchiveTestHost(new DateTimeOffset(2026, 12, 22, 9, 0, 0, TimeSpan.Zero));
         var invoices = host.Get<InvoiceService>();
-        var companies = new CompanyService(host.DbFactory, host.Clock);
+        var companies = host.Get<CompanyService>();
         var company = new CompanyForm { Name = "Muster Software GmbH", Street = "Hafenstraße 1", PostalCode = "20095", City = "Hamburg" };
         Assert.True((await companies.SaveAsync(company, ArchiveTestHost.Admin, Ct)).Succeeded);
         Assert.Null(await invoices.NumberToCheckAfterRestoreAsync(Ct));

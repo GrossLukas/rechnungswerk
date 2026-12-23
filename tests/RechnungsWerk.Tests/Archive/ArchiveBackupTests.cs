@@ -103,7 +103,7 @@ public sealed class ArchiveExportTests
         File.SetAttributes(file, FileAttributes.Normal);
         await File.AppendAllTextAsync(file, "x", Ct);
 
-        await Assert.ThrowsAsync<ArchiveIntegrityException>(() => host.Export.CreateAsync(new ExportRequest(), ArchiveTestHost.Reader, Ct));
+        await Assert.ThrowsAsync<ExportIncompleteException>(() => host.Export.CreateAsync(new ExportRequest(), ArchiveTestHost.Reader, Ct));
 
         Assert.Empty(Directory.EnumerateFiles(host.Paths.Temp));
     }

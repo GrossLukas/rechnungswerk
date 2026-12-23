@@ -266,7 +266,7 @@ public sealed class InvoiceServiceTests
 
     internal static async Task ChangeProfileAsync(TestDatabase database, Action<CompanyForm> change, CancellationToken ct)
     {
-        var companies = new CompanyService(database.Factory, Time);
+        var companies = new CompanyService(database.Factory, database.Ledger(Time), Time);
         var form = CompanyForm.From((await companies.GetAsync(ct))!);
         change(form);
         Assert.True((await companies.SaveAsync(form, Actor.System, ct)).Succeeded);
