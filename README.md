@@ -260,6 +260,11 @@ RECHNUNGSWERK_VALIDATOR_URL=http://127.0.0.1:8081/ dotnet test
 
 Ohne `RECHNUNGSWERK_VALIDATOR_URL` werden diese Tests übersprungen. In der CI laufen sie gegen das Validator-Image.
 
+**Durchlauf im Browser:** `FirstDayTests` bedient ein laufendes RechnungsWerk mit dem installierten Chrome oder Edge:
+einrichten, Rechnung stellen, Beleg archivieren, sichern – und nach Update oder Wiederherstellen nachsehen, ob alles noch
+da ist. Ohne `RECHNUNGSWERK_APP_URL` wird er übersprungen. In der CI läuft er gegen die Container und gegen das frisch
+installierte Windows-Programm.
+
 Datenbankänderungen kommen als EF-Core-Migration dazu (`dotnet tool restore`, dann
 `dotnet dotnet-ef migrations add <Name> --project src/RechnungsWerk.Web --output-dir Data/Migrations`).
 

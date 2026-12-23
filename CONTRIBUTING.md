@@ -72,7 +72,8 @@ ZUGFeRD arbeitest, lass sie bitte vor dem Pull Request laufen.
 
 - Ein Thema pro Pull Request, mit kurzer Beschreibung, was sich ändert und warum.
 - Commit-Nachrichten auf Englisch, im Imperativ (z. B. „Add credit note support“).
-- `dotnet build` und `dotnet test` müssen grün sein; die CI prüft das zusätzlich mit den Containern.
+- `dotnet build` und `dotnet test` müssen grün sein; die CI prüft das zusätzlich mit den Containern und
+  dem Windows-Programm.
 
 ## Lizenz
 
