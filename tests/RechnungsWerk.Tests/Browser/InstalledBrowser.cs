@@ -135,7 +135,8 @@ internal sealed class InstalledBrowser : IAsyncDisposable
 
     public async Task ChooseFileAsync(string selector, string file)
     {
-        await WaitForAsync($"document.querySelector({Text(selector)})", $"die Ablage {selector}");
+        // Das Feld steht einen Augenblick früher da, als Blazor auf eine gewählte Datei achtet. Diese Angabe setzt es dabei.
+        await WaitForAsync($"'_blazorInputFileNextFileId' in document.querySelector({Text(selector)})", $"die Ablage {selector}");
         var input = await SendAsync("Runtime.evaluate", new JsonObject { ["expression"] = $"document.querySelector({Text(selector)})" });
         await SendAsync("DOM.setFileInputFiles", new JsonObject
         {

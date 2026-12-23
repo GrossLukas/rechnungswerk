@@ -98,7 +98,7 @@ public sealed class FirstDayTests
             await browser.FillAsync("Neues Passwort", NextPassword);
             await browser.FillAsync("Neues Passwort wiederholen", NextPassword);
             await browser.ClickAsync("Passwort ändern");
-            await browser.WaitForTextAsync("Passwort geändert");
+            await browser.WaitForPathAsync("^\\/rechnungen$");
         }
 
         await browser.OpenAsync("/rechnungen");
