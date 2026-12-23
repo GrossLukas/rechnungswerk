@@ -230,7 +230,12 @@ try
     builder.Services.Configure<SecurityStampValidatorOptions>(options => options.ValidationInterval = TimeSpan.Zero);
     builder.Services.AddSingleton<SignOutBroadcast>();
     builder.Services.AddScoped<CircuitHandler, SignOutCircuitHandler>();
-    builder.Services.AddAntiforgery(options => options.Cookie.Name = "rechnungswerk.antiforgery");
+    builder.Services.AddAntiforgery(options =>
+    {
+        options.Cookie.Name = "rechnungswerk.antiforgery";
+        // Hinter einem Proxy mit HTTPS nur verschlüsselt, wie das Cookie der Anmeldung; http://localhost geht weiter ohne.
+        options.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
+    });
 
     builder.Services.AddSingleton(TimeProvider.System);
     builder.Services.AddSingleton<EInvoiceReader>();

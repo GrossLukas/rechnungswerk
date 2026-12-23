@@ -132,6 +132,24 @@ public sealed class WebSecurityTests(RechnungsWerkAppFactory factory) : IClassFi
         Assert.False(response.Headers.Contains("Server"));
     }
 
+    [Theory]
+    [InlineData("https://rechnung.example/", true)]
+    [InlineData("http://localhost/", false)]
+    public async Task Cookies_from_an_encrypted_page_never_travel_unencrypted(string address, bool secure)
+    {
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri(address),
+            AllowAutoRedirect = false,
+            HandleCookies = false,
+        });
+
+        using var response = await client.GetAsync("/anmelden", TestContext.Current.CancellationToken);
+
+        Assert.True(response.Headers.TryGetValues("Set-Cookie", out var cookies));
+        Assert.All(cookies, cookie => Assert.Equal(secure, cookie.Contains("; secure", StringComparison.OrdinalIgnoreCase)));
+    }
+
     [Fact]
     public async Task Pages_offer_light_and_dark_before_the_stylesheet_loads()
     {
