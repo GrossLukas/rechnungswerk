@@ -480,8 +480,8 @@
             return $"{GermanFormat.Percent(term.Percent)}{amount} nach {days} Tagen";
         }
 
-        // Die Frist läuft ab dem Rechnungsdatum; mit Datum muss niemand rechnen.
-        var until = View.IssueDate is { } issued && days <= 3660 ? $" bis {GermanFormat.Date(issued.AddDays(days))}" : "";
+        // Die Frist läuft ab dem Rechnungsdatum; mit Datum muss niemand rechnen. Hinter dem 31.12.9999 gibt es keines mehr.
+        var until = View.IssueDate is { } issued && days <= DateOnly.MaxValue.DayNumber - issued.DayNumber ? $" bis {GermanFormat.Date(issued.AddDays(days))}" : "";
         return $"{GermanFormat.Percent(term.Percent)}{amount} bei Zahlung innerhalb von {days} Tagen{until}";
     }
 

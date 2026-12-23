@@ -115,7 +115,7 @@
     }
 
     <div class="field-row">
-        <Field Label="@(form.Kind == InvoiceKind.CreditNote ? "Datum" : "Rechnungsdatum")" For="() => form.IssueDate">
+        <Field Label="@(form.Kind == InvoiceKind.CreditNote ? "Datum" : "Rechnungsdatum")" For="() => form.IssueDate" Error="@Error(nameof(InvoiceForm.IssueDate))">
             <InputDate Value="form.IssueDate" ValueChanged="(DateOnly date) => ChangeIssueDate(date)" ValueExpression="() => form.IssueDate" ParsingErrorMessage="Bitte gib ein Datum ein." />
         </Field>
         @if (form.AsksForPayment)

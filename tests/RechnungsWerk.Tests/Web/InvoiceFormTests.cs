@@ -131,6 +131,49 @@ public sealed class InvoiceFormTests
         Assert.Equal((Day(24), Day(31)), (form.IssueDate, form.DueDate));
     }
 
+    /// <summary>Aus „23.12.26“ macht der Browser das Jahr 26. Ohne Prüfung stünde 23.12.0026 auf der Rechnung.</summary>
+    [Fact]
+    public void A_date_from_another_century_is_questioned()
+    {
+        var typed = new DateOnly(26, 12, 22);
+
+        Assert.All(new (string Field, Action<InvoiceForm> Change)[]
+        {
+            ("IssueDate", f => f.IssueDate = typed),
+            ("IssueDate", f => f.IssueDate = new DateOnly(2206, 12, 22)),
+            ("DueDate", f => f.DueDate = typed),
+            ("DeliveryDate", f => f.DeliveryDate = typed),
+            ("ServicePeriodStart", f => (f.ServiceMode, f.ServicePeriodStart, f.ServicePeriodEnd) = (ServiceDateMode.Period, typed, Day(22))),
+            ("ServicePeriodEnd", f => (f.ServiceMode, f.ServicePeriodStart, f.ServicePeriodEnd) = (ServiceDateMode.Period, Day(1), typed)),
+            ("PaidAt", f => (f.PaymentMethod, f.PaidAt) = (PaymentMethod.Card, typed)),
+            ("Lines[0].ServicePeriodStart", f => (f.ServiceMode, f.Lines[0].ServicePeriodStart) = (ServiceDateMode.PerLine, typed)),
+            ("Lines[0].ServicePeriodEnd", f =>
+                (f.ServiceMode, f.Lines[0].ServicePeriodStart, f.Lines[0].ServicePeriodEnd) = (ServiceDateMode.PerLine, Day(1), typed)),
+        }, wrong =>
+        {
+            var form = Valid();
+            wrong.Change(form);
+            Assert.Contains(new FieldError(wrong.Field, "Bitte prüfe das Datum."), form.Validate(smallBusiness: false));
+        });
+        // Was gerade nicht zu sehen ist, kann auch niemand verbessern.
+        Assert.Empty(Fields(f => (f.ServicePeriodStart, f.PaidAt, f.Lines[0].ServicePeriodStart) = (typed, typed, typed)));
+    }
+
+    /// <summary>Fälligkeit und Skontofrist werden schon beim Tippen mitgerechnet, auch vom letzten Tag des Kalenders aus.</summary>
+    [Fact]
+    public void The_last_day_of_the_calendar_breaks_nothing()
+    {
+        var form = Valid();
+        form.CashDiscounts = [new CashDiscountForm { Days = 7, Percent = 2m }];
+
+        form.ChangeIssueDate(DateOnly.MaxValue, paymentDays: 14);
+        Assert.Contains(new FieldError("IssueDate", "Bitte prüfe das Datum."), form.Validate(smallBusiness: false));
+
+        form.ChangeIssueDate(Day(23), paymentDays: 14);
+        Assert.Equal((Day(23), new DateOnly(2027, 1, 6)), (form.IssueDate, form.DueDate));
+        Assert.Empty(form.Validate(smallBusiness: false));
+    }
+
     private static readonly Article Lath = new() { Name = "Dachlatte", UnitPrice = 1.5m, UnitCode = "MTR", VatCategory = VatCategory.Standard, VatRate = 19m };
 
     private static DateOnly Day(int day) => new(2026, 12, day);

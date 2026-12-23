@@ -76,7 +76,12 @@ internal static partial class FormRules
     public const string UnknownTax = "Bitte wähle eine Umsatzsteuer aus der Liste.";
     public const string InvalidPercent = "Gib einen Satz zwischen 0 und 100\u00A0% an (höchstens zwei Nachkommastellen).";
 
+    public const string CheckDate = "Bitte prüfe das Datum.";
+
     public static bool IsPercent(decimal value) => value is >= 0m and <= 100m && decimal.Round(value, 2) == value;
+
+    /// <summary>Aus „23.12.26“ macht der Browser das Jahr 26; auch ein Zahlendreher wie 2206 fällt hier auf.</summary>
+    public static bool IsPlausible(DateOnly date) => date.Year is >= ArchiveDocument.EarliestInvoiceYear and < 2100;
 
     public static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
@@ -706,7 +711,14 @@ public sealed class InvoiceForm
     public List<FieldError> Validate(bool smallBusiness)
     {
         var errors = new List<FieldError>();
-        void Add(string field, string message) => errors.Add(new FieldError(field, message));
+        // Unter einem Feld steht nur eine Meldung: die erste.
+        void Add(string field, string message)
+        {
+            if (errors.All(e => e.Field != field))
+            {
+                errors.Add(new FieldError(field, message));
+            }
+        }
 
         if (CustomerId is null && Kind != InvoiceKind.CreditNote)
         {
@@ -769,6 +781,22 @@ public sealed class InvoiceForm
 
     private void ValidateDates(bool optional, Action<string, string> add)
     {
+        foreach (var (field, date, isShown) in new[]
+                 {
+                     (nameof(IssueDate), IssueDate, true),
+                     (nameof(DueDate), DueDate, AsksForPayment),
+                     (nameof(PaidAt), PaidAt, IsPaid),
+                     (nameof(DeliveryDate), DeliveryDate, ServiceMode == ServiceDateMode.Date),
+                     (nameof(ServicePeriodStart), ServicePeriodStart, ServiceMode == ServiceDateMode.Period),
+                     (nameof(ServicePeriodEnd), ServicePeriodEnd, ServiceMode == ServiceDateMode.Period),
+                 })
+        {
+            if (isShown && date is { } day && !FormRules.IsPlausible(day))
+            {
+                add(field, FormRules.CheckDate);
+            }
+        }
+
         if (ServiceMode == ServiceDateMode.Date && DeliveryDate is null && !optional)
         {
             add(nameof(DeliveryDate), "Bitte gib das Leistungsdatum an.");
@@ -817,7 +845,7 @@ public sealed class InvoiceForm
             {
                 add(prefix + nameof(discount.Days), "Gib die Frist in Tagen an, z. B. 10.");
             }
-            else if (DueDate is { } due && IssueDate.AddDays(discount.Days) > due)
+            else if (DueDate is { } due && due.DayNumber - IssueDate.DayNumber < discount.Days)
             {
                 add(prefix + nameof(discount.Days), "Die Skontofrist endet nach der Fälligkeit.");
             }
@@ -866,12 +894,15 @@ public sealed class InvoiceForm
     /// <summary>Die Fälligkeit rückt mit, solange sie noch der Vorschlag aus dem Zahlungsziel ist.</summary>
     public void ChangeIssueDate(DateOnly date, int paymentDays)
     {
-        if (DueDate == IssueDate.AddDays(paymentDays))
+        if (DueDate == After(IssueDate))
         {
-            DueDate = date.AddDays(paymentDays);
+            DueDate = After(date);
         }
 
         IssueDate = date;
+
+        // Gerechnet wird schon beim Tippen, auch vom letzten Tag des Kalenders aus.
+        DateOnly After(DateOnly day) => DateOnly.FromDayNumber(Math.Min(day.DayNumber + paymentDays, DateOnly.MaxValue.DayNumber));
     }
 
     /// <summary>Darf offen bleiben, wann geleistet wurde?</summary>
@@ -1022,6 +1053,14 @@ public sealed class InvoiceLineForm
 
     internal void ValidateServiceDate(string prefix, bool optional, Action<string, string> add)
     {
+        foreach (var (field, date) in new[] { (nameof(ServicePeriodStart), ServicePeriodStart), (nameof(ServicePeriodEnd), ServicePeriodEnd) })
+        {
+            if (date is { } day && !FormRules.IsPlausible(day))
+            {
+                add(prefix + field, FormRules.CheckDate);
+            }
+        }
+
         if (ServicePeriodStart is null && (ServicePeriodEnd is not null || !optional))
         {
             add(prefix + nameof(ServicePeriodStart), "Bitte gib das Leistungsdatum an.");

@@ -77,7 +77,6 @@ public sealed class InvoiceService(IDbContextFactory<AppDbContext> dbFactory, Ar
 {
     internal const string Gone = "Diese Rechnung gibt es nicht mehr.";
     internal const string Locked = "Diese Rechnung ist gestellt und lässt sich nicht mehr ändern. Storniere sie, oder schreib eine Gutschrift dazu.";
-    private const string PaidInFuture = "Das Zahlungsdatum liegt in der Zukunft.";
     internal const string ChangedMeanwhile = "Dieser Entwurf wurde inzwischen geändert. Lade die Seite neu und trage deine Änderung noch einmal ein.";
 
     /// <summary>
@@ -350,10 +349,9 @@ public sealed class InvoiceService(IDbContextFactory<AppDbContext> dbFactory, Ar
                 }
             }
 
-            var today = Display.Today(time);
-            if (form.IsPaid && form.PaidAt > today && errors.All(e => e.Field != nameof(InvoiceForm.PaidAt)))
+            if (form.IsPaid && errors.All(e => e.Field != nameof(InvoiceForm.PaidAt)) && PaymentDateProblem(form.PaidAt) is { } paymentProblem)
             {
-                errors.Add(new FieldError(nameof(InvoiceForm.PaidAt), PaidInFuture));
+                errors.Add(new FieldError(nameof(InvoiceForm.PaidAt), paymentProblem));
             }
 
             if (form.Kind == InvoiceKind.Final && form.PartialInvoiceIds.Count > 0 && context.Customer is { } buyer)
@@ -369,10 +367,9 @@ public sealed class InvoiceService(IDbContextFactory<AppDbContext> dbFactory, Ar
                 // Abzusetzen sind nur vereinnahmte Teilentgelte (§ 14 Abs. 5 Satz 2 UStG).
                 foreach (var partial in context.Partials.Where(p => !p.Invoice.IsPaid))
                 {
-                    var paidAt = form.PartialsPaidAt.GetValueOrDefault(partial.Invoice.Id);
-                    if (paidAt is null || paidAt > today)
+                    if (PaymentDateProblem(form.PartialsPaidAt.GetValueOrDefault(partial.Invoice.Id)) is { } problem)
                     {
-                        errors.Add(new FieldError($"{nameof(InvoiceForm.PartialsPaidAt)}[{partial.Invoice.Id}]", paidAt is null ? "Bitte gib ein Datum ein." : PaidInFuture));
+                        errors.Add(new FieldError($"{nameof(InvoiceForm.PartialsPaidAt)}[{partial.Invoice.Id}]", problem));
                     }
                 }
             }
@@ -464,9 +461,9 @@ public sealed class InvoiceService(IDbContextFactory<AppDbContext> dbFactory, Ar
             return ServiceResult.Fail(ArchiveService.NotAllowed);
         }
 
-        if (paidAt > Display.Today(time))
+        if (paidAt is not null && PaymentDateProblem(paidAt) is { } problem)
         {
-            return ServiceResult.FailAt(nameof(Invoice.PaidAt), PaidInFuture);
+            return ServiceResult.FailAt(nameof(Invoice.PaidAt), problem);
         }
 
         await Gate.WaitAsync(cancellationToken);
@@ -493,6 +490,14 @@ public sealed class InvoiceService(IDbContextFactory<AppDbContext> dbFactory, Ar
             Gate.Release();
         }
     }
+
+    private string? PaymentDateProblem(DateOnly? paidAt) => paidAt switch
+    {
+        null => "Bitte gib ein Datum ein.",
+        { } day when day > Display.Today(time) => "Das Zahlungsdatum liegt in der Zukunft.",
+        { } day when !FormRules.IsPlausible(day) => FormRules.CheckDate,
+        _ => null,
+    };
 
     /// <summary>Alles, woraus die Datei entsteht – auch Logo und Beilagen, die nicht bei der Rechnung selbst stehen.</summary>
     public async Task<InvoiceDocument?> DocumentAsync(int id, CancellationToken cancellationToken = default)

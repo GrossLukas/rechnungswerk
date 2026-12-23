@@ -152,6 +152,21 @@ public sealed partial class OfficialInvoiceTests
         Assert.Contains("3 % bei Zahlung bis 23.04.2018", await RenderAsync(view), StringComparison.Ordinal);
     }
 
+    /// <summary>Hinter dem 31.12.9999 geht der Kalender nicht weiter. Ansehen lässt sich so eine Rechnung trotzdem.</summary>
+    [Theory]
+    [InlineData(2026, "2 % bei Zahlung innerhalb von 10 Tagen bis 10.01.2027")]
+    [InlineData(9999, "2 % bei Zahlung innerhalb von 10 Tagen")]
+    public async Task A_discount_period_may_run_past_the_calendar(int year, string expected)
+    {
+        var view = reader.Read(Sample(FullUbl)).View with
+        {
+            IssueDate = new DateOnly(year, 12, 31),
+            Payment = new PaymentView { DiscountTerms = [new DiscountTermView(10, 2m, null, IsPenalty: false)] },
+        };
+
+        Assert.Contains(expected, await RenderAsync(view), StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task Credit_notes_do_not_ask_for_a_payment()
     {

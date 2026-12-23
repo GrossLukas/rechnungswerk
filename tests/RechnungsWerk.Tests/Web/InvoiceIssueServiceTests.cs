@@ -500,6 +500,8 @@ public sealed class InvoiceIssueServiceTests
         form.Lines = [new InvoiceLineForm { Name = "Montage", UnitPrice = 1000m }];
 
         Assert.Equal("Bitte gib ein Datum ein.", (await scenario.Invoices.SaveAsync(form, Staff, Ct)).ErrorFor(field));
+        form.PartialsPaidAt[partial] = new DateOnly(26, 12, 22);
+        Assert.Equal("Bitte prüfe das Datum.", (await scenario.Invoices.SaveAsync(form, Staff, Ct)).ErrorFor(field));
         form.PartialsPaidAt[partial] = Today.AddDays(1);
         Assert.Equal("Das Zahlungsdatum liegt in der Zukunft.", (await scenario.Invoices.SaveAsync(form, Staff, Ct)).ErrorFor(field));
         Assert.Equal(InvoiceState.Open, (await scenario.RowAsync(partial)).State);

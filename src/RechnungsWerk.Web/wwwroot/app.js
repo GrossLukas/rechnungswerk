@@ -84,6 +84,24 @@ document.addEventListener('keydown', (event) => {
     }
 });
 
+// Wer „23.12.26“ tippt, meint 2026; der Browser macht daraus das Jahr 26. Ergänzt wird erst beim Verlassen des Felds: Vorher
+// kann es der Anfang einer vierstelligen Zahl sein.
+document.addEventListener('focusout', (event) => {
+    const field = event.target;
+    const [, year, day] = (field instanceof HTMLInputElement && field.type === 'date' && field.value.match(/^00(\d\d)(-.+)$/)) || [];
+    if (year) {
+        field.value = `${year < 50 ? 20 : 19}${year}${day}`;
+        field.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+});
+// Enter speichert, ohne dass jemand das Feld verlässt; Firefox kennt das getippte Jahr dann noch gar nicht. Also kurz hinaus und zurück.
+document.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' && event.target instanceof HTMLInputElement && event.target.type === 'date') {
+        event.target.blur();
+        event.target.focus();
+    }
+}, true);
+
 // Ablagefläche hervorheben, solange eine Datei darüber gezogen wird.
 const dropzoneOf = (event) => (event.target instanceof Element ? event.target.closest('.dropzone') : null);
 for (const type of ['dragenter', 'dragover']) {

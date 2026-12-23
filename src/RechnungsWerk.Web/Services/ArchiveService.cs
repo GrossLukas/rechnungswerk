@@ -119,7 +119,7 @@ public sealed class ArchiveDetailsForm : IValidatableObject
 
         if (InvoiceDate is { } date && (date.Year < ArchiveDocument.EarliestInvoiceYear || date.Year > DateTime.UtcNow.Year + 1))
         {
-            yield return new ValidationResult("Bitte prüfe das Datum.", [nameof(InvoiceDate)]);
+            yield return new ValidationResult(FormRules.CheckDate, [nameof(InvoiceDate)]);
         }
 
         if (GrossAmount is { } amount && (Math.Abs(amount) > 999_999_999.99m || decimal.Round(amount, 2) != amount))

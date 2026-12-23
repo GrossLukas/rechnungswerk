@@ -46,6 +46,7 @@ internal sealed class InstalledBrowser : IAsyncDisposable
                 field.value = option ? option.value : value;
                 field.dispatchEvent(new Event('input', { bubbles: true }));
                 field.dispatchEvent(new Event('change', { bubbles: true }));
+                field.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
                 return true;
             },
             click: text => { const button = probe.button(text); button?.click(); return !!button; },

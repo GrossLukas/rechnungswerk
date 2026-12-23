@@ -47,6 +47,10 @@ public sealed class FirstDayTests
         await browser.FillAsync("Menge", "10");
         await browser.FillAsync("Preis netto", "100,00");
         await browser.WaitForTextAsync("1.190,00");
+        // Mit zwei Ziffern getippt, wie auf Papier: Der Browser macht aus „27“ das Jahr 0027.
+        var due = DateOnly.FromDateTime(DateTime.Today).AddYears(1);
+        await browser.FillAsync("Fällig am", $"00{due:yy-MM-dd}");
+        await browser.WaitForAsync($"probe.field('Fällig am').value === '{due:yyyy-MM-dd}'", "das ganze Jahr");
         await browser.ClickAsync("Entwurf speichern");
         await browser.WaitForPathAsync("^\\/rechnungen\\/\\d+$");
         await browser.ClickAsync("Rechnung stellen");
@@ -57,6 +61,7 @@ public sealed class FirstDayTests
         await browser.WaitForAsync("!document.querySelector('main').innerText.includes('Amtlich geprüft ist die Rechnung nicht')", "die amtliche Prüfung");
         var invoice = await browser.LoadAsync("Herunterladen");
         AssertIsTheInvoice(invoice);
+        Assert.Equal(due, new EInvoiceReader().Read(invoice).View.DueDate);
 
         var file = Path.Combine(Path.GetTempPath(), $"rechnungswerk-{Guid.NewGuid():N}.pdf");
         await File.WriteAllBytesAsync(file, invoice, TestContext.Current.CancellationToken);

@@ -157,8 +157,8 @@ der XRechnung. Umlaute und Leerzeichen im Dateinamen ersetzt RechnungsWerk, weil
 ## Wer hat bezahlt?
 
 Die Liste zeigt, wo jede Rechnung steht: Entwurf, offen, überfällig, bezahlt, storniert. Darüber steht, wie viel insgesamt
-offen ist. Ist das Geld da, öffne die Rechnung und klick auf **Als bezahlt markieren**. Mit deinem Bankkonto ist
-RechnungsWerk nicht verbunden.
+offen ist. Ist das Geld da, öffne die Rechnung und klick auf **Als bezahlt markieren**. Kommt es in Raten, bleibt die
+Rechnung offen, bis alles da ist: Teilbeträge führt RechnungsWerk nicht. Mit deinem Bankkonto ist es nicht verbunden.
 
 ## Nummern
 
@@ -177,7 +177,8 @@ Vorsatz wird zum Jahr der Rechnung, aus `RE-{Jahr}-` und 12 wird also `RE-2027-0
 
 - Angebote, Lieferscheine, Mahnungen und Rechnungen, die sich von selbst wiederholen
 - Preise einschließlich Umsatzsteuer eingeben – kommt Steuer dazu, ist der Preis netto
-- andere Währungen als Euro und Steuersätze anderer Länder, etwa beim Versand an Privatleute in der EU (OSS)
+- andere Sprachen als Deutsch, andere Währungen als Euro und Steuersätze anderer Länder, etwa beim Versand an Privatleute
+  in der EU (OSS)
 - Durchschnittssätze der Landwirtschaft (§ 24 UStG), Reiseleistungen (§ 25 UStG), Dreiecksgeschäfte (§ 25b UStG) und
   Abrechnungen, die der Kunde schreibt (Gutschrift nach § 14 Abs. 2 UStG)
 - Kasse und Kassenbuch

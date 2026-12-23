@@ -316,6 +316,9 @@ public sealed class InvoiceServiceTests
         (draft.IssueDate, draft.PaidAt) = (InvoiceScenario.Today.AddDays(3), InvoiceScenario.Today.AddDays(1));
         Assert.Equal("Das Zahlungsdatum liegt in der Zukunft.", (await scenario.Invoices.SaveAsync(draft, ArchiveTestHost.Accountant, ct)).ErrorFor(nameof(InvoiceForm.PaidAt)));
 
+        var open = await scenario.IssuedAsync();
+        Assert.Equal("Bitte prüfe das Datum.", InvoiceScenario.Refused(await scenario.Invoices.SetPaidAsync(open, new DateOnly(26, 12, 22), ArchiveTestHost.Accountant, ct)));
+
         // Doch noch nicht bezahlt: Dann darf die Rechnung das auch nicht behaupten.
         draft.PaymentMethod = PaymentMethod.Transfer;
         var changed = InvoiceScenario.Succeed(await scenario.Invoices.SaveAsync(draft, ArchiveTestHost.Accountant, ct));
