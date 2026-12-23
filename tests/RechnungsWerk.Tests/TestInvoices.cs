@@ -171,7 +171,6 @@ internal static class TestInvoices
                 Seller = Seller() with { CreditorId = "DE98 ZZZ 09999999999" },
                 Buyer = business with { Iban = "DE89 3704 0044 0532 0130 00", MandateReference = "MANDAT-2026-17" },
             },
-            ["Barzahlung"] = plain with { PaymentMethod = PaymentMethod.Cash, DueDate = null },
             ["Kartenzahlung"] = plain with { PaymentMethod = PaymentMethod.Card, DueDate = null },
             ["Online bezahlt"] = plain with { PaymentMethod = PaymentMethod.Online, DueDate = null },
             ["Ohne Bankverbindung"] = plain with { Seller = Seller() with { Iban = null, Bic = null, BankName = null } },

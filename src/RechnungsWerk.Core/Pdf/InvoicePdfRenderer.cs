@@ -564,7 +564,6 @@ public sealed class InvoicePdfRenderer
         private string? PaymentRequest() => doc switch
         {
             _ when doc.Kind.IsCorrection() => null,
-            { PaymentMethod: PaymentMethod.Cash } => $"Den Betrag von {Money(calc.GrandTotal)} haben wir bar erhalten. Vielen Dank.",
             { PaymentMethod: PaymentMethod.Card } => $"Der Betrag von {Money(calc.GrandTotal)} wurde mit Karte bezahlt. Vielen Dank.",
             { PaymentMethod: PaymentMethod.Online } => $"Der Betrag von {Money(calc.GrandTotal)} wurde über einen Online-Zahlungsdienst bezahlt. Vielen Dank.",
             _ when calc.DuePayable < 0m => $"Es bleibt ein Guthaben von {Money(-calc.DuePayable)}. Wir erstatten es oder verrechnen es mit der nächsten Rechnung.",

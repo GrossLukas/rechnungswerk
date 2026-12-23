@@ -48,10 +48,11 @@ public enum PaymentMethod
     Transfer,
     DirectDebit,
 
-    /// <summary>Schon bezahlt: bar.</summary>
-    Cash,
-
     /// <summary>Schon bezahlt: mit Karte.</summary>
+/// <summary>
+/// Wie der Kunde bezahlt. „Bar“ fehlt mit Absicht: Ein Rechnungsprogramm, das Barzahlungen erfassen kann, ist ein
+/// Kassensystem und darf ohne technische Sicherheitseinrichtung nicht weitergegeben werden (§ 146a AO).
+/// </summary>
     Card,
 
     /// <summary>Schon bezahlt: über einen Online-Dienst wie PayPal.</summary>
@@ -96,13 +97,12 @@ public static class InvoiceKinds
     {
         PaymentMethod.Transfer => "Überweisung",
         PaymentMethod.DirectDebit => "SEPA-Lastschrift",
-        PaymentMethod.Cash => "Schon bar bezahlt",
         PaymentMethod.Card => "Schon mit Karte bezahlt",
         PaymentMethod.Online => "Schon online bezahlt, z. B. mit PayPal",
         _ => throw new ArgumentOutOfRangeException(nameof(method)),
     };
 
-    public static bool IsAlreadyPaid(this PaymentMethod method) => method is PaymentMethod.Cash or PaymentMethod.Card or PaymentMethod.Online;
+    public static bool IsAlreadyPaid(this PaymentMethod method) => method is PaymentMethod.Card or PaymentMethod.Online;
 }
 
 public static class VatCategories

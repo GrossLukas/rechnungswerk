@@ -119,7 +119,14 @@ zweimal hin.
 - **Überweisung** mit Fälligkeit ist voreingestellt.
 - **SEPA-Lastschrift** braucht deine Gläubiger-ID unter **Einstellungen → Firma** und beim Kunden IBAN und
   Mandatsreferenz. Den Einzug selbst machst du in deinem Bankprogramm.
-- **Bar, Karte, online bezahlt:** Die Rechnung gilt sofort als bezahlt und fragt nicht nach einer Fälligkeit.
+- **Karte, online bezahlt:** Die Rechnung gilt sofort als bezahlt und fragt nicht nach einer Fälligkeit.
+
+### Bar bezahlt?
+
+RechnungsWerk ist keine Kasse und erfasst mit Absicht keine Barzahlungen. Könnte es das, wäre es nach § 146a AO ein
+Kassensystem und bräuchte eine technische Sicherheitseinrichtung (TSE). Bekommst du für eine Rechnung Bargeld, quittiere
+es deinem Kunden und trag es in dein Kassenbuch oder deine Kasse ein. **Als bezahlt markieren** ersetzt das nicht:
+RechnungsWerk merkt sich dort nur das Datum, nicht die Art der Zahlung.
 
 ## Anhänge
 
@@ -148,7 +155,10 @@ Vorsatz wird zum Jahr der Rechnung, aus `RE-{Jahr}-` und 12 wird also `RE-2027-0
 ## Was RechnungsWerk nicht macht
 
 - Angebote, Lieferscheine, Mahnungen und Rechnungen, die sich von selbst wiederholen
-- Preise einschließlich Umsatzsteuer eingeben – alle Preise sind netto
-- andere Währungen als Euro
+- Preise einschließlich Umsatzsteuer eingeben – kommt Steuer dazu, ist der Preis netto
+- andere Währungen als Euro und Steuersätze anderer Länder, etwa beim Versand an Privatleute in der EU (OSS)
+- Durchschnittssätze der Landwirtschaft (§ 24 UStG), Reiseleistungen (§ 25 UStG), Dreiecksgeschäfte (§ 25b UStG) und
+  Abrechnungen, die der Kunde schreibt (Gutschrift nach § 14 Abs. 2 UStG)
+- Kasse und Kassenbuch
 - Buchführung, Umsatzsteuer-Voranmeldung und eine Schnittstelle zu DATEV; für die Steuerberatung gibt es den
   [Export aus dem Archiv](archiv.md#export)

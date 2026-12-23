@@ -44,7 +44,7 @@ Rechnungen unveränderbar archivieren, E-Rechnungen wie eingescannte Belege.
   Administrator). Einzelheiten und Grenzen: [Das Archiv](docs/archiv.md).
 
 Die erzeugten Dateien werden in den automatischen Tests mit dem KoSIT-Validator geprüft (siehe [Entwicklung](#entwicklung)).
-Angebote, Mahnungen, wiederkehrende Rechnungen und eine DATEV-Schnittstelle gibt es nicht.
+Angebote, Mahnungen, wiederkehrende Rechnungen, eine Kasse und eine DATEV-Schnittstelle gibt es nicht.
 
 <table>
   <tr>

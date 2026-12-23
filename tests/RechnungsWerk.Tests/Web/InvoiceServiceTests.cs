@@ -286,7 +286,7 @@ public sealed class InvoiceServiceTests
         using var scenario = await InvoiceScenario.CreateAsync();
         var ct = TestContext.Current.CancellationToken;
 
-        var id = await scenario.IssuedAsync(form => form.PaymentMethod = PaymentMethod.Cash);
+        var id = await scenario.IssuedAsync(form => form.PaymentMethod = PaymentMethod.Card);
 
         var row = await scenario.RowAsync(id);
         Assert.Equal((InvoiceState.Paid, 0m, 1190m), (row.State, row.OpenAmount, row.Amount));

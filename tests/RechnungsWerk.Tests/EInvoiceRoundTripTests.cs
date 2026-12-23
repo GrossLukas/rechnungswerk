@@ -169,7 +169,7 @@ public sealed class EInvoiceRoundTripTests
 
     [Theory]
     [InlineData("Behörde", true)]
-    [InlineData("Barzahlung", true)]
+    [InlineData("Kartenzahlung", true)]
     // Ein Storno fordert nichts und sagt deshalb nichts zur Zahlung – auch keine leere Überschrift.
     [InlineData("Storno", false)]
     public async Task The_payment_section_appears_only_with_something_in_it(string name, bool expected)

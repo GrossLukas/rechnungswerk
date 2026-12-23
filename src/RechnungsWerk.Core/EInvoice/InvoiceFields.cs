@@ -17,7 +17,6 @@ internal static class InvoiceFields
     {
         _ when document.Kind.IsCorrection() => new PaymentMeans("1", null),
         { PaymentMethod: PaymentMethod.DirectDebit } => new PaymentMeans("59", "SEPA-Lastschrift", DebitorIban: InvoiceXml.Compact(document.Buyer.Iban)),
-        { PaymentMethod: PaymentMethod.Cash } => new PaymentMeans("10", "Barzahlung"),
         { PaymentMethod: PaymentMethod.Card } => new PaymentMeans("1", "Kartenzahlung"),
         { PaymentMethod: PaymentMethod.Online } => new PaymentMeans("68", "Online-Zahlungsdienst"),
         _ when InvoiceXml.Compact(document.Seller.Iban) is { } iban => new PaymentMeans("58", "Überweisung", CreditorIban: iban),

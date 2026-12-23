@@ -104,6 +104,10 @@ Prüfsummen.
 **3.1 Programm.** RechnungsWerk, Version `[z. B. 1.2.0]`, betrieben als `[Windows-Programm auf <Rechner> / Docker auf
 <Server>]`. Quellcode und Beschreibung: <https://github.com/GrossLukas/rechnungswerk>.
 
+RechnungsWerk hat keine Kassenfunktion im Sinne des § 146a AO: Barzahlungen lassen sich darin weder erfassen noch
+abwickeln, auch nicht über eine Einstellung. Bareinnahmen hält `[Unternehmen]` in `[Kassenbuch / offene Ladenkasse mit
+Kassenbericht / Registrierkasse mit TSE]` fest.
+
 **3.2 Ablage.** Jede Datei wird unverändert im Datenordner `[Pfad]` abgelegt. Ihr Dateiname ist ihre
 SHA-256-Prüfsumme; die Datei ist schreibgeschützt. Die Angaben zum Beleg und das Protokoll stehen in einer
 SQLite-Datenbank im selben Ordner.

@@ -26,7 +26,7 @@ public sealed class InvoiceMailTests
     [InlineData("Storno", "Stornorechnung 2026-0815 von Muster Software GmbH", "Unsere Rechnung 2026-0711 vom 01.09.2026 ist damit vollständig aufgehoben.")]
     [InlineData("Gutschrift", "Rechnungskorrektur 2026-0815 von Muster Software GmbH", "über 35,59 € zu unserer Rechnung 2026-0711 vom 01.09.2026.")]
     [InlineData("Lastschrift", "Rechnung 2026-0815 von Muster Software GmbH", "Wir ziehen den Betrag am 17.11.2026 per SEPA-Lastschrift ein.")]
-    [InlineData("Barzahlung", "Rechnung 2026-0815 von Muster Software GmbH", "über 1.219,56 €.\nEs ist nichts mehr zu zahlen.")]
+    [InlineData("Kartenzahlung", "Rechnung 2026-0815 von Muster Software GmbH", "über 1.219,56 €.\nEs ist nichts mehr zu zahlen.")]
     [InlineData("Schlussrechnung mit Guthaben", "Rechnung 2026-0815 von Muster Software GmbH", "Es ist nichts mehr zu zahlen.")]
     public void Without_a_transfer_to_ask_for_the_text_says_what_applies_instead(string name, string subject, string sentence)
     {

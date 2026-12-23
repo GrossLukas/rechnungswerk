@@ -103,8 +103,24 @@ public sealed class BusinessCaseTests
         Assert.Equal(-original.GrandTotal, mirrored.GrandTotal);
     }
 
+    /// <summary>
+    /// Ein Rechnungsprogramm, das Barzahlungen erfassen kann, ist ein Kassensystem: Es braucht eine technische
+    /// Sicherheitseinrichtung und darf ohne sie weder beworben noch weitergegeben werden (§ 146a AO, AEAO zu § 146a Nr. 1.2).
+    /// </summary>
+    [Fact]
+    public void No_payment_method_records_cash()
+    {
+        var plain = TestInvoices.BusinessCases["Kartenzahlung"];
+
+        Assert.All(Enum.GetValues<PaymentMethod>(), method =>
+        {
+            var document = plain with { PaymentMethod = method };
+            Assert.NotEqual("10", InvoiceFields.Payment(document).Code);
+            Assert.DoesNotMatch("(?i)\\bbar", $"{method.Label()} {InvoiceFields.Payment(document).Label}");
+        });
+    }
+
     [Theory]
-    [InlineData("Barzahlung")]
     [InlineData("Kartenzahlung")]
     [InlineData("Online bezahlt")]
     public void Paid_invoice_leaves_nothing_to_pay(string name)
