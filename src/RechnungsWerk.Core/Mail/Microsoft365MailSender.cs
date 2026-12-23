@@ -40,7 +40,8 @@ public sealed class Microsoft365MailSender(HttpClient http, ILogger<Microsoft365
         await message.WriteToAsync(buffer, cancellationToken).ConfigureAwait(false);
 
         var token = await SignInAsync(settings, cancellationToken).ConfigureAwait(false);
-        using var request = new HttpRequestMessage(HttpMethod.Post, $"https://{GraphHost}/v1.0/users/{Uri.EscapeDataString(settings.MailboxOrSender)}/sendMail");
+        var mailbox = Uri.EscapeDataString(EmailAddresses.Ascii(settings.MailboxOrSender));
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"https://{GraphHost}/v1.0/users/{mailbox}/sendMail");
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         request.Content = new StringContent(Convert.ToBase64String(buffer.GetBuffer(), 0, (int)buffer.Length), Encoding.ASCII, new MediaTypeHeaderValue("text/plain"));
 

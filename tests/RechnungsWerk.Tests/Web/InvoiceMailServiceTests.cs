@@ -291,16 +291,36 @@ public sealed class InvoiceMailServiceTests
         Assert.Empty(smtp.Messages);
     }
 
-    [Fact]
-    public async Task Invalid_recipient_is_rejected_before_anything_is_sent()
+    [Theory]
+    [InlineData("keine-adresse")]
+    [InlineData("einkauf@musterhausen,example")]
+    [InlineData("frau muster@musterhausen.example")]
+    [InlineData("einkauf@musterhausen.example;")]
+    public async Task A_mistyped_recipient_is_noticed_before_the_invoice_is_issued(string recipient)
     {
         using var database = new ArchiveTestHost(new DateTimeOffset(2026, 11, 3, 9, 0, 0, TimeSpan.Zero));
         var (_, invoiceId) = await ArrangeAsync(database, FakeSmtpServer.FreePort(), TestContext.Current.CancellationToken);
 
-        var result = await SendAsync(database, invoiceId, EInvoiceFormat.XRechnungUbl, "keine-adresse");
+        var result = await SendAsync(database, invoiceId, EInvoiceFormat.XRechnungUbl, recipient);
 
         Assert.False(result.Succeeded);
-        Assert.Contains("Empfängeradresse", result.Errors[0]);
+        Assert.Contains("Empfängeradresse", result.ErrorFor(InvoiceMailService.RecipientField));
+        Assert.False((await database.Get<InvoiceService>().GetAsync(invoiceId, TestContext.Current.CancellationToken))!.IsLocked);
+    }
+
+    [Fact]
+    public async Task An_address_with_an_umlaut_domain_reaches_the_server_in_its_ascii_form_and_stays_readable()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var smtp = new FakeSmtpServer();
+        using var database = new ArchiveTestHost(new DateTimeOffset(2026, 11, 3, 9, 0, 0, TimeSpan.Zero));
+        var (_, invoiceId) = await ArrangeAsync(database, smtp.Port, ct);
+
+        var result = await SendAsync(database, invoiceId, EInvoiceFormat.ZugferdPdf, "einkauf@xn--mller-bau-q9a.example");
+
+        Assert.True(result.Succeeded, string.Join(", ", result.Errors));
+        Assert.Contains("RCPT TO:<einkauf@xn--mller-bau-q9a.example>", Assert.Single(smtp.Messages).Envelope);
+        Assert.Equal("einkauf@müller-bau.example", (await database.Get<InvoiceService>().GetAsync(invoiceId, ct))!.SentTo);
     }
 
     /// <summary>Sendet, was die Seite zeigt: einen Entwurf – oder eine schon gestellte Rechnung noch einmal.</summary>

@@ -19,6 +19,12 @@ public sealed class ServicePermissionTests
 
     private static readonly Actor[] WithoutWriteAccess = [ArchiveTestHost.Reader, Actor.Nobody];
 
+    private static CompanyForm Company() => new()
+    {
+        Name = "Muster Software GmbH", Street = "Hafenstraße 1", PostalCode = "20095", City = "Hamburg", VatId = "DE123456789",
+        ContactName = "Erika Mustermann", Phone = "+49 40 1234567", Email = "rechnung@muster.example",
+    };
+
     [Fact]
     public async Task Invoices_customers_and_articles_are_written_only_by_staff()
     {
@@ -54,7 +60,7 @@ public sealed class ServicePermissionTests
         using var host = new ArchiveTestHost();
         var companies = host.Get<CompanyService>();
         var smtp = host.Get<SmtpSettingsService>();
-        var company = new CompanyForm { Name = "Muster Software GmbH", Street = "Hafenstraße 1", PostalCode = "20095", City = "Hamburg" };
+        var company = Company();
         var server = new SmtpForm { Host = "smtp.example.org", Port = 587, SenderName = "Muster", SenderEmail = "rechnung@muster.example" };
 
         foreach (var actor in new[] { ArchiveTestHost.Accountant, ArchiveTestHost.Reader, Actor.Nobody })
@@ -80,6 +86,33 @@ public sealed class ServicePermissionTests
 
         Assert.True((await companies.SaveAsync(company, ArchiveTestHost.Admin, Ct)).Succeeded);
         Assert.True((await smtp.SaveAsync(server, ArchiveTestHost.Admin, Ct)).Succeeded);
+    }
+
+    /// <summary>Die Seiten prüfen vor dem Absenden. Was trotzdem ankommt, speichert auch der Dienst nicht ungeprüft.</summary>
+    [Fact]
+    public async Task What_the_form_would_refuse_is_not_stored_by_the_service_either()
+    {
+        using var host = new ArchiveTestHost();
+        var company = Company();
+        company.VatId = null;
+        var customer = new CustomerForm { Name = "Stadt Musterhausen", Street = "Rathausplatz 1", PostalCode = "20095", City = "Hamburg", Email = "info@stadt,example" };
+        var server = new SmtpForm { Host = "", SenderName = "Muster", SenderEmail = "rechnung@muster.example" };
+
+        var results = new[]
+        {
+            await host.Get<CompanyService>().SaveAsync(company, ArchiveTestHost.Admin, Ct),
+            await new CustomerService(host.DbFactory, host.Clock).SaveAsync(null, customer, ArchiveTestHost.Accountant, Ct),
+            await new ArticleService(host.DbFactory, host.Clock).SaveAsync(null, new ArticleForm { Name = "", UnitPrice = 95m }, ArchiveTestHost.Accountant, Ct),
+            await host.Get<SmtpSettingsService>().SaveAsync(server, ArchiveTestHost.Admin, Ct),
+        };
+
+        Assert.All(results, result => Assert.False(result.Succeeded));
+        Assert.NotNull(results[0].ErrorFor(nameof(CompanyForm.VatId)));
+        Assert.NotNull(results[1].ErrorFor(nameof(CustomerForm.Email)));
+        Assert.NotNull(results[2].ErrorFor(nameof(ArticleForm.Name)));
+        Assert.NotNull(results[3].ErrorFor(nameof(SmtpForm.Host)));
+        await using var db = host.CreateDb();
+        Assert.Equal(0, await db.CompanyProfiles.CountAsync(Ct) + await db.Customers.CountAsync(Ct) + await db.Articles.CountAsync(Ct) + await db.SmtpSettings.CountAsync(Ct));
     }
 
     [Fact]
@@ -130,7 +163,7 @@ public sealed class ServicePermissionTests
         using var host = new ArchiveTestHost(new DateTimeOffset(2026, 12, 22, 9, 0, 0, TimeSpan.Zero));
         var invoices = host.Get<InvoiceService>();
         var companies = host.Get<CompanyService>();
-        var company = new CompanyForm { Name = "Muster Software GmbH", Street = "Hafenstraße 1", PostalCode = "20095", City = "Hamburg" };
+        var company = Company();
         Assert.True((await companies.SaveAsync(company, ArchiveTestHost.Admin, Ct)).Succeeded);
         Assert.Null(await invoices.NumberToCheckAfterRestoreAsync(Ct));
 

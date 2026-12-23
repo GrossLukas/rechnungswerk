@@ -194,6 +194,11 @@ internal static class TestInvoices
                 RetentionNotice = true,
                 Note = "Vielen Dank für den Auftrag.",
             },
+            ["Umlaut-Domain"] = plain with
+            {
+                Seller = Seller() with { Email = "rechnung@müller-söhne.example" },
+                Buyer = business with { Email = "einkauf@straßenbau-köln.example" },
+            },
             ["Kleinunternehmer mit Lieferantennummer"] = plain with { Seller = Seller(smallBusiness: true), Buyer = business with { SupplierNumber = "70012345" } },
             ["Anhänge"] = plain with
             {

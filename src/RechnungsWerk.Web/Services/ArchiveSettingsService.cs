@@ -2,6 +2,7 @@ using System.ComponentModel.DataAnnotations;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using RechnungsWerk.Core.Archive;
+using RechnungsWerk.Core.Mail;
 using RechnungsWerk.Web.Data;
 using RechnungsWerk.Web.Infrastructure;
 
@@ -23,8 +24,8 @@ public sealed class ArchiveSettingsForm
     [Display(Name = "Eingangsordner"), StringLength(500, ErrorMessage = FormRules.TooLong)]
     public string? WatchFolder { get; set; }
 
-    [Display(Name = "Siegel an"), EmailAddress(ErrorMessage = FormRules.InvalidEmail), StringLength(254, ErrorMessage = FormRules.TooLong)]
-    public string? SealRecipient { get; set; }
+    [Display(Name = "Siegel an"), MailAddress, StringLength(254, ErrorMessage = FormRules.TooLong)]
+    public string? SealRecipient { get; set => field = EmailAddresses.Readable(value); }
 
     /// <summary>
     /// Nur nötig, wenn sich Sicherungs- oder Eingangsordner ändern: Mit einer gekaperten Sitzung allein soll niemand die

@@ -90,16 +90,8 @@ internal sealed class ArchiveTestHost : IDisposable
         services.AddDbContextFactory<AppDbContext>(o => o.UseSqlite(Paths.ConnectionString).StrictQueries());
         services.AddScoped(sp => sp.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContext());
         services.AddSingleton<IDataProtectionProvider>(new EphemeralDataProtectionProvider());
-        services.AddIdentityCore<AppUser>(o =>
-            {
-                o.User.RequireUniqueEmail = true;
-                o.Password.RequiredLength = 12;
-                o.Password.RequiredUniqueChars = 5;
-                o.Password.RequireDigit = true;
-                o.Password.RequireLowercase = true;
-                o.Password.RequireUppercase = false;
-                o.Password.RequireNonAlphanumeric = false;
-            })
+        services.AddSingleton<ILookupNormalizer, AccountRules>();
+        services.AddIdentityCore<AppUser>(AccountRules.Apply)
             .AddEntityFrameworkStores<AppDbContext>()
             .AddDefaultTokenProviders()
             .AddErrorDescriber<GermanIdentityErrorDescriber>();

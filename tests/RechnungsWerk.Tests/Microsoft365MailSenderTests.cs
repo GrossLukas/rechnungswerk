@@ -28,6 +28,16 @@ public sealed class Microsoft365MailSenderTests
         new("einkauf@kunde.example", "Kim Muster", "Rechnung RE-1 über 95,00 €", "Guten Tag,\n\nanbei die Rechnung.", [new MailAttachment("RE-1.pdf", "application/pdf", File)]);
 
     [Fact]
+    public async Task Microsoft_gets_an_umlaut_domain_in_its_ascii_form()
+    {
+        using var microsoft = new FakeMicrosoft();
+
+        await microsoft.Sender().SendAsync(Settings with { SenderEmail = "rechnung@müller-bau.example" }, Mail(), TestContext.Current.CancellationToken);
+
+        Assert.Equal("POST https://graph.microsoft.com/v1.0/users/rechnung%40xn--mller-bau-q9a.example/sendMail", microsoft.Requests[1].Line);
+    }
+
+    [Fact]
     public async Task The_mail_goes_out_as_the_app_with_exactly_the_attached_file()
     {
         var ct = TestContext.Current.CancellationToken;

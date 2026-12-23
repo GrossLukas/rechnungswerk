@@ -769,6 +769,44 @@ public sealed class UserServiceTests
         Assert.Equal("erika@example.org · Buchhaltung", JournalText.Details(entry));
     }
 
+    /// <summary>Je nach Browser kommt dieselbe Adresse als „müller“ oder als „xn--…“ an. Beides ist dasselbe Konto.</summary>
+    [Fact]
+    public async Task An_account_with_an_umlaut_domain_is_found_in_both_spellings()
+    {
+        using var host = new ArchiveTestHost();
+        const string readable = "erika@müller-bau.example";
+        const string ascii = "erika@xn--mller-bau-q9a.example";
+
+        var created = await host.Users.CreateAsync(Form(readable, UserRole.Admin), ArchiveTestHost.Admin, Ct);
+        Assert.True(created.Succeeded, string.Join(", ", created.Errors));
+        Assert.NotNull((await host.Users.CreateAsync(Form(ascii), ArchiveTestHost.Admin, Ct)).ErrorFor(nameof(UserForm.Email)));
+
+        var user = (await host.Users.ListAsync(Ct)).Single(u => u.DisplayName == "Erika Mustermann");
+        Assert.Equal(readable, user.Email);
+        var confirmation = host.Get<PasswordConfirmation>();
+        Assert.Null(await confirmation.CheckAsync(new Actor(readable, UserRole.Admin), ArchiveTestHost.Password, "fehlt"));
+        Assert.Null(await confirmation.CheckAsync(new Actor(ascii, UserRole.Admin), ArchiveTestHost.Password, "fehlt"));
+        await using var db = host.CreateDb();
+        Assert.True(await ArchiveService.IsStillAdminAsync(db, new Actor(readable, UserRole.Admin), Ct));
+        Assert.True((await host.Users.ResetAdminAsync(ascii, Ct)).Ok);
+    }
+
+    /// <summary>Konten aus Version 1.1, die der Browser so angelegt hat: Den Namen zu ändern ist keine neue Adresse.</summary>
+    [Fact]
+    public async Task An_older_account_with_an_ascii_domain_keeps_working()
+    {
+        using var host = new ArchiveTestHost();
+        var id = host.AddUser(new Actor("alt@xn--mller-bau-q9a.example", UserRole.Accountant)).Id;
+
+        var form = UserForm.From((await host.Users.GetAsync(id, Ct))!);
+        Assert.Equal("alt@müller-bau.example", form.Email);
+        form.DisplayName = "Alte Hasen";
+        var renamed = await host.Users.UpdateAsync(id, form, ArchiveTestHost.Admin, Ct);
+
+        Assert.True(renamed.Succeeded, string.Join(", ", renamed.Errors));
+        Assert.Null(await host.Get<PasswordConfirmation>().CheckAsync(new Actor("alt@müller-bau.example", UserRole.Accountant), ArchiveTestHost.Password, "fehlt"));
+    }
+
     [Fact]
     public async Task Only_administrators_manage_accounts_and_bad_input_changes_nothing()
     {

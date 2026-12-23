@@ -196,20 +196,8 @@ try
         })
         .AddIdentityCookies();
     builder.Services.AddAuthorization();
-    builder.Services.AddIdentityCore<AppUser>(options =>
-        {
-            options.User.RequireUniqueEmail = true;
-            options.SignIn.RequireConfirmedAccount = false;
-            options.Password.RequiredLength = 12;
-            options.Password.RequiredUniqueChars = 5;
-            options.Password.RequireDigit = true;
-            options.Password.RequireLowercase = true;
-            options.Password.RequireUppercase = false;
-            options.Password.RequireNonAlphanumeric = false;
-            options.Lockout.AllowedForNewUsers = true;
-            options.Lockout.MaxFailedAccessAttempts = 5;
-            options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(15);
-        })
+    builder.Services.AddSingleton<ILookupNormalizer, AccountRules>();
+    builder.Services.AddIdentityCore<AppUser>(AccountRules.Apply)
         .AddEntityFrameworkStores<AppDbContext>()
         .AddSignInManager<AppSignInManager>()
         .AddClaimsPrincipalFactory<AppUserClaimsPrincipalFactory>()

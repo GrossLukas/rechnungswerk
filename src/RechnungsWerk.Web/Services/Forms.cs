@@ -46,6 +46,16 @@ public sealed record ServiceResult(bool Succeeded, IReadOnlyList<FieldError> Pro
     public static ServiceResult FailAt(string field, string message) => new(false, [new FieldError(field, message)]);
 }
 
+/// <summary>
+/// Eine E-Mail-Adresse – oder nichts. <see cref="EmailAddressAttribute"/> lehnt auch das geleerte Feld ab (der Browser liefert
+/// dafür ""), und eine Adresse ließe sich nie wieder entfernen. Ob eine da sein muss, sagt <see cref="RequiredAttribute"/>.
+/// </summary>
+[AttributeUsage(AttributeTargets.Property)]
+internal sealed class MailAddressAttribute() : ValidationAttribute(FormRules.InvalidEmail)
+{
+    public override bool IsValid(object? value) => value is not string text || string.IsNullOrWhiteSpace(text) || EmailAddresses.IsValid(text.Trim());
+}
+
 internal static partial class FormRules
 {
     public const string Required = "Bitte fülle „{0}“ aus.";
@@ -104,8 +114,8 @@ public sealed class CompanyForm : IValidatableObject
     [Display(Name = "Telefon"), Required(ErrorMessage = FormRules.Required), StringLength(50, ErrorMessage = FormRules.TooLong)]
     public string Phone { get; set; } = "";
 
-    [Display(Name = "E-Mail"), Required(ErrorMessage = FormRules.Required), EmailAddress(ErrorMessage = FormRules.InvalidEmail), StringLength(254, ErrorMessage = FormRules.TooLong)]
-    public string Email { get; set; } = "";
+    [Display(Name = "E-Mail"), Required(ErrorMessage = FormRules.Required), MailAddress, StringLength(254, ErrorMessage = FormRules.TooLong)]
+    public string Email { get; set => field = EmailAddresses.Readable(value); } = "";
 
     [Display(Name = "IBAN"), StringLength(42, ErrorMessage = FormRules.TooLong)]
     public string? Iban { get; set; }
@@ -271,8 +281,8 @@ public sealed record CustomerForm : IValidatableObject
     [Display(Name = "Ansprechperson"), StringLength(200, ErrorMessage = FormRules.TooLong)]
     public string? ContactName { get; set; }
 
-    [Display(Name = "E-Mail"), EmailAddress(ErrorMessage = FormRules.InvalidEmail), StringLength(254, ErrorMessage = FormRules.TooLong)]
-    public string? Email { get; set; }
+    [Display(Name = "E-Mail"), MailAddress, StringLength(254, ErrorMessage = FormRules.TooLong)]
+    public string? Email { get; set => field = EmailAddresses.Readable(value); }
 
     [Display(Name = "Leitweg-ID"), StringLength(46, ErrorMessage = FormRules.TooLong)]
     public string? LeitwegId { get; set; }
@@ -932,14 +942,14 @@ public sealed partial class SmtpForm : IValidatableObject
     [Display(Name = "Geheimer Schlüssel"), StringLength(500, ErrorMessage = FormRules.TooLong)]
     public string? NewClientSecret { get; set; }
 
-    [Display(Name = "Postfach"), EmailAddress(ErrorMessage = FormRules.InvalidEmail), StringLength(254, ErrorMessage = FormRules.TooLong)]
-    public string? Mailbox { get; set; }
+    [Display(Name = "Postfach"), MailAddress, StringLength(254, ErrorMessage = FormRules.TooLong)]
+    public string? Mailbox { get; set => field = EmailAddresses.Readable(value); }
 
     [Display(Name = "Absendername"), Required(ErrorMessage = FormRules.Required), StringLength(200, ErrorMessage = FormRules.TooLong)]
     public string SenderName { get; set; } = "";
 
-    [Display(Name = "Absenderadresse"), Required(ErrorMessage = FormRules.Required), EmailAddress(ErrorMessage = FormRules.InvalidEmail), StringLength(254, ErrorMessage = FormRules.TooLong)]
-    public string SenderEmail { get; set; } = "";
+    [Display(Name = "Absenderadresse"), Required(ErrorMessage = FormRules.Required), MailAddress, StringLength(254, ErrorMessage = FormRules.TooLong)]
+    public string SenderEmail { get; set => field = EmailAddresses.Readable(value); } = "";
 
     [Display(Name = "Betreff"), Required(ErrorMessage = FormRules.Required), StringLength(300, ErrorMessage = FormRules.TooLong)]
     public string SubjectTemplate { get; set; } = MailTemplate.DefaultSubject;

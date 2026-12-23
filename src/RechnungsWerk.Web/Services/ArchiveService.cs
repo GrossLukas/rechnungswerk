@@ -1318,8 +1318,8 @@ public sealed class ArchiveService(
             return true;
         }
 
-        var normalized = actor.Name.ToUpperInvariant();
-        return await db.Users.AsNoTracking().AnyAsync(u => u.NormalizedUserName == normalized && u.IsActive && u.Role == UserRole.Admin, cancellationToken);
+        var key = AccountRules.Key(actor.Name);
+        return await db.Users.AsNoTracking().AnyAsync(u => u.NormalizedUserName == key && u.IsActive && u.Role == UserRole.Admin, cancellationToken);
     }
 
     /// <summary>

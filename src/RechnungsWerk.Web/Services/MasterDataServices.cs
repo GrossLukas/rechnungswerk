@@ -93,6 +93,11 @@ public sealed class CompanyService(IDbContextFactory<AppDbContext> dbFactory, Ar
             return ServiceResult.Fail(ArchiveService.NotAllowed);
         }
 
+        if (ModelCheck.Validate(form) is { Count: > 0 } problems)
+        {
+            return ServiceResult.Fail(problems);
+        }
+
         var profile = await db.CompanyProfiles.FirstOrDefaultAsync(p => p.Id == CompanyProfile.SingletonId, cancellationToken);
         if (form.LoadedVersion is { } loaded && loaded != profile?.UpdatedAt)
         {
@@ -184,6 +189,11 @@ public sealed class CustomerService(IDbContextFactory<AppDbContext> dbFactory, T
         if (!actor.CanWrite)
         {
             return ServiceResult.Fail(ArchiveService.NotAllowed);
+        }
+
+        if (ModelCheck.Validate(form) is { Count: > 0 } problems)
+        {
+            return ServiceResult.Fail(problems);
         }
 
         await InvoiceService.Gate.WaitAsync(cancellationToken);
@@ -292,6 +302,11 @@ public sealed class ArticleService(IDbContextFactory<AppDbContext> dbFactory, Ti
         if (!actor.CanWrite)
         {
             return ServiceResult.Fail(ArchiveService.NotAllowed);
+        }
+
+        if (ModelCheck.Validate(form) is { Count: > 0 } problems)
+        {
+            return ServiceResult.Fail(problems);
         }
 
         await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);

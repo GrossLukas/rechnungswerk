@@ -1,6 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using RechnungsWerk.Core.Mail;
 using RechnungsWerk.Web.Data;
 using RechnungsWerk.Web.Infrastructure;
 
@@ -14,8 +15,8 @@ public sealed class UserForm
     [Display(Name = "Name"), Required(ErrorMessage = FormRules.Required), StringLength(200, ErrorMessage = FormRules.TooLong)]
     public string DisplayName { get; set; } = "";
 
-    [Display(Name = "E-Mail"), Required(ErrorMessage = FormRules.Required), EmailAddress(ErrorMessage = FormRules.InvalidEmail), StringLength(254, ErrorMessage = FormRules.TooLong)]
-    public string Email { get; set; } = "";
+    [Display(Name = "E-Mail"), Required(ErrorMessage = FormRules.Required), MailAddress, StringLength(254, ErrorMessage = FormRules.TooLong)]
+    public string Email { get; set => field = EmailAddresses.Readable(value); } = "";
 
     public UserRole Role { get; set; } = UserRole.Accountant;
 
@@ -34,8 +35,11 @@ public sealed class UserForm
 
     /// <summary>Ändert das Formular, wer sich womit anmelden kann und was das Konto darf?</summary>
     public bool ChangesAccess(AppUser user) =>
-        !string.Equals(user.Email, Email.Trim(), StringComparison.OrdinalIgnoreCase) || user.Role != Role || user.IsActive != IsActive
+        !HasSameEmail(user) || user.Role != Role || user.IsActive != IsActive
         || !string.IsNullOrEmpty(NewPassword);
+
+    /// <summary>Groß oder klein, „müller“ oder „xn--…“: Eine andere Schreibweise ist keine andere Adresse.</summary>
+    internal bool HasSameEmail(AppUser user) => string.Equals(EmailAddresses.Readable(user.Email), Email, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Hat jemand das Konto geändert, seit dieses Formular geladen wurde?</summary>
     public bool IsOutdated(AppUser user) => loaded is { } before && before != StateOf(user);
@@ -231,7 +235,7 @@ public sealed class UserService(
             var changes = new Dictionary<string, object?[]>();
             var email = form.Email.Trim();
             var name = form.DisplayName.Trim();
-            if (!string.Equals(user.Email, email, StringComparison.OrdinalIgnoreCase))
+            if (!form.HasSameEmail(user))
             {
                 if (await users.FindByEmailAsync(email) is not null)
                 {

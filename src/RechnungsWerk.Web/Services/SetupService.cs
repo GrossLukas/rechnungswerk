@@ -1,6 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using RechnungsWerk.Core.Mail;
 using RechnungsWerk.Web.Data;
 using RechnungsWerk.Web.Infrastructure;
 
@@ -11,8 +12,8 @@ public sealed class SetupForm
     [Display(Name = "Einrichtungscode"), Required(ErrorMessage = FormRules.Required)]
     public string SetupCode { get; set; } = "";
 
-    [Display(Name = "E-Mail-Adresse"), Required(ErrorMessage = FormRules.Required), EmailAddress(ErrorMessage = FormRules.InvalidEmail), StringLength(254, ErrorMessage = FormRules.TooLong)]
-    public string Email { get; set; } = "";
+    [Display(Name = "E-Mail-Adresse"), Required(ErrorMessage = FormRules.Required), MailAddress, StringLength(254, ErrorMessage = FormRules.TooLong)]
+    public string Email { get; set => field = EmailAddresses.Readable(value); } = "";
 
     [Display(Name = "Passwort"), Required(ErrorMessage = FormRules.Required), StringLength(200, ErrorMessage = FormRules.TooLong)]
     public string Password { get; set; } = "";
@@ -55,7 +56,12 @@ public sealed class SetupService(
 
             // Erst das Firmenprofil (beliebig oft wiederholbar), dann das Konto – so bleibt nie ein Konto ohne Profil zurück.
             // Noch gibt es kein Konto: Berechtigt ist, wer den Einrichtungscode kennt.
-            await companies.SaveAsync(form.Company, Actor.System, cancellationToken);
+            var company = await companies.SaveAsync(form.Company, Actor.System, cancellationToken);
+            if (!company.Succeeded)
+            {
+                // Ohne Feldbezug: Die Firmenangaben prüft die Seite selbst. Was hier noch scheitert, zeigte sie sonst nicht an.
+                return ServiceResult.Fail(company.Errors);
+            }
 
             var email = form.Email.Trim();
             var user = new AppUser

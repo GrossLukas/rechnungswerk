@@ -1,4 +1,3 @@
-using System.ComponentModel.DataAnnotations;
 using System.Security.Cryptography;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
@@ -63,6 +62,11 @@ public sealed class SmtpSettingsService(IDbContextFactory<AppDbContext> dbFactor
         if (!await ArchiveService.IsStillAdminAsync(db, actor, cancellationToken))
         {
             return ServiceResult.Fail(ArchiveService.NotAllowed);
+        }
+
+        if (ModelCheck.Validate(form) is { Count: > 0 } problems)
+        {
+            return ServiceResult.Fail(problems);
         }
 
         var settings = await db.SmtpSettings.FirstOrDefaultAsync(s => s.Id == SmtpSettings.SingletonId, cancellationToken);
@@ -318,8 +322,6 @@ public sealed class InvoiceMailService(
     public const string SubjectField = "Subject";
     public const string BodyField = "Body";
 
-    private static readonly EmailAddressAttribute EmailCheck = new();
-
     /// <summary>Vorschlag für Betreff und Text, oder <c>null</c>, solange kein Versand eingerichtet ist.</summary>
     public async Task<MailText?> SuggestAsync(Invoice invoice, CancellationToken cancellationToken = default) =>
         await smtpSettings.LoadAsync(cancellationToken) is { } settings
@@ -347,8 +349,8 @@ public sealed class InvoiceMailService(
             return ServiceResult.Fail(ArchiveService.NotAllowed);
         }
 
-        var to = recipient?.Trim();
-        if (string.IsNullOrEmpty(to) || !EmailCheck.IsValid(to))
+        var to = EmailAddresses.Readable(recipient);
+        if (!EmailAddresses.IsValid(to))
         {
             return ServiceResult.FailAt(RecipientField, "Bitte gib eine gültige Empfängeradresse ein.");
         }
@@ -461,8 +463,8 @@ public sealed class InvoiceMailService(
             return problem;
         }
 
-        var to = recipient?.Trim();
-        if (string.IsNullOrEmpty(to) || !EmailCheck.IsValid(to))
+        var to = EmailAddresses.Readable(recipient);
+        if (!EmailAddresses.IsValid(to))
         {
             return ServiceResult.FailAt(RecipientField, "Bitte gib eine gültige Adresse ein.");
         }
