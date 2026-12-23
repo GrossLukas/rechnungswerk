@@ -138,8 +138,42 @@ Die Einstellungen kommen aus Umgebungsvariablen (oder `appsettings.json`):
 ### HTTPS
 
 RechnungsWerk selbst spricht nur HTTP, und Compose gibt Port 8080 nur lokal frei (`127.0.0.1:8080`). Für den Zugriff
-von anderen Geräten gehört ein Reverse Proxy mit HTTPS davor (z. B. Caddy, Traefik oder nginx). Setze dann
-`ASPNETCORE_FORWARDEDHEADERS_ENABLED=true`.
+von anderen Geräten gehört ein Reverse Proxy mit HTTPS davor. Mit [Caddy](https://caddyserver.com) genügt diese
+`docker-compose.override.yml` neben der `docker-compose.yml`:
+
+```yaml
+services:
+  web:
+    environment:
+      ASPNETCORE_FORWARDEDHEADERS_ENABLED: "true"
+
+  proxy:
+    image: caddy:2
+    restart: unless-stopped
+    command: caddy reverse-proxy --from rechnungen.example.org --to web:8080
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - caddy-data:/data
+    networks:
+      - frontend
+
+volumes:
+  caddy-data:
+```
+
+Trag statt `rechnungen.example.org` den Namen ein, unter dem die anderen Geräte den Server erreichen, und starte mit
+`docker compose up -d`.
+
+- **Nur im eigenen Netz:** Häng `--internal-certs` an den Befehl an. Caddy stellt das Zertifikat dann selbst aus, und die
+  anderen Geräte müssen seinem Stammzertifikat vertrauen. Du holst es mit
+  `docker compose cp proxy:/data/caddy/pki/authorities/local/root.crt .`
+- **Aus dem Internet:** Zeigt der Name auf den Server und sind die Ports 80 und 443 offen, holt Caddy ein öffentliches
+  Zertifikat. Eine Anmeldung mit zweitem Faktor hat RechnungsWerk nicht – sicherer ist der Zugriff über ein VPN.
+
+Mit einem anderen Proxy (nginx, Traefik …): Setze ebenfalls `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true`, gib `Host` und
+`X-Forwarded-Proto` weiter und lass WebSockets durch.
 
 ### E-Mail-Versand
 

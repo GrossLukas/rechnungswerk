@@ -89,7 +89,9 @@ internal sealed class InstalledBrowser : IAsyncDisposable
         var process = Process.Start(new ProcessStartInfo(program,
         [
             "--headless=new", "--remote-debugging-port=0", $"--user-data-dir={profile}", "--no-first-run", "--no-default-browser-check", "--lang=de-DE",
-            "--window-size=1280,900", "about:blank",
+            "--window-size=1280,900",
+            // Hinter dem Proxy aus dem README hat das Programm ein Zertifikat, das nur dieser Rechner ausgestellt hat.
+            "--ignore-certificate-errors", "about:blank",
         ])) ?? throw new InvalidOperationException($"{program} ist nicht gestartet.");
         var browser = new InstalledBrowser(new Uri(address), process, profile);
         try

@@ -13,7 +13,7 @@ services:
       - "127.0.0.1:8080:8080"
     environment:
       Validator__Url: http://validator:8080/
-      # Hinter einem Reverse Proxy mit HTTPS (empfohlen) einschalten, damit die App das Original-Protokoll kennt:
+      # Hinter einem Reverse Proxy mit HTTPS einschalten, damit die App das Original-Protokoll kennt (Beispiel im README):
       # ASPNETCORE_FORWARDEDHEADERS_ENABLED: "true"
       # Wer den Code verändert und anbietet, verlinkt hier den eigenen Quellcode (AGPL-3.0, Abschnitt 13):
       # SourceCode__Url: https://example.org/mein-rechnungswerk

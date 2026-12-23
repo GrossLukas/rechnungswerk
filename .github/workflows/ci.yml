@@ -148,7 +148,7 @@ jobs:
           }
           setup_code() { docker compose exec -T web cat /data/setup-code.txt; }
           in_browser() {
-            RECHNUNGSWERK_APP_URL=http://localhost:8080/ dotnet test tests/RechnungsWerk.Tests --configuration Release --no-build \
+            RECHNUNGSWERK_APP_URL=${2:-http://localhost:8080/} dotnet test tests/RechnungsWerk.Tests --configuration Release --no-build \
               --filter "FullyQualifiedName~FirstDayTests.$1" -- RunConfiguration.TreatNoTestsAsError=true
           }
 
@@ -219,6 +219,15 @@ jobs:
           docker compose up -d
           wait_for_web
           RECHNUNGSWERK_SETUP_CODE=$code RECHNUNGSWERK_BACKUP_FOLDER=/sicherung in_browser Someone_sets_up
+
+          # Andere Geräte: der Proxy mit HTTPS aus dem README. Für localhost stellt Caddy das Zertifikat selbst aus.
+          sed -n '/^### HTTPS$/,/^### /{/^```yaml$/,/^```$/{/^```/!p}}' README.md > docker-compose.override.yml
+          grep -F -- '--from rechnungen.example.org ' docker-compose.override.yml
+          sed -i 's/--from rechnungen.example.org /--from localhost /' docker-compose.override.yml
+          docker compose up -d
+          wait_for_web
+          curl -fsSk --retry 10 --retry-all-errors -o /dev/null https://localhost/anmelden
+          in_browser Everything_is_still_there https://localhost/
 
           # Neuer Rechner, Passwort vergessen: Die Befehle stehen in der LIESMICH.txt der Sicherung und in der Anleitung.
           docker compose down --volumes

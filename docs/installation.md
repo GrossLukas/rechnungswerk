@@ -172,7 +172,8 @@ Deine Daten bleiben beim Aktualisieren erhalten. Sie liegen nicht im RechnungsWe
 1. Beende die alte Version. Terminal im alten Ordner öffnen und eingeben: `docker compose down`
 2. Lade die ZIP-Datei neu herunter und entpacke sie wie in [Schritt 2](#schritt-2-rechnungswerk-herunterladen) – in
    einen **neuen** Ordner, nicht über die alte Version. Wie der Ordner heißt, ist egal.
-3. Hast du in der alten `docker-compose.yml` etwas geändert, zum Beispiel den Port, ändere es in der neuen genauso.
+3. Hast du in der alten `docker-compose.yml` etwas geändert, zum Beispiel den Port, ändere es in der neuen genauso. Eine
+   eigene `docker-compose.override.yml` kopierst du in den neuen Ordner.
 4. Öffne das Terminal im neuen Ordner und gib ein:
 
    ```
