@@ -433,10 +433,10 @@ public static class TaxChoices
         TaxChoice.Reduced => "7 %",
         TaxChoice.Exempt => "Steuerfrei (§ 4 UStG)",
         TaxChoice.ZeroRated => "0 % Photovoltaik (§ 12 Abs. 3 UStG)",
-        TaxChoice.ReverseCharge => "§ 13b UStG: Der Kunde schuldet die Steuer",
-        TaxChoice.IntraCommunity => "EU-Lieferung, steuerfrei",
-        TaxChoice.Export => "Ausfuhr aus der EU, steuerfrei",
-        TaxChoice.OutOfScope => "Nicht steuerbar in Deutschland",
+        TaxChoice.ReverseCharge => "§ 13b oder EU-Dienstleistung: Kunde schuldet die Steuer",
+        TaxChoice.IntraCommunity => "EU-Lieferung von Waren, steuerfrei",
+        TaxChoice.Export => "Ausfuhr von Waren aus der EU, steuerfrei",
+        TaxChoice.OutOfScope => "Nicht steuerbar, z. B. Dienstleistung außerhalb der EU",
         _ => throw new ArgumentOutOfRangeException(nameof(choice)),
     };
 

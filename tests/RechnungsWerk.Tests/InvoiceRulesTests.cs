@@ -87,6 +87,20 @@ public sealed class InvoiceRulesTests
         Assert.Empty(Check(document with { Buyer = document.Buyer with { RegisterNumber = "HRB 1" } }));
     }
 
+    [Fact]
+    public void Services_for_a_company_elsewhere_in_the_union_need_both_vat_ids()
+    {
+        var document = Valid with
+        {
+            Buyer = Valid.Buyer with { CountryCode = "AT", VatId = "ATU12345675", RegisterNumber = "FN 123456a" },
+            Lines = [Valid.Lines[0] with { VatCategory = VatCategory.ReverseCharge }],
+        };
+
+        Assert.Empty(Check(document));
+        AssertProblem(InvoiceProblemSource.Customer, "seine USt-IdNr.", document with { Buyer = document.Buyer with { VatId = null } });
+        AssertProblem(InvoiceProblemSource.Company, "deine USt-IdNr.", document with { Seller = document.Seller with { VatId = null } });
+    }
+
     [Theory]
     [InlineData("AT", true)]
     [InlineData("XI", true)]

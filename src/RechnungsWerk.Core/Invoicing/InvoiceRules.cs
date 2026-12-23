@@ -63,6 +63,11 @@ public static class InvoiceRules
             yield return Problem("Für innergemeinschaftliche Lieferungen und Ausfuhren muss deine USt-IdNr. im Firmenprofil stehen.");
         }
 
+        if (AllEmpty(seller.VatId) && Uses(document, VatCategory.ReverseCharge) && IsBuyerElsewhereInTheUnion(document))
+        {
+            yield return Problem("Sitzt der Kunde in einem anderen EU-Land und schuldet die Steuer, muss deine USt-IdNr. im Firmenprofil stehen.");
+        }
+
         // Bei nicht steuerbaren Leistungen darf die USt-IdNr. nicht in der Datei stehen; ausweisen muss sich der Absender trotzdem.
         if (Uses(document, VatCategory.OutOfScope) && AllEmpty(seller.TaxNumber, seller.RegisterNumber))
         {
@@ -95,9 +100,17 @@ public static class InvoiceRules
             yield return Problem("Eine XRechnung braucht eine E-Mail-Adresse oder Leitweg-ID des Kunden. Trag sie beim Kunden ein, oder nimm das Format ZUGFeRD.");
         }
 
-        if (Uses(document, VatCategory.ReverseCharge) && AllEmpty(buyer.VatId, buyer.RegisterNumber))
+        if (Uses(document, VatCategory.ReverseCharge))
         {
-            yield return Problem("Schuldet der Kunde die Steuer, muss seine USt-IdNr. oder Registernummer beim Kunden stehen.");
+            // Bei Dienstleistungen in ein anderes EU-Land gehören beide USt-IdNrn. auf die Rechnung (§ 14a Abs. 1 UStG).
+            if (IsBuyerElsewhereInTheUnion(document) && AllEmpty(buyer.VatId))
+            {
+                yield return Problem("Sitzt der Kunde in einem anderen EU-Land und schuldet die Steuer, muss seine USt-IdNr. beim Kunden stehen.");
+            }
+            else if (AllEmpty(buyer.VatId, buyer.RegisterNumber))
+            {
+                yield return Problem("Schuldet der Kunde die Steuer, muss seine USt-IdNr. oder Registernummer beim Kunden stehen.");
+            }
         }
 
         if (Uses(document, VatCategory.IntraCommunity) && AllEmpty(buyer.VatId))
@@ -210,6 +223,10 @@ public static class InvoiceRules
         !document.Seller.IsSmallBusiness && document.Lines.Any(l => l.VatCategory == category);
 
     private static bool IsDirectDebit(InvoiceDocument document) => document.PaymentMethod == PaymentMethod.DirectDebit && !document.Kind.IsCorrection();
+
+    private static bool IsBuyerElsewhereInTheUnion(InvoiceDocument document) =>
+        Countries.IsInEuropeanUnion(document.Buyer.CountryCode)
+        && !string.Equals(document.Buyer.CountryCode.Trim(), document.Seller.CountryCode.Trim(), StringComparison.OrdinalIgnoreCase);
 
     // Nordirland gehört beim Warenverkehr weiter zum Binnenmarkt; dafür gibt es den Code XI.
     private static bool IsMemberState(string? country) => Countries.IsInEuropeanUnion(country) || country?.Trim().ToUpperInvariant() == "XI";

@@ -1,3 +1,4 @@
+@inject TimeProvider Time
 @* Felder des Firmenprofils – in der Ersteinrichtung und in den Einstellungen. *@
 <fieldset class="section">
     <legend>Firma</legend>
@@ -62,7 +63,7 @@
         <Field Label="Nächste Nummer" For="() => Model.NextInvoiceNumber"><InputNumber @bind-Value="Model.NextInvoiceNumber" min="1" ParsingErrorMessage="Bitte gib eine ganze Zahl ein." /></Field>
         <div class="field">
             <span class="field-label" id="next-invoice-number">Nächste Rechnung</span>
-            <output class="field-value mono" aria-labelledby="next-invoice-number">@InvoiceService.FormatNumber(Model.InvoiceNumberPrefix, Model.NextInvoiceNumber, DateTime.Today.Year)</output>
+            <output class="field-value mono" aria-labelledby="next-invoice-number">@InvoiceService.FormatNumber(Model.InvoiceNumberPrefix, Model.NextInvoiceNumber, Display.Today(Time).Year)</output>
         </div>
     </div>
     <Field Label="Zahlungsziel (Tage)" For="() => Model.DefaultPaymentDays"><InputNumber @bind-Value="Model.DefaultPaymentDays" min="0" max="365" ParsingErrorMessage="Bitte gib eine ganze Zahl ein." /></Field>
