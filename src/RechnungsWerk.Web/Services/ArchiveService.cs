@@ -117,7 +117,7 @@ public sealed class ArchiveDetailsForm : IValidatableObject
             yield break;
         }
 
-        if (InvoiceDate is { } date && (date.Year < ArchiveDocument.EarliestInvoiceYear || date.Year > DateTime.UtcNow.Year + 1))
+        if (InvoiceDate is { } date && !FormRules.IsPlausibleIssueDate(date, DateOnly.FromDateTime(DateTime.UtcNow)))
         {
             yield return new ValidationResult(FormRules.CheckDate, [nameof(InvoiceDate)]);
         }

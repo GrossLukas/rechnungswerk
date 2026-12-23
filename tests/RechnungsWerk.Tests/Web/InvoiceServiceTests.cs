@@ -325,6 +325,21 @@ public sealed class InvoiceServiceTests
         Assert.Null((await scenario.GetAsync(changed)).PaidAt);
     }
 
+    /// <summary>2062 statt 2026: Das Jahr gibt es, nur nicht für eine Rechnung von heute. Zum Jahreswechsel vordatieren geht weiter.</summary>
+    [Fact]
+    public async Task An_invoice_is_not_dated_beyond_next_year()
+    {
+        using var scenario = await InvoiceScenario.CreateAsync();
+        var ct = TestContext.Current.CancellationToken;
+        var form = (await scenario.Invoices.EditFormAsync(await scenario.DraftAsync(), ct))!;
+
+        (form.IssueDate, form.DueDate) = (new DateOnly(2062, 12, 22), new DateOnly(2063, 1, 5));
+        Assert.Equal("Bitte prüfe das Datum.", (await scenario.Invoices.SaveAsync(form, ArchiveTestHost.Accountant, ct)).ErrorFor(nameof(InvoiceForm.IssueDate)));
+
+        (form.IssueDate, form.DueDate) = (new DateOnly(2027, 1, 2), new DateOnly(2027, 1, 16));
+        InvoiceScenario.Succeed(await scenario.Invoices.SaveAsync(form, ArchiveTestHost.Accountant, ct));
+    }
+
     private static readonly DateOnly November = new(2026, 11, 30);
     private static readonly DateOnly DecemberStart = new(2026, 12, 14);
     private static readonly DateOnly DecemberEnd = new(2026, 12, 18);

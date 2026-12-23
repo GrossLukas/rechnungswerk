@@ -362,7 +362,7 @@ public sealed class InvoiceIssueService(
             : ServiceResult.Fail(ChangedMeanwhile) with { Outdated = true };
     }
 
-    /// <summary>Was die Rechnung allein nicht verrät: Passt sie noch zu den Rechnungen, auf die sie sich bezieht?</summary>
+    /// <summary>Was das Formular beim Speichern nicht wissen konnte: Passt die Rechnung noch zu denen, auf die sie sich bezieht?</summary>
     private static async Task<string?> ProblemAsync(AppDbContext db, Invoice? invoice, CancellationToken cancellationToken)
     {
         if (invoice is null)
@@ -373,6 +373,12 @@ public sealed class InvoiceIssueService(
         if (invoice.IsLocked)
         {
             return AlreadyIssued;
+        }
+
+        // Entwürfe aus Version 1.1: Dort ging „23.12.26“ noch als Jahr 0026 durch.
+        if (!FormRules.IsPlausible(invoice.IssueDate))
+        {
+            return $"Das Datum {GermanFormat.Date(invoice.IssueDate)} kann nicht stimmen. Bearbeite den Entwurf und prüfe es.";
         }
 
         return invoice.Kind switch

@@ -83,6 +83,9 @@ internal static partial class FormRules
     /// <summary>Aus „23.12.26“ macht der Browser das Jahr 26; auch ein Zahlendreher wie 2206 fällt hier auf.</summary>
     public static bool IsPlausible(DateOnly date) => date.Year is >= ArchiveDocument.EarliestInvoiceYear and < 2100;
 
+    /// <summary>Eine Rechnung lässt sich vordatieren, etwa zum Jahreswechsel; weiter voraus ist das Jahr vertippt.</summary>
+    public static bool IsPlausibleIssueDate(DateOnly date, DateOnly today) => IsPlausible(date) && date.Year <= today.Year + 1;
+
     public static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
     /// <summary>

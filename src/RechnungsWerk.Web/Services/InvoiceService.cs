@@ -349,6 +349,11 @@ public sealed class InvoiceService(IDbContextFactory<AppDbContext> dbFactory, Ar
                 }
             }
 
+            if (!FormRules.IsPlausibleIssueDate(form.IssueDate, Display.Today(time)) && errors.All(e => e.Field != nameof(InvoiceForm.IssueDate)))
+            {
+                errors.Add(new FieldError(nameof(InvoiceForm.IssueDate), FormRules.CheckDate));
+            }
+
             if (form.IsPaid && errors.All(e => e.Field != nameof(InvoiceForm.PaidAt)) && PaymentDateProblem(form.PaidAt) is { } paymentProblem)
             {
                 errors.Add(new FieldError(nameof(InvoiceForm.PaidAt), paymentProblem));

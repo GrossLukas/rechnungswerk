@@ -106,6 +106,21 @@ public sealed class InvoiceIssueServiceTests
         Assert.Equal(1, await db.ArchiveDocuments.CountAsync(Ct));
     }
 
+    /// <summary>Version 1.1 nahm ein Jahr 0026 noch an. So ein Entwurf geht nicht mehr hinaus.</summary>
+    [Fact]
+    public async Task A_draft_from_another_century_is_not_issued()
+    {
+        using var scenario = await CreateAsync();
+        var id = await scenario.DraftAsync();
+        await using (var db = scenario.Host.CreateDb())
+        {
+            await db.Invoices.ExecuteUpdateAsync(update => update.SetProperty(i => i.IssueDate, new DateOnly(26, 12, 22)), Ct);
+        }
+
+        Assert.Contains("22.12.0026", Refused(await scenario.IssueAsync(id, EInvoiceFormat.XRechnungUbl)));
+        Assert.False((await scenario.GetAsync(id)).IsLocked);
+    }
+
     [Fact]
     public async Task If_the_file_cannot_be_stored_the_invoice_stays_a_draft()
     {
