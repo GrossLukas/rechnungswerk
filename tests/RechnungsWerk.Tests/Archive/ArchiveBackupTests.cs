@@ -234,8 +234,8 @@ public sealed class ArchiveBackupTests
         Assert.Empty(Directory.EnumerateFileSystemEntries(target));
 
         // Ausdrücklich bestätigt – aber nur mit dem richtigen Passwort – bekommt der Datenträger seine Kennung.
+        form = ArchiveSettingsForm.From(await host.Settings.GetAsync(Ct));
         form.ConfirmNewMedium = true;
-        form.CurrentPassword = null;
         Assert.Equal(ArchiveSettingsService.PasswordNeeded, (await host.Settings.SaveAsync(form, ArchiveTestHost.Admin, Ct)).ErrorFor(nameof(ArchiveSettingsForm.CurrentPassword)));
         form.CurrentPassword = "falsches-passwort-2026";
         Assert.Equal(PasswordConfirmation.Wrong, (await host.Settings.SaveAsync(form, ArchiveTestHost.Admin, Ct)).ErrorFor(nameof(ArchiveSettingsForm.CurrentPassword)));

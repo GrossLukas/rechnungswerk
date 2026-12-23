@@ -72,15 +72,14 @@ internal sealed class InvoiceScenario : IDisposable
             VatId = "DE987654321",
         };
         change?.Invoke(form);
-        return Succeed(await Customers.SaveAsync(null, form, null, ArchiveTestHost.Accountant, Ct));
+        return Succeed(await Customers.SaveAsync(null, form, ArchiveTestHost.Accountant, Ct));
     }
 
     public async Task ChangeCustomerAsync(Action<CustomerForm> change)
     {
-        var loaded = CustomerForm.From((await Customers.GetAsync(CustomerId, Ct))!);
-        var form = loaded with { };
+        var form = CustomerForm.From((await Customers.GetAsync(CustomerId, Ct))!);
         change(form);
-        Succeed(await Customers.SaveAsync(CustomerId, form, loaded, ArchiveTestHost.Accountant, Ct));
+        Succeed(await Customers.SaveAsync(CustomerId, form, ArchiveTestHost.Accountant, Ct));
     }
 
     /// <summary>Entwurf über zehn Stunden zu 100 € – 1.000 € netto, 1.190 € brutto.</summary>

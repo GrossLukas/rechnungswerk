@@ -301,6 +301,9 @@ public sealed record CustomerForm : IValidatableObject
     /// <summary>Leer: das Format aus dem Firmenprofil.</summary>
     public EInvoiceFormat? PreferredFormat { get; set; }
 
+    /// <summary>Die gespeicherten Angaben, auf denen dieses Formular beruht.</summary>
+    public CustomerForm? Loaded { get; private init; }
+
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
         // Ohne beides bleibt ZUGFeRD: Eine XRechnung muss die elektronische Adresse des Empfängers nennen.
@@ -328,7 +331,13 @@ public sealed record CustomerForm : IValidatableObject
         }
     }
 
-    public static CustomerForm From(Customer customer) => new()
+    public static CustomerForm From(Customer customer)
+    {
+        var loaded = Read(customer);
+        return loaded with { Loaded = loaded };
+    }
+
+    private static CustomerForm Read(Customer customer) => new()
     {
         Name = customer.Name,
         AddressSupplement = customer.AddressSupplement,
@@ -387,6 +396,9 @@ public sealed record ArticleForm : IValidatableObject
 
     public TaxChoice Tax { get; set; } = TaxChoice.Full;
 
+    /// <summary>Die gespeicherten Angaben, auf denen dieses Formular beruht.</summary>
+    public ArticleForm? Loaded { get; private init; }
+
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
         if (!UnitCodes.IsKnown(UnitCode))
@@ -405,7 +417,13 @@ public sealed record ArticleForm : IValidatableObject
         }
     }
 
-    public static ArticleForm From(Article article) => new()
+    public static ArticleForm From(Article article)
+    {
+        var loaded = Read(article);
+        return loaded with { Loaded = loaded };
+    }
+
+    private static ArticleForm Read(Article article) => new()
     {
         Name = article.Name,
         Description = article.Description,
@@ -882,6 +900,9 @@ public sealed class InvoiceLineForm
 
 public sealed partial class SmtpForm : IValidatableObject
 {
+    /// <summary>Der gespeicherte Stand, auf dem dieses Formular beruht; leer, solange kein Versand eingerichtet ist.</summary>
+    public DateTime? LoadedVersion { get; init; }
+
     public MailTransport Transport { get; set; }
 
     [Display(Name = "SMTP-Server"), StringLength(253, ErrorMessage = FormRules.TooLong)]

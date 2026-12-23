@@ -7,7 +7,7 @@ using RechnungsWerk.Web.Infrastructure;
 
 namespace RechnungsWerk.Web.Services;
 
-public sealed class ArchiveSettingsForm
+public sealed record ArchiveSettingsForm
 {
     [Display(Name = "Aufbewahrung"), Range(RetentionRules.MinYears, RetentionRules.MaxYears, ErrorMessage = "Die Aufbewahrung muss zwischen {1} und {2} Jahren liegen.")]
     public int RetentionYears { get; set; } = RetentionRules.DefaultYears;
@@ -37,20 +37,28 @@ public sealed class ArchiveSettingsForm
     /// </summary>
     public bool ConfirmNewMedium { get; set; }
 
-    public static ArchiveSettingsForm From(ArchiveSettings settings) => new()
+    /// <summary>Die gespeicherten Einstellungen, auf denen dieses Formular beruht.</summary>
+    public ArchiveSettingsForm? Loaded { get; private init; }
+
+    public static ArchiveSettingsForm From(ArchiveSettings settings)
     {
-        RetentionYears = settings.RetentionYears,
-        BackupFolder = settings.BackupFolder,
-        WatchFolderEnabled = settings.WatchFolderEnabled,
-        WatchFolder = settings.WatchFolder,
-        SealRecipient = settings.SealRecipient,
-    };
+        var loaded = new ArchiveSettingsForm
+        {
+            RetentionYears = settings.RetentionYears,
+            BackupFolder = settings.BackupFolder,
+            WatchFolderEnabled = settings.WatchFolderEnabled,
+            WatchFolder = settings.WatchFolder,
+            SealRecipient = settings.SealRecipient,
+        };
+        return loaded with { Loaded = loaded };
+    }
 }
 
 /// <summary>Einstellungen des Archivs. Jede Änderung steht im Protokoll.</summary>
 public sealed class ArchiveSettingsService(IDbContextFactory<AppDbContext> dbFactory, ArchiveLedger ledger, PasswordConfirmation confirmation, DataPaths paths)
 {
     internal const string PasswordNeeded = "Zum Ändern der Ordner gib dein Passwort ein.";
+    internal const string ChangedMeanwhile = "Die Einstellungen wurden inzwischen geändert. Lade die Seite neu und trage deine Änderung noch einmal ein.";
 
     internal static async Task<ArchiveSettings> LoadAsync(AppDbContext db, CancellationToken cancellationToken) =>
         await db.ArchiveSettings.AsNoTracking().FirstOrDefaultAsync(s => s.Id == ArchiveSettings.SingletonId, cancellationToken) ?? new ArchiveSettings();
@@ -91,6 +99,11 @@ public sealed class ArchiveSettingsService(IDbContextFactory<AppDbContext> dbFac
 
         var problems = ModelCheck.Validate(form);
         var current = await GetAsync(cancellationToken);
+        if (form.Loaded is { } loaded && loaded != ArchiveSettingsForm.From(current).Loaded)
+        {
+            return ServiceResult.Fail(ChangedMeanwhile);
+        }
+
         var backupFolder = FormRules.CleanFolder(form.BackupFolder);
         var watchFolder = FormRules.CleanFolder(form.WatchFolder);
         var backupChanges = !SamePath(current.BackupFolder, backupFolder);

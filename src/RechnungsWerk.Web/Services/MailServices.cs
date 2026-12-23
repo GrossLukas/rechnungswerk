@@ -47,6 +47,7 @@ public sealed class SmtpSettingsService(IDbContextFactory<AppDbContext> dbFactor
             SenderEmail = settings.SenderEmail,
             SubjectTemplate = settings.SubjectTemplate,
             BodyTemplate = settings.BodyTemplate,
+            LoadedVersion = settings.UpdatedAt,
         };
         return (form, settings.ProtectedPassword is not null, settings.ProtectedClientSecret is not null, true);
     }
@@ -65,6 +66,11 @@ public sealed class SmtpSettingsService(IDbContextFactory<AppDbContext> dbFactor
         }
 
         var settings = await db.SmtpSettings.FirstOrDefaultAsync(s => s.Id == SmtpSettings.SingletonId, cancellationToken);
+        if (form.LoadedVersion is { } loaded && loaded != settings?.UpdatedAt)
+        {
+            return ServiceResult.Fail(ArchiveSettingsService.ChangedMeanwhile);
+        }
+
         if (AccessProblem(settings, form) is { } problem)
         {
             return problem;

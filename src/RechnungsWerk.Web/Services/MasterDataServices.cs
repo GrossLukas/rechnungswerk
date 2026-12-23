@@ -179,12 +179,7 @@ public sealed class CustomerService(IDbContextFactory<AppDbContext> dbFactory, T
         return await db.Customers.AsNoTracking().FirstOrDefaultAsync(c => c.Id == id, cancellationToken);
     }
 
-    /// <param name="id">Der Kunde; leer legt einen neuen an.</param>
-    /// <param name="form">Die neuen Angaben.</param>
-    /// <param name="loaded">Die Angaben, wie die Seite sie geladen hat. Weichen sie vom gespeicherten Stand ab, wird nichts überschrieben.</param>
-    /// <param name="actor">Wer ändert.</param>
-    /// <param name="cancellationToken">Bricht ab.</param>
-    public async Task<ServiceResult> SaveAsync(int? id, CustomerForm form, CustomerForm? loaded, Actor actor, CancellationToken cancellationToken = default)
+    public async Task<ServiceResult> SaveAsync(int? id, CustomerForm form, Actor actor, CancellationToken cancellationToken = default)
     {
         if (!actor.CanWrite)
         {
@@ -210,7 +205,7 @@ public sealed class CustomerService(IDbContextFactory<AppDbContext> dbFactory, T
                 return ServiceResult.Fail("Diesen Kunden gibt es nicht mehr.");
             }
 
-            if (loaded != CustomerForm.From(customer))
+            if (form.Loaded != CustomerForm.From(customer).Loaded)
             {
                 return ServiceResult.Fail("Dieser Kunde wurde inzwischen geändert. Lade die Seite neu und trage deine Änderung noch einmal ein.");
             }
@@ -292,12 +287,7 @@ public sealed class ArticleService(IDbContextFactory<AppDbContext> dbFactory, Ti
         return await db.Articles.AsNoTracking().FirstOrDefaultAsync(a => a.Id == id, cancellationToken);
     }
 
-    /// <param name="id">Der Artikel; leer legt einen neuen an.</param>
-    /// <param name="form">Die neuen Angaben.</param>
-    /// <param name="loaded">Die Angaben, wie die Seite sie geladen hat. Weichen sie vom gespeicherten Stand ab, wird nichts überschrieben.</param>
-    /// <param name="actor">Wer ändert.</param>
-    /// <param name="cancellationToken">Bricht ab.</param>
-    public async Task<ServiceResult> SaveAsync(int? id, ArticleForm form, ArticleForm? loaded, Actor actor, CancellationToken cancellationToken = default)
+    public async Task<ServiceResult> SaveAsync(int? id, ArticleForm form, Actor actor, CancellationToken cancellationToken = default)
     {
         if (!actor.CanWrite)
         {
@@ -319,7 +309,7 @@ public sealed class ArticleService(IDbContextFactory<AppDbContext> dbFactory, Ti
                 return ServiceResult.Fail("Diesen Artikel gibt es nicht mehr.");
             }
 
-            if (loaded != ArticleForm.From(article))
+            if (form.Loaded != ArticleForm.From(article).Loaded)
             {
                 return ServiceResult.Fail("Dieser Artikel wurde inzwischen geändert. Lade die Seite neu und trage deine Änderung noch einmal ein.");
             }

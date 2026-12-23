@@ -93,11 +93,11 @@ public sealed class EditConflictTests
     public async Task A_customer_saved_by_someone_else_meanwhile_is_not_overwritten()
     {
         using var scenario = await CreateAsync();
-        var loaded = CustomerForm.From((await scenario.Customers.GetAsync(scenario.CustomerId, Ct))!);
+        var mine = CustomerForm.From((await scenario.Customers.GetAsync(scenario.CustomerId, Ct))!);
         await scenario.ChangeCustomerAsync(customer => customer.Email = "neu@holzbau.example");
 
-        var mine = loaded with { City = "Emmendingen" };
-        Assert.Contains(ReloadHint, Refused(await scenario.Customers.SaveAsync(scenario.CustomerId, mine, loaded, Staff, Ct)));
+        mine.City = "Emmendingen";
+        Assert.Contains(ReloadHint, Refused(await scenario.Customers.SaveAsync(scenario.CustomerId, mine, Staff, Ct)));
 
         var stored = (await scenario.Customers.GetAsync(scenario.CustomerId, Ct))!;
         Assert.Equal(("neu@holzbau.example", "Freiburg"), (stored.Email, stored.City));
@@ -108,15 +108,52 @@ public sealed class EditConflictTests
     {
         using var host = new ArchiveTestHost();
         var articles = new ArticleService(host.DbFactory, host.Clock);
-        var id = Succeed(await articles.SaveAsync(null, new ArticleForm { Name = "Montage", UnitCode = "HUR", UnitPrice = 95m }, null, Staff, Ct));
-        var loaded = ArticleForm.From((await articles.GetAsync(id, Ct))!);
-        Succeed(await articles.SaveAsync(id, loaded with { UnitPrice = 98.5m }, loaded, Staff, Ct));
+        var id = Succeed(await articles.SaveAsync(null, new ArticleForm { Name = "Montage", UnitCode = "HUR", UnitPrice = 95m }, Staff, Ct));
+        var mine = ArticleForm.From((await articles.GetAsync(id, Ct))!);
+        var theirs = ArticleForm.From((await articles.GetAsync(id, Ct))!);
+        theirs.UnitPrice = 98.5m;
+        Succeed(await articles.SaveAsync(id, theirs, Staff, Ct));
 
-        var mine = loaded with { Description = "Anfahrt inbegriffen" };
-        Assert.Contains(ReloadHint, Refused(await articles.SaveAsync(id, mine, loaded, Staff, Ct)));
+        mine.Description = "Anfahrt inbegriffen";
+        Assert.Contains(ReloadHint, Refused(await articles.SaveAsync(id, mine, Staff, Ct)));
 
         var stored = (await articles.GetAsync(id, Ct))!;
         Assert.Equal((98.5m, null), (stored.UnitPrice, stored.Description));
+    }
+
+    [Fact]
+    public async Task Archive_settings_saved_by_someone_else_meanwhile_are_not_overwritten()
+    {
+        using var host = new ArchiveTestHost();
+        var mine = ArchiveSettingsForm.From(await host.Settings.GetAsync(Ct));
+        var theirs = ArchiveSettingsForm.From(await host.Settings.GetAsync(Ct));
+        theirs.RetentionYears = 12;
+        Succeed(await host.Settings.SaveAsync(theirs, ArchiveTestHost.Admin, Ct));
+
+        mine.SealRecipient = "steuerbuero@example.org";
+        Assert.Contains(ReloadHint, Refused(await host.Settings.SaveAsync(mine, ArchiveTestHost.Admin, Ct)));
+
+        var stored = await host.Settings.GetAsync(Ct);
+        Assert.Equal((12, null), (stored.RetentionYears, stored.SealRecipient));
+    }
+
+    [Fact]
+    public async Task Mail_settings_saved_by_someone_else_meanwhile_are_not_overwritten()
+    {
+        using var host = new ArchiveTestHost();
+        var settings = host.Get<SmtpSettingsService>();
+        Succeed(await settings.SaveAsync(MailServer(587), ArchiveTestHost.Admin, Ct));
+        var mine = (await settings.LoadFormAsync(Ct)).Form;
+        var theirs = (await settings.LoadFormAsync(Ct)).Form;
+        host.Clock.Advance(TimeSpan.FromMinutes(1));
+        theirs.Port = 2525;
+        Succeed(await settings.SaveAsync(theirs, ArchiveTestHost.Admin, Ct));
+
+        mine.SenderName = "Muster Service";
+        Assert.Contains(ReloadHint, Refused(await settings.SaveAsync(mine, ArchiveTestHost.Admin, Ct)));
+
+        var stored = (await settings.LoadFormAsync(Ct)).Form;
+        Assert.Equal((2525, "Muster Montage GmbH"), (stored.Port, stored.SenderName));
     }
 
     [Fact]
@@ -140,10 +177,7 @@ public sealed class EditConflictTests
     {
         await using var smtp = new FakeSmtpServer();
         using var scenario = await CreateAsync();
-        Succeed(await scenario.Host.Get<SmtpSettingsService>().SaveAsync(new SmtpForm
-        {
-            Host = "127.0.0.1", Port = smtp.Port, Security = SmtpSecurity.None, SenderName = "Muster Montage GmbH", SenderEmail = "rechnung@muster.example",
-        }, ArchiveTestHost.Admin, Ct));
+        Succeed(await scenario.Host.Get<SmtpSettingsService>().SaveAsync(MailServer(smtp.Port), ArchiveTestHost.Admin, Ct));
         var mail = scenario.Host.Get<InvoiceMailService>();
         var id = await scenario.DraftAsync();
         var shown = (await scenario.Invoices.DocumentAsync(id, Ct))!;
@@ -158,6 +192,11 @@ public sealed class EditConflictTests
         Succeed(await mail.SendInvoiceAsync(id, null, EInvoiceFormat.ZugferdPdf, "buchhaltung@holzbau.example", null, ArchiveTestHost.Admin, Ct));
         Assert.Equal(2, smtp.Messages.Count);
     }
+
+    private static SmtpForm MailServer(int port) => new()
+    {
+        Host = "127.0.0.1", Port = port, Security = SmtpSecurity.None, SenderName = "Muster Montage GmbH", SenderEmail = "rechnung@muster.example",
+    };
 
     private static async Task ChangeDraftAsync(InvoiceScenario scenario, int id, decimal hours)
     {

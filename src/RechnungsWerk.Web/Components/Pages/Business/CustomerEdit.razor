@@ -99,7 +99,6 @@
     public int? Id { get; set; }
 
     private CustomerForm form = new();
-    private CustomerForm? loaded;
     private EInvoiceFormat companyFormat = new CompanyProfile().DefaultFormat;
     private string? name;
     private IReadOnlyList<string>? errors;
@@ -130,8 +129,7 @@
         {
             var customer = await Customers.GetAsync(id);
             notFound = customer is null;
-            loaded = customer is null ? null : CustomerForm.From(customer);
-            form = loaded is null ? new CustomerForm() : loaded with { };
+            form = customer is null ? new CustomerForm() : CustomerForm.From(customer);
             name = customer?.Name;
         }
 
@@ -147,7 +145,7 @@
         }
 
         saving = true;
-        var result = await Customers.SaveAsync(Id, form, loaded, await ActorAsync());
+        var result = await Customers.SaveAsync(Id, form, await ActorAsync());
         if (result.Succeeded)
         {
             // Gesperrt lassen, bis der Browser die Liste zeigt – auch ein später zweiter Klick legt nichts mehr an.

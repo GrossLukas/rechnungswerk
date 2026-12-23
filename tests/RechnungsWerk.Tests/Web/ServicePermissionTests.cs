@@ -28,16 +28,16 @@ public sealed class ServicePermissionTests
         var articles = new ArticleService(host.DbFactory, host.Clock);
         var customer = new CustomerForm { Name = "Stadt Musterhausen", Street = "Rathausplatz 1", PostalCode = "20095", City = "Hamburg" };
         var article = new ArticleForm { Name = "Beratung", UnitCode = "HUR", UnitPrice = 95m };
-        var customerId = (await customers.SaveAsync(null, customer, null, ArchiveTestHost.Accountant, Ct)).Id!.Value;
-        var articleId = (await articles.SaveAsync(null, article, null, ArchiveTestHost.Accountant, Ct)).Id!.Value;
+        var customerId = (await customers.SaveAsync(null, customer, ArchiveTestHost.Accountant, Ct)).Id!.Value;
+        var articleId = (await articles.SaveAsync(null, article, ArchiveTestHost.Accountant, Ct)).Id!.Value;
 
         foreach (var actor in WithoutWriteAccess)
         {
             Assert.Equal(ArchiveService.NotAllowed, Assert.Single((await invoices.SaveAsync(new InvoiceForm { CustomerId = customerId }, actor, Ct)).Errors));
             Assert.Equal(ArchiveService.NotAllowed, Assert.Single((await invoices.DeleteAsync(1, actor, Ct)).Errors));
-            Assert.Equal(ArchiveService.NotAllowed, Assert.Single((await customers.SaveAsync(customerId, customer, customer, actor, Ct)).Errors));
+            Assert.Equal(ArchiveService.NotAllowed, Assert.Single((await customers.SaveAsync(customerId, customer, actor, Ct)).Errors));
             Assert.Equal(ArchiveService.NotAllowed, Assert.Single((await customers.DeleteAsync(customerId, actor, Ct)).Errors));
-            Assert.Equal(ArchiveService.NotAllowed, Assert.Single((await articles.SaveAsync(articleId, article, article, actor, Ct)).Errors));
+            Assert.Equal(ArchiveService.NotAllowed, Assert.Single((await articles.SaveAsync(articleId, article, actor, Ct)).Errors));
             Assert.Equal(ArchiveService.NotAllowed, Assert.Single((await articles.DeleteAsync(articleId, actor, Ct)).Errors));
         }
 

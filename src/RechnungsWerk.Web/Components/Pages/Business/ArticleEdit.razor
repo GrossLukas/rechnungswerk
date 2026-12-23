@@ -72,7 +72,6 @@
     public int? Id { get; set; }
 
     private ArticleForm form = new();
-    private ArticleForm? loaded;
     private string? name;
     private IReadOnlyList<string>? errors;
     private bool loading = true;
@@ -92,8 +91,7 @@
         {
             var article = await Articles.GetAsync(id);
             notFound = article is null;
-            loaded = article is null ? null : ArticleForm.From(article);
-            form = loaded is null ? new ArticleForm() : loaded with { };
+            form = article is null ? new ArticleForm() : ArticleForm.From(article);
             name = article?.Name;
         }
 
@@ -109,7 +107,7 @@
         }
 
         saving = true;
-        var result = await Articles.SaveAsync(Id, form, loaded, await ActorAsync());
+        var result = await Articles.SaveAsync(Id, form, await ActorAsync());
         if (result.Succeeded)
         {
             // Gesperrt lassen, bis der Browser die Liste zeigt – auch ein später zweiter Klick legt nichts mehr an.
