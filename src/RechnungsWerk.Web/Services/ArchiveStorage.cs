@@ -100,7 +100,6 @@ public sealed partial class ArchiveStorage(DataPaths paths)
 
     private static async Task WriteAsync(byte[] content, string target, CancellationToken cancellationToken)
     {
-
         var temp = target + "." + Guid.NewGuid().ToString("N") + TempSuffix;
         try
         {

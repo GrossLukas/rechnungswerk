@@ -1,5 +1,6 @@
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
 using RechnungsWerk.Web.Data;
 using RechnungsWerk.Web.Infrastructure;
@@ -16,7 +17,7 @@ internal sealed class TestDatabase : IDisposable
     {
         connection = new SqliteConnection("Data Source=:memory:");
         connection.Open();
-        Options = new DbContextOptionsBuilder<AppDbContext>().UseSqlite(connection).Options;
+        Options = new DbContextOptionsBuilder<AppDbContext>().UseSqlite(connection).StrictQueries().Options;
         using var db = Create();
         db.Database.Migrate();
         // Wie beim Start der Anwendung: Die Sperren des Archivs gehören zu jeder Datenbank.
@@ -39,6 +40,26 @@ internal sealed class TestDatabase : IDisposable
     {
         public AppDbContext CreateDbContext() => new(options);
     }
+}
+
+internal static class TestDatabaseOptions
+{
+    /// <summary>
+    /// Wovor EF Core sonst nur im Protokoll warnt, lässt hier den Test scheitern: „die erste“ Zeile ohne Reihenfolge und zwei
+    /// Sammlungen in einer Abfrage – die liefert jede Position so oft, wie es Anhänge gibt, samt deren Inhalt.
+    /// </summary>
+    public static DbContextOptionsBuilder<TContext> StrictQueries<TContext>(this DbContextOptionsBuilder<TContext> options)
+        where TContext : DbContext
+    {
+        ((DbContextOptionsBuilder)options).StrictQueries();
+        return options;
+    }
+
+    /// <inheritdoc cref="StrictQueries{TContext}(DbContextOptionsBuilder{TContext})"/>
+    public static DbContextOptionsBuilder StrictQueries(this DbContextOptionsBuilder options) => options.ConfigureWarnings(warnings => warnings.Throw(
+        RelationalEventId.MultipleCollectionIncludeWarning,
+        CoreEventId.FirstWithoutOrderByAndFilterWarning,
+        CoreEventId.RowLimitingOperationWithoutOrderByWarning));
 }
 
 internal sealed class FixedTimeProvider(DateTimeOffset now) : TimeProvider

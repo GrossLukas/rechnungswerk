@@ -58,7 +58,9 @@ public sealed class InvoiceIssueService(
         try
         {
             await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
-            var invoice = await db.Invoices.Include(i => i.Lines).Include(i => i.Files).FirstOrDefaultAsync(i => i.Id == invoiceId, cancellationToken);
+            // Getrennte Abfragen: In einer gemeinsamen käme der Inhalt jedes Anhangs einmal je Position mit.
+            var invoice = await db.Invoices.Include(i => i.Lines).Include(i => i.Files).AsSplitQuery()
+                .FirstOrDefaultAsync(i => i.Id == invoiceId, cancellationToken);
             if (await ProblemAsync(db, invoice, cancellationToken) is { } problem)
             {
                 return ServiceResult.Fail(problem);

@@ -78,7 +78,7 @@ public sealed class UpgradeTests
             var services = new ServiceCollection();
             services.AddLogging();
             services.AddSingleton(paths);
-            services.AddDbContextFactory<AppDbContext>(o => o.UseSqlite(paths.ConnectionString));
+            services.AddDbContextFactory<AppDbContext>(o => o.UseSqlite(paths.ConnectionString).StrictQueries());
             await using var provider = services.BuildServiceProvider();
 
             var error = await Assert.ThrowsAsync<DatabaseTooNewException>(() => DatabaseInitializer.InitializeAsync(provider, ct));

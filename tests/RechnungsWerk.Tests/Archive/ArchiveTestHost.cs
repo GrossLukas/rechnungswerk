@@ -8,6 +8,7 @@ using RechnungsWerk.Core.Archive;
 using RechnungsWerk.Core.EInvoice;
 using RechnungsWerk.Core.Mail;
 using RechnungsWerk.Core.Validation;
+using RechnungsWerk.Tests.Web;
 using RechnungsWerk.Web.Data;
 using RechnungsWerk.Web.Infrastructure;
 using RechnungsWerk.Web.Services;
@@ -86,7 +87,7 @@ internal sealed class ArchiveTestHost : IDisposable
         services.AddSingleton(Paths);
         services.AddSingleton<TimeProvider>(Clock);
         services.AddSingleton(options ?? new ArchiveOptions());
-        services.AddDbContextFactory<AppDbContext>(o => o.UseSqlite(Paths.ConnectionString));
+        services.AddDbContextFactory<AppDbContext>(o => o.UseSqlite(Paths.ConnectionString).StrictQueries());
         services.AddScoped(sp => sp.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContext());
         services.AddSingleton<IDataProtectionProvider>(new EphemeralDataProtectionProvider());
         services.AddIdentityCore<AppUser>(o =>
