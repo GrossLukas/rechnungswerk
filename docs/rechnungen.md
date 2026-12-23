@@ -162,5 +162,6 @@ Vorsatz wird zum Jahr der Rechnung, aus `RE-{Jahr}-` und 12 wird also `RE-2027-0
 - Durchschnittssätze der Landwirtschaft (§ 24 UStG), Reiseleistungen (§ 25 UStG), Dreiecksgeschäfte (§ 25b UStG) und
   Abrechnungen, die der Kunde schreibt (Gutschrift nach § 14 Abs. 2 UStG)
 - Kasse und Kassenbuch
+- Versand über Peppol oder von selbst an ein Rechnungsportal, etwa das einer Behörde – dort lädst du die Datei selbst hoch
 - Buchführung, Umsatzsteuer-Voranmeldung und eine Schnittstelle zu DATEV; für die Steuerberatung gibt es den
   [Export aus dem Archiv](archiv.md#export)
