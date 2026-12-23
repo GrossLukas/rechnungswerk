@@ -308,6 +308,8 @@ public sealed class InvoiceIssueService(
         invoice.PreferredFormat = format;
         invoice.UpdatedAt = now;
         invoice.ArchiveDocumentId = documentId;
+        // Version 1.0 schickte auch Entwürfe; ein Fehler von damals sagt über die gestellte Rechnung nichts.
+        invoice.LastMailError = null;
         foreach (var file in invoice.Files)
         {
             // Die Beilage steckt jetzt in der archivierten Datei; hier bleibt nur ihr Name.

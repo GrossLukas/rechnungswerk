@@ -7,13 +7,10 @@
 
     private static bool IsUnfiled(InvoiceRow row) => row.Invoice is { IsLocked: true, ArchiveDocumentId: null };
 
-    private static bool IsUndelivered(InvoiceRow row) =>
-        row is { State: not InvoiceState.Paid and not InvoiceState.Cancelled, Invoice: { SentAt: null, LastMailError: not null } };
-
     internal static string LabelOf(InvoiceRow row) => row switch
     {
         _ when IsUnfiled(row) => "Nicht archiviert",
-        _ when IsUndelivered(row) => "Versand fehlgeschlagen",
+        { MailFailed: true } => "Versand fehlgeschlagen",
         _ => row.State switch
         {
             InvoiceState.Draft => "Entwurf",
@@ -33,7 +30,7 @@
     private string? Style => Row switch
     {
         _ when IsUnfiled(Row) => "status-warning",
-        _ when IsUndelivered(Row) => "status-error",
+        { MailFailed: true } => "status-error",
         _ => Row.State switch
         {
             InvoiceState.Overdue => "status-error",

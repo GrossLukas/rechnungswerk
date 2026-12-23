@@ -201,6 +201,27 @@ public sealed class InvoiceMailServiceTests
     }
 
     [Fact]
+    public async Task A_failed_mail_is_settled_once_someone_delivers_the_invoice_himself()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var database = new ArchiveTestHost(new DateTimeOffset(2026, 11, 3, 9, 0, 0, TimeSpan.Zero));
+        var (service, invoiceId) = await ArrangeAsync(database, FakeSmtpServer.FreePort(), ct);
+        await service.SendInvoiceAsync(invoiceId, EInvoiceFormat.ZugferdPdf, "einkauf@musterhausen.example", null, ArchiveTestHost.Accountant, ct);
+        Assert.True(await MailFailedAsync());
+
+        var reader = await service.SettleFailureAsync(invoiceId, ArchiveTestHost.Reader, ct);
+        Assert.Equal(ArchiveService.NotAllowed, Assert.Single(reader.Errors));
+        Assert.True(await MailFailedAsync());
+
+        Assert.True((await service.SettleFailureAsync(invoiceId, ArchiveTestHost.Accountant, ct)).Succeeded);
+        Assert.False(await MailFailedAsync());
+        await using var db = database.CreateDb();
+        Assert.Null((await db.Invoices.SingleAsync(i => i.Id == invoiceId, ct)).SentAt);
+
+        async Task<bool> MailFailedAsync() => Assert.Single(await database.Get<InvoiceService>().ListAsync(ct)).MailFailed;
+    }
+
+    [Fact]
     public async Task The_mail_carries_the_subject_and_text_that_were_edited_before_sending()
     {
         var ct = TestContext.Current.CancellationToken;

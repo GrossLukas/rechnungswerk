@@ -43,6 +43,9 @@ nicht mehr – ein Fehler wird mit Gutschrift oder Storno berichtigt.
 Läuft der Prüfdienst gerade nicht, kannst du die Rechnung trotzdem stellen. RechnungsWerk sagt dir dann, dass sie nicht
 amtlich geprüft ist; am Beleg im Archiv holst du die Prüfung nach.
 
+Geht die E-Mail nicht raus, ist die Rechnung trotzdem gestellt; in der Liste steht dann **Versand fehlgeschlagen**.
+Versuch es mit **Per E-Mail senden** noch einmal, oder klick in der Meldung auf **Ich verschicke sie selbst**.
+
 ### Welches Format?
 
 | Dein Kunde | Format |

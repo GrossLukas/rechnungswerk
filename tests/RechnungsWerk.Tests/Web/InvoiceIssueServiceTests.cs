@@ -52,6 +52,24 @@ public sealed class InvoiceIssueServiceTests
         Assert.Equal((InvoiceState.Open, 1190m), (await scenario.RowAsync(id)) is var row ? (row.State, row.OpenAmount) : default);
     }
 
+    /// <summary>Version 1.0 schickte auch Entwürfe; ging die Mail nicht raus, steht der Fehler noch am Entwurf.</summary>
+    [Fact]
+    public async Task A_mail_error_of_the_draft_does_not_stick_to_the_issued_invoice()
+    {
+        using var scenario = await CreateAsync();
+        var id = await scenario.DraftAsync();
+        await using (var db = scenario.Host.CreateDb())
+        {
+            await db.Invoices.ExecuteUpdateAsync(update => update.SetProperty(i => i.LastMailError, "Der Server antwortet nicht."), Ct);
+        }
+
+        Assert.True((await scenario.RowAsync(id)).MailFailed);
+
+        Succeed(await scenario.Issuer.IssueAsync(id, EInvoiceFormat.ZugferdPdf, Staff, Ct));
+
+        Assert.False((await scenario.RowAsync(id)).MailFailed);
+    }
+
     [Fact]
     public async Task Only_staff_issues_cancels_and_marks_as_paid()
     {

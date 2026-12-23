@@ -153,9 +153,17 @@
         break;
     default:
         <InvoiceProblems Invoice="Invoice" Problems="problems" CanEditCompany="canEditCompany" />
-        @if (Invoice is { LastMailError: { } mailError, SentAt: null })
+        @if (row.MailFailed)
         {
-            <Notice Class="no-print">@mailError</Notice>
+            <Notice Class="no-print">
+                <ChildContent>@Invoice.LastMailError</ChildContent>
+                <Action>
+                    @if (Invoice.IsLocked)
+                    {
+                        <button type="button" class="button button-plain" @onclick="SettleMailFailureAsync" aria-disabled="@(busy ? "true" : null)">Ich verschicke sie selbst</button>
+                    }
+                </Action>
+            </Notice>
         }
         <FormErrors Messages="result?.Errors" />
         break;
@@ -379,6 +387,14 @@ else if (previewError is not null)
                 FocusAfterRender(".page-action .button");
             });
     }
+
+    private Task SettleMailFailureAsync() => RunAsync(
+        actor => Mail.SettleFailureAsync(Id, actor),
+        _ =>
+        {
+            success = new SuccessMessage("Lade die Datei herunter und schick sie deinem Kunden.");
+            FocusAfterRender(".page-action .button");
+        });
 
     private Task PayAsync(DateOnly paidAt) => RunAsync(
         actor => Invoices.SetPaidAsync(Id, paidAt, actor),

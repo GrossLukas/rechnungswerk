@@ -34,6 +34,9 @@ public sealed record InvoiceRow(Invoice Invoice, InvoiceState State, decimal Ope
     /// <summary>Um diesen Betrag geht es hier: bei einer Schlussrechnung ohne die Abschläge, bei einer Gutschrift negativ.</summary>
     public decimal Amount => AmountOf(Invoice);
 
+    /// <summary>Die Mail mit der Rechnung ging nicht raus, und seitdem hat sich das nicht erledigt.</summary>
+    public bool MailFailed => State is not InvoiceState.Paid and not InvoiceState.Cancelled && Invoice is { SentAt: null, LastMailError: not null };
+
     internal static decimal AmountOf(Invoice invoice) =>
         (invoice.GrandTotal - invoice.Prepayments.Sum(p => p.GrossAmount)) * (invoice.Kind == InvoiceKind.CreditNote ? -1 : 1);
 }

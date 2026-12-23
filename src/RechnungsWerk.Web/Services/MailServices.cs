@@ -419,6 +419,20 @@ public sealed class InvoiceMailService(
             : ServiceResult.Fail(wasDraft ? $"Die Rechnung ist gestellt, die E-Mail ging aber nicht raus. {error}" : error);
     }
 
+    /// <summary>Die Mail ging nicht raus, und die Rechnung kommt jetzt anders zum Kunden: Dann ist der Fehler erledigt.</summary>
+    public async Task<ServiceResult> SettleFailureAsync(int invoiceId, Actor actor, CancellationToken cancellationToken = default)
+    {
+        if (!actor.CanWrite)
+        {
+            return ServiceResult.Fail(ArchiveService.NotAllowed);
+        }
+
+        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
+        await db.Invoices.Where(i => i.Id == invoiceId)
+            .ExecuteUpdateAsync(update => update.SetProperty(i => i.LastMailError, (string?)null), cancellationToken);
+        return ServiceResult.Ok(invoiceId);
+    }
+
     /// <summary>
     /// Testmail mit den Angaben aus dem Formular. Nur für Administratoren; gespeichertes Passwort und gespeicherter Schlüssel
     /// gelten dabei nur für den Zugang, für den sie gespeichert wurden.
