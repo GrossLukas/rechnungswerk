@@ -844,7 +844,18 @@ input[type="radio"] {
 }
 
 /* Unter einem Feld: Luft dazwischen. */
-.seal .notice {
+/* Antwort auf den Knopf rechts neben einem Feld: Sie steht mit Abstand darunter. */
+.field-row-action ~ .notice,
+.field-row-action + [role="status"] > .notice {
+    margin-top: var(--space-3);
+}
+
+.field-row-action + .saved {
+    margin: 0;
+    text-align: right;
+}
+
+.field-row-action + .saved:not(:empty) {
     margin-top: var(--space-3);
 }
 
@@ -894,6 +905,11 @@ input[type="radio"] {
     font-size: 14px;
     font-weight: 500;
     color: var(--color-success);
+}
+
+/* Seit dem Speichern wurde wieder etwas geändert (app.js). */
+[data-edited] .saved {
+    visibility: hidden;
 }
 
 /* Haken vor der Bestätigung; für Screenreader ist er stumm. */

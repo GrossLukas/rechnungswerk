@@ -24,19 +24,23 @@ document.addEventListener('click', (event) => {
 // gibt es auch nichts mehr zu verlieren.
 let edited = null;
 const hasEdits = () => edited?.isConnected === true;
-const guardOf = (event, selector) => (event.target instanceof Element ? event.target.closest(selector)?.closest('[data-guard]') : null);
+const noteEdit = (event, selector) => {
+    const form = event.target instanceof Element ? event.target.closest(selector)?.closest('[data-guard]') : null;
+    if (form) {
+        edited = form;
+        // Blendet ein „Gespeichert“ von vorhin aus – es stimmt jetzt nicht mehr.
+        form.dataset.edited = '';
+    }
+};
 for (const type of ['input', 'change']) {
-    document.addEventListener(type, (event) => {
-        edited = guardOf(event, 'input, select, textarea') ?? edited;
-    });
+    document.addEventListener(type, (event) => noteEdit(event, 'input, select, textarea'));
 }
-document.addEventListener('click', (event) => {
-    // Positionen kommen und gehen per Knopf, ganz ohne Eingabe.
-    edited = guardOf(event, '.lines button') ?? edited;
-});
+// Positionen kommen und gehen per Knopf, ganz ohne Eingabe.
+document.addEventListener('click', (event) => noteEdit(event, '.lines button'));
 document.addEventListener('submit', (event) => {
     if (event.target === edited) {
         edited = null;
+        delete event.target.dataset.edited;
     }
 }, true);
 document.addEventListener('click', (event) => {
