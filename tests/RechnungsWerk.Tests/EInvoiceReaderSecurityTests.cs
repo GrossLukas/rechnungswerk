@@ -158,7 +158,7 @@ public sealed class EInvoiceReaderSecurityTests
     {
         var pdf = new EInvoiceWriter().Write(TestInvoices.Sample(), EInvoiceFormat.ZugferdPdf);
         using var document = PdfReader.Open(new MemoryStream(pdf), PdfDocumentOpenMode.Modify);
-        var associated = (PdfArray)((PdfReference)document.Internals.Catalog.Elements["/AF"]!).Value;
+        var associated = document.Internals.Catalog.Elements.GetArray("/AF")!;
         foreach (var (name, content) in files)
         {
             using var compressed = new MemoryStream();

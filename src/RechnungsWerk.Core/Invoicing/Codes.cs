@@ -219,49 +219,4 @@ public static class CodeLabels
         "TXD" => "Steuer",
         _ => $"Hinweis {code}",
     };
-
-    public static string Country(string? code) => code is null ? "" : Countries.GetValueOrDefault(code, code);
-
-    /// <summary>Die Staaten der EU und die häufigsten Handelspartner; andere erscheinen mit ihrem Code.</summary>
-    private static readonly Dictionary<string, string> Countries = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ["AT"] = "Österreich",
-        ["BE"] = "Belgien",
-        ["BG"] = "Bulgarien",
-        ["CA"] = "Kanada",
-        ["CH"] = "Schweiz",
-        ["CN"] = "China",
-        ["CY"] = "Zypern",
-        ["CZ"] = "Tschechien",
-        ["DE"] = "Deutschland",
-        ["DK"] = "Dänemark",
-        ["EE"] = "Estland",
-        ["ES"] = "Spanien",
-        ["FI"] = "Finnland",
-        ["FR"] = "Frankreich",
-        ["GB"] = "Vereinigtes Königreich",
-        ["GR"] = "Griechenland",
-        ["HR"] = "Kroatien",
-        ["HU"] = "Ungarn",
-        ["IE"] = "Irland",
-        ["IT"] = "Italien",
-        ["JP"] = "Japan",
-        ["LI"] = "Liechtenstein",
-        ["LT"] = "Litauen",
-        ["LU"] = "Luxemburg",
-        ["LV"] = "Lettland",
-        ["MT"] = "Malta",
-        ["NL"] = "Niederlande",
-        ["NO"] = "Norwegen",
-        ["PL"] = "Polen",
-        ["PT"] = "Portugal",
-        ["RO"] = "Rumänien",
-        ["RS"] = "Serbien",
-        ["SE"] = "Schweden",
-        ["SI"] = "Slowenien",
-        ["SK"] = "Slowakei",
-        ["TR"] = "Türkei",
-        ["UA"] = "Ukraine",
-        ["US"] = "Vereinigte Staaten",
-    };
 }

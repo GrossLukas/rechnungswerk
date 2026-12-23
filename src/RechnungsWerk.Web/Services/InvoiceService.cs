@@ -72,9 +72,6 @@ public sealed class InvoiceService(IDbContextFactory<AppDbContext> dbFactory, EI
         (prefix ?? "").Replace("{Jahr}", year.ToString(CultureInfo.InvariantCulture), StringComparison.OrdinalIgnoreCase)
         + counter.ToString("0000", CultureInfo.InvariantCulture);
 
-    public static string DefaultPaymentTerms(DateOnly? dueDate) =>
-        dueDate is { } due ? $"Zahlbar ohne Abzug bis zum {GermanFormat.Date(due)}." : "Zahlbar sofort ohne Abzug.";
-
     public async Task<ServiceResult> SaveAsync(InvoiceForm form, Actor actor, CancellationToken cancellationToken = default)
     {
         if (!actor.CanWrite)
@@ -193,7 +190,7 @@ public sealed class InvoiceService(IDbContextFactory<AppDbContext> dbFactory, EI
         invoice.ServicePeriodStart = form.ServiceMode == ServiceDateMode.Period ? form.ServicePeriodStart : null;
         invoice.ServicePeriodEnd = form.ServiceMode == ServiceDateMode.Period ? form.ServicePeriodEnd : null;
         invoice.DueDate = form.DueDate;
-        invoice.PaymentTerms = FormRules.Clean(form.PaymentTerms) ?? DefaultPaymentTerms(form.DueDate);
+        invoice.PaymentTerms = FormRules.Clean(form.PaymentTerms) ?? InvoiceTexts.DefaultPaymentTerms(form.DueDate);
         invoice.BuyerReference = FormRules.Clean(form.BuyerReference);
         invoice.OrderReference = FormRules.Clean(form.OrderReference);
         invoice.Note = FormRules.Clean(form.Note);

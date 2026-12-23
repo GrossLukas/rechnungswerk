@@ -126,7 +126,7 @@ public sealed class CompanyForm : IValidatableObject
         }
 
         // Dieselbe Codeliste wie beim Schreiben der E-Rechnung – sonst ließe sich die Rechnung später nicht erzeugen.
-        if (!EInvoiceWriter.IsKnownCountry(CountryCode))
+        if (!Countries.IsKnown(CountryCode))
         {
             yield return new ValidationResult(FormRules.UnknownCountry, [nameof(CountryCode)]);
         }
@@ -226,7 +226,7 @@ public sealed class CustomerForm : IValidatableObject
         }
 
         // Dieselbe Codeliste wie beim Schreiben der E-Rechnung – sonst ließe sich die Rechnung später nicht erzeugen.
-        if (!EInvoiceWriter.IsKnownCountry(CountryCode))
+        if (!Countries.IsKnown(CountryCode))
         {
             yield return new ValidationResult(FormRules.UnknownCountry, [nameof(CountryCode)]);
         }
@@ -358,6 +358,7 @@ public sealed class InvoiceForm
             Quantity = l.Quantity,
             UnitCode = l.UnitCode,
             UnitPrice = l.UnitPrice,
+            VatCategory = !smallBusiness && l.VatRate > 0m ? VatCategory.Standard : VatCategory.Exempt,
             VatRate = smallBusiness ? 0m : l.VatRate,
         });
 
@@ -467,7 +468,7 @@ public sealed class InvoiceForm
         ServicePeriodEnd = invoice.ServicePeriodEnd,
         DueDate = invoice.DueDate,
         // Der gespeicherte Vorschlag ist keine eigene Eingabe: leer laden, damit er beim Speichern zur Fälligkeit passt.
-        PaymentTerms = invoice.PaymentTerms == InvoiceService.DefaultPaymentTerms(invoice.DueDate) ? null : invoice.PaymentTerms,
+        PaymentTerms = invoice.PaymentTerms == InvoiceTexts.DefaultPaymentTerms(invoice.DueDate) ? null : invoice.PaymentTerms,
         BuyerReference = invoice.BuyerReference,
         OrderReference = invoice.OrderReference,
         Note = invoice.Note,

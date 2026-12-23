@@ -4,10 +4,7 @@
     <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
   </PropertyGroup>
   <ItemGroup>
-    <!-- E-Rechnung (Apache-2.0) -->
-    <PackageVersion Include="ZUGFeRD-csharp" Version="18.0.1" />
-    <PackageVersion Include="ZUGFeRD.PDF-csharp" Version="18.0.1" />
-    <!-- PDF (MIT): Fork von PDFsharp, den ZUGFeRD.PDF-csharp für PDF/A-3 voraussetzt -->
+    <!-- PDF (MIT): PDFsharp in der Fassung, die eigene XMP-Metadaten zulässt – PDF/A-3 braucht sie -->
     <PackageVersion Include="PDFsharp-extended" Version="1.4.0" />
     <!-- Versand (MIT) -->
     <PackageVersion Include="MailKit" Version="4.18.2" />

@@ -19,12 +19,34 @@ public sealed record SellerInfo
 
     /// <summary>Kleinunternehmer nach § 19 UStG: keine Umsatzsteuer, Steuerkategorie E.</summary>
     public bool IsSmallBusiness { get; init; }
+
+    /// <summary>Sitz der Gesellschaft, wenn er vom Ort der Anschrift abweicht (§ 35a GmbHG, § 37a HGB).</summary>
+    public string? LegalSeat { get; init; }
+
+    /// <summary>Registergericht, z. B. „Amtsgericht Charlottenburg“.</summary>
+    public string? RegisterCourt { get; init; }
+
+    /// <summary>Registernummer, z. B. „HRB 12345 B“.</summary>
+    public string? RegisterNumber { get; init; }
+
+    /// <summary>Geschäftsführung, Vorstand oder Inhaber mit Vor- und Nachnamen.</summary>
+    public string? Management { get; init; }
+
+    /// <summary>Gläubiger-Identifikationsnummer für SEPA-Lastschriften.</summary>
+    public string? CreditorId { get; init; }
+
+    /// <summary>Versteuerung nach vereinnahmten Entgelten (§ 20 UStG) – ab 2028 eine Pflichtangabe.</summary>
+    public bool UsesCashAccounting { get; init; }
 }
 
 /// <summary>Rechnungsempfänger.</summary>
 public sealed record BuyerInfo
 {
     public required string Name { get; init; }
+
+    /// <summary>Zusatz zur Anschrift, z. B. Abteilung oder Gebäude.</summary>
+    public string? AddressSupplement { get; init; }
+
     public required string Street { get; init; }
     public required string PostalCode { get; init; }
     public required string City { get; init; }
@@ -33,7 +55,29 @@ public sealed record BuyerInfo
     public string? Email { get; init; }
     public string? LeitwegId { get; init; }
     public string? VatId { get; init; }
+
+    /// <summary>Registernummer des Kunden; weist ihn bei § 13b UStG aus, wenn er keine USt-IdNr. hat.</summary>
+    public string? RegisterNumber { get; init; }
+
     public string? CustomerNumber { get; init; }
+
+    /// <summary>Nummer, unter der der Kunde den Rechnungssteller führt – Bundesbehörden verlangen sie, wenn sie eine vergeben haben.</summary>
+    public string? SupplierNumber { get; init; }
+
+    /// <summary>Konto, von dem bei Lastschrift abgebucht wird.</summary>
+    public string? Iban { get; init; }
+
+    public string? MandateReference { get; init; }
+}
+
+/// <summary>Abweichende Liefer- oder Baustellenanschrift.</summary>
+public sealed record DeliveryAddress
+{
+    public string? Name { get; init; }
+    public required string Street { get; init; }
+    public required string PostalCode { get; init; }
+    public required string City { get; init; }
+    public string CountryCode { get; init; } = "DE";
 }
 
 /// <summary>Eine Rechnungsposition mit Nettopreis.</summary>
@@ -48,13 +92,34 @@ public sealed record InvoiceLineItem
 
     public decimal UnitPrice { get; init; }
 
-    /// <summary>Umsatzsteuersatz in Prozent (19, 7 oder 0).</summary>
+    /// <summary>Rabatt auf diese Position in Prozent.</summary>
+    public decimal DiscountPercent { get; init; }
+
+    public VatCategory VatCategory { get; init; } = VatCategory.Standard;
+
+    /// <summary>Umsatzsteuersatz in Prozent (19 oder 7); außerhalb des Regelsteuersatzes ohne Bedeutung.</summary>
     public decimal VatRate { get; init; }
 }
+
+/// <summary>Skonto: Nachlass bei Zahlung innerhalb einer Frist ab dem Rechnungsdatum.</summary>
+public sealed record CashDiscount(int Days, decimal Percent);
+
+/// <summary>Verweis auf eine frühere Rechnung (BG-3), etwa die stornierte.</summary>
+public sealed record InvoiceReference(string Number, DateOnly IssueDate);
+
+/// <summary>Gestellte Abschlagsrechnung, die in der Schlussrechnung abgezogen wird.</summary>
+public sealed record Prepayment(string Number, DateOnly IssueDate, decimal NetAmount, decimal TaxAmount)
+{
+    public decimal GrossAmount => NetAmount + TaxAmount;
+}
+
+/// <summary>Beilage zur Rechnung (BG-24), etwa ein Stundennachweis.</summary>
+public sealed record InvoiceAttachment(string FileName, string MimeType, byte[] Content, string? Description = null);
 
 /// <summary>Alle Angaben, aus denen XRechnung, ZUGFeRD und das sichtbare PDF entstehen.</summary>
 public sealed record InvoiceDocument
 {
+    public InvoiceKind Kind { get; init; } = InvoiceKind.Invoice;
     public required string Number { get; init; }
     public required DateOnly IssueDate { get; init; }
     public DateOnly? DeliveryDate { get; init; }
@@ -62,20 +127,40 @@ public sealed record InvoiceDocument
     public DateOnly? ServicePeriodEnd { get; init; }
     public DateOnly? DueDate { get; init; }
     public string? PaymentTerms { get; init; }
+    public IReadOnlyList<CashDiscount> CashDiscounts { get; init; } = [];
+    public PaymentMethod PaymentMethod { get; init; } = PaymentMethod.Transfer;
 
     /// <summary>Käuferreferenz (BT-10), bei Behörden die Leitweg-ID.</summary>
     public string? BuyerReference { get; init; }
 
     public string? OrderReference { get; init; }
+    public string? ContractReference { get; init; }
+    public string? ProjectReference { get; init; }
     public string? Note { get; init; }
 
-    /// <summary>Grund für steuerfreie Positionen (0 %), z. B. „Steuerfrei nach § 4 Nr. 21 UStG“.</summary>
+    /// <summary>Grund für steuerfreie Positionen, z. B. „Steuerfrei nach § 4 Nr. 21 UStG“.</summary>
     public string? TaxExemptionReason { get; init; }
 
+    /// <summary>Hinweis auf die zweijährige Aufbewahrungspflicht von Privatleuten bei Leistungen an einem Grundstück.</summary>
+    public bool RetentionNotice { get; init; }
+
+    /// <summary>Rabatt auf alle Positionen in Prozent.</summary>
+    public decimal DiscountPercent { get; init; }
+
     public string Currency { get; init; } = "EUR";
+
+    /// <summary>Die Rechnung, die storniert oder korrigiert wird.</summary>
+    public InvoiceReference? CorrectedInvoice { get; init; }
+
+    public IReadOnlyList<Prepayment> Prepayments { get; init; } = [];
     public required SellerInfo Seller { get; init; }
     public required BuyerInfo Buyer { get; init; }
+    public DeliveryAddress? DeliverTo { get; init; }
     public required IReadOnlyList<InvoiceLineItem> Lines { get; init; }
+    public IReadOnlyList<InvoiceAttachment> Attachments { get; init; } = [];
+
+    /// <summary>Firmenlogo (PNG oder JPEG) für das PDF.</summary>
+    public byte[]? Logo { get; init; }
 
     /// <summary>
     /// Käuferreferenz, wie sie in die E-Rechnung geschrieben wird. XRechnung verlangt sie immer (BR-DE-15):

@@ -293,7 +293,7 @@ internal static class CiiInvoiceMapper
             details.Add("Klassifizierung", Join(values.Text(classification, "ClassCode"), values.Text(classification, "ClassName")));
         }
 
-        details.Add("Ursprungsland", CodeLabels.Country(values.Text(product, "OriginTradeCountry", "ID")) is { Length: > 0 } country ? country : null);
+        details.Add("Ursprungsland", Countries.Name(values.Text(product, "OriginTradeCountry", "ID")) is { Length: > 0 } country ? country : null);
         foreach (var characteristic in product.All("ApplicableProductCharacteristic"))
         {
             details.Add(values.Text(characteristic, "Description") ?? "Merkmal", values.Text(characteristic, "Value"));

@@ -155,7 +155,7 @@ internal static class UblInvoiceMapper
                 details.Add("Klassifizierung", values.Text(code));
             }
 
-            details.Add("Ursprungsland", CodeLabels.Country(values.Text(item, "OriginCountry", "IdentificationCode")) is { Length: > 0 } country ? country : null);
+            details.Add("Ursprungsland", Countries.Name(values.Text(item, "OriginCountry", "IdentificationCode")) is { Length: > 0 } country ? country : null);
             foreach (var property in item.All("AdditionalItemProperty"))
             {
                 details.Add(values.Text(property, "Name") ?? "Merkmal", values.Text(property, "Value"));

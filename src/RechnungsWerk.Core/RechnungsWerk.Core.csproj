@@ -5,8 +5,6 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="ZUGFeRD-csharp" />
-    <PackageReference Include="ZUGFeRD.PDF-csharp" />
     <PackageReference Include="PDFsharp-extended" />
     <PackageReference Include="MailKit" />
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />

@@ -277,7 +277,6 @@ Verwendete Komponenten (jeweils unter eigener Lizenz):
   [XRechnung-Konfiguration](https://github.com/itplr-kosit/validator-configuration-xrechnung) – Apache-2.0.
   Sie liegen nicht im Repository; das Validator-Image lädt sie beim Bau aus den offiziellen Releases und prüft die
   SHA-256-Prüfsummen.
-- [ZUGFeRD-csharp](https://github.com/stephanstapel/ZUGFeRD-csharp) – Apache-2.0
 - [PDFsharp-extended](https://github.com/KDS/PDFsharp/tree/pdfsharp-6-2-1-extended) (Abwandlung von PDFsharp, für PDF/A-3) und [MailKit](https://github.com/jstedfast/MailKit) – MIT
 - Schrift Liberation Sans – SIL Open Font License (siehe `src/RechnungsWerk.Core/Pdf/Fonts/OFL.txt`)
 - Das Windows-Programm bringt außerdem die .NET-Laufzeit (MIT) und für den Prüfdienst

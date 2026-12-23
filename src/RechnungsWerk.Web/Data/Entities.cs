@@ -202,7 +202,7 @@ public sealed class Invoice
     public void UpdateTotals()
     {
         var calculation = InvoiceCalculator.Calculate(ToDocument());
-        NetTotal = calculation.LineTotal;
+        NetTotal = calculation.NetTotal;
         GrandTotal = calculation.GrandTotal;
     }
 
@@ -245,6 +245,7 @@ public sealed class InvoiceLine
         Quantity = Quantity,
         UnitCode = UnitCode,
         UnitPrice = UnitPrice,
+        VatCategory = VatRate > 0m ? VatCategory.Standard : VatCategory.Exempt,
         VatRate = VatRate,
     };
 }

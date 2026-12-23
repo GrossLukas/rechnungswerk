@@ -5,8 +5,6 @@ using PdfSharp.Pdf.IO;
 using RechnungsWerk.Core.EInvoice;
 using RechnungsWerk.Core.Invoicing;
 using RechnungsWerk.Core.Pdf;
-using s2industries.ZUGFeRD;
-using s2industries.ZUGFeRD.PDF;
 
 namespace RechnungsWerk.Tests;
 
@@ -54,20 +52,23 @@ public sealed class ZugferdPdfTests
     }
 
     [Fact]
-    public void Repairing_the_embedded_xml_keeps_document_information_and_xmp_metadata()
+    public void Document_information_and_xmp_metadata_say_the_same()
     {
-        var document = TestInvoices.WithServicePeriod();
-        var calculation = InvoiceCalculator.Calculate(document);
-        using var library = new MemoryStream();
-        InvoicePdfProcessor.SaveToPdf(library, ZUGFeRDVersion.Version23, Profile.Comfort, ZUGFeRDFormats.CII,
-            new MemoryStream(new InvoicePdfRenderer().Render(document, calculation)), EInvoiceWriter.BuildDescriptor(document, calculation));
-        var original = library.ToArray();
+        var pdf = writer.Write(TestInvoices.BusinessCases["Sonderzeichen"], EInvoiceFormat.ZugferdPdf);
 
-        var repaired = CiiDeliveryWorkaround.ApplyToPdf(original);
+        using var document = PdfReader.Open(new MemoryStream(pdf), PdfDocumentOpenMode.Import);
+        var metadata = Assert.IsType<PdfDictionary>(Resolve(document.Internals.Catalog.Elements["/Metadata"]));
+        var xmp = System.Xml.Linq.XDocument.Parse(Encoding.UTF8.GetString(metadata.Stream.Value).Split("?>", 2)[1].Split("<?xpacket")[0]);
+        string Value(string name) => xmp.Descendants().Single(e => e.Name.LocalName == name && !e.Name.NamespaceName.StartsWith("http://www.aiim.org", StringComparison.Ordinal)).Value;
 
-        // PDF/A verlangt, dass Info-Verzeichnis und XMP zusammenpassen – die Reparatur darf daran nichts ändern.
-        Assert.NotEqual(original, repaired);
-        Assert.Equal(Metadata(original), Metadata(repaired));
+        // PDF/A verlangt, dass Info-Verzeichnis und XMP zusammenpassen.
+        Assert.Equal(document.Info.Title, Value("title"));
+        Assert.Equal(document.Info.Author, Value("creator"));
+        Assert.Equal(document.Info.Subject, Value("description"));
+        Assert.Equal(document.Info.Creator, Value("CreatorTool"));
+        Assert.Equal(document.Info.CreationDate.ToUniversalTime(),
+            DateTimeOffset.Parse(Value("CreateDate"), System.Globalization.CultureInfo.InvariantCulture).UtcDateTime);
+        Assert.Equal(document.Info.CreationDate, document.Info.ModificationDate);
     }
 
     [Fact]
@@ -145,14 +146,6 @@ public sealed class ZugferdPdfTests
         }
 
         return used;
-    }
-
-    private static (string Info, string Xmp) Metadata(byte[] pdf)
-    {
-        using var document = PdfReader.Open(new MemoryStream(pdf), PdfDocumentOpenMode.Import);
-        var info = string.Join("; ", document.Info.Elements.Keys.Order(StringComparer.Ordinal).Select(key => $"{key}={document.Info.Elements[key]}"));
-        var metadata = Assert.IsType<PdfDictionary>(Resolve(document.Internals.Catalog.Elements["/Metadata"]));
-        return (info, Encoding.UTF8.GetString(metadata.Stream.Value));
     }
 
     private static PdfDictionary FacturXSpec(PdfDictionary catalog)

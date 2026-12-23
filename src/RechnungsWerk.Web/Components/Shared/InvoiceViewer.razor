@@ -402,7 +402,7 @@
             .. party.AdditionalLines,
             $"{party.PostalCode} {party.City}".Trim(),
             party.Region,
-            string.Equals(party.CountryCode, "DE", StringComparison.OrdinalIgnoreCase) ? null : CodeLabels.Country(party.CountryCode),
+            string.Equals(party.CountryCode, "DE", StringComparison.OrdinalIgnoreCase) ? null : Countries.Name(party.CountryCode),
         ]).OfType<string>().Where(line => !string.IsNullOrWhiteSpace(line));
 
     private static RenderFragment? Detail(string? text) => string.IsNullOrWhiteSpace(text)

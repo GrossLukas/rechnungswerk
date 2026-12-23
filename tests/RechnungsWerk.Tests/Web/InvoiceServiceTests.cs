@@ -134,7 +134,7 @@ public sealed class InvoiceServiceTests
         Assert.All(invoice!.Lines, line => Assert.Equal(0m, line.VatRate));
         Assert.Equal(invoice.NetTotal, invoice.GrandTotal);
         var tax = Assert.Single(InvoiceCalculator.Calculate(invoice.ToDocument()).Taxes);
-        Assert.Equal(InvoiceCalculator.Exempt, tax.CategoryCode);
+        Assert.Equal("E", tax.CategoryCode);
         Assert.Equal(InvoiceCalculator.SmallBusinessExemptionReason, tax.ExemptionReason);
     }
 
@@ -173,7 +173,7 @@ public sealed class InvoiceServiceTests
 
         var error = Assert.Throws<EInvoiceWriteException>(() => service.Render(invoice!, EInvoiceFormat.XRechnungUbl));
         Assert.Contains("„UK“", error.Message, StringComparison.Ordinal);
-        Assert.Contains("Rechnungsempfänger", error.Message, StringComparison.Ordinal);
+        Assert.Contains("beim Kunden", error.Message, StringComparison.Ordinal);
     }
 
     [Fact]

@@ -14,19 +14,18 @@ public sealed class KositValidatorIntegrationTests
 {
     private static readonly string? ValidatorUrl = Environment.GetEnvironmentVariable("RECHNUNGSWERK_VALIDATOR_URL");
 
-    [Theory]
-    [MemberData(nameof(EInvoiceRoundTripTests.AllFormats), MemberType = typeof(EInvoiceRoundTripTests))]
-    public Task Generated_invoice_is_accepted_by_the_kosit_validator(EInvoiceFormat format, bool smallBusiness) =>
-        AssertAcceptedAsync(TestInvoices.Sample(smallBusiness), format, $"{format} (Kleinunternehmer: {smallBusiness})");
+    /// <summary>
+    /// Hinweise, die in Ordnung sind: Eine Abschlagsrechnung hat noch kein Leistungsdatum. Und die Regel CII-SR-476 zählt die
+    /// Anhänge der ganzen Rechnung zusammen statt je Dokument – die Norm erlaubt beliebig viele (BG-24).
+    /// </summary>
+    private static readonly HashSet<(InvoiceKind? Kind, string RuleId)> Expected = [(InvoiceKind.Partial, "BR-DE-TMP-32"), (null, "CII-SR-476")];
 
     [Theory]
-    [MemberData(nameof(EInvoiceRoundTripTests.AllFormats), MemberType = typeof(EInvoiceRoundTripTests))]
-    public Task Invoice_with_service_period_is_accepted_by_the_kosit_validator(EInvoiceFormat format, bool smallBusiness) =>
-        AssertAcceptedAsync(TestInvoices.WithServicePeriod(smallBusiness), format, $"{format} mit Leistungszeitraum (Kleinunternehmer: {smallBusiness})");
-
-    private static async Task AssertAcceptedAsync(InvoiceDocument document, EInvoiceFormat format, string label)
+    [MemberData(nameof(BusinessCaseTests.All), MemberType = typeof(BusinessCaseTests))]
+    public async Task Invoice_is_accepted_by_the_kosit_validator(string name, EInvoiceFormat format)
     {
         Assert.SkipWhen(string.IsNullOrWhiteSpace(ValidatorUrl), "RECHNUNGSWERK_VALIDATOR_URL ist nicht gesetzt.");
+        var document = TestInvoices.BusinessCases[name];
 
         var file = new EInvoiceWriter().Write(document, format);
         var xml = new EInvoiceReader().ExtractXml(file);
@@ -36,9 +35,16 @@ public sealed class KositValidatorIntegrationTests
         var report = await client.ValidateAsync(xml, TestContext.Current.CancellationToken);
 
         var problems = string.Join(Environment.NewLine, report.Messages.Select(m => $"{m.Level} {m.RuleId}: {m.Text}"));
-        Assert.True(report.IsAcceptable, $"{label} abgelehnt:{Environment.NewLine}{problems}");
-        Assert.Equal(0, report.ErrorCount);
-        Assert.Equal(format == EInvoiceFormat.ZugferdPdf ? "EN16931 (CII)" : format == EInvoiceFormat.XRechnungUbl
-            ? "EN16931 XRechnung (UBL Invoice)" : "EN16931 XRechnung (CII)", report.ScenarioName);
+        Assert.True(report.IsAcceptable, $"{name} als {format} abgelehnt:{Environment.NewLine}{problems}");
+        // Auch Warnungen zählen: Manche Empfänger lehnen schon deswegen ab.
+        Assert.True(report.Messages.All(m => Expected.Contains((document.Kind, m.RuleId ?? "")) || Expected.Contains((null, m.RuleId ?? ""))),
+            $"{name} als {format}:{Environment.NewLine}{problems}");
+        Assert.Equal((format, document.Kind) switch
+        {
+            (EInvoiceFormat.ZugferdPdf, _) => "EN16931 (CII)",
+            (EInvoiceFormat.XRechnungCii, _) => "EN16931 XRechnung (CII)",
+            (_, InvoiceKind.CreditNote) => "EN16931 XRechnung (UBL CreditNote)",
+            _ => "EN16931 XRechnung (UBL Invoice)",
+        }, report.ScenarioName);
     }
 }

@@ -151,7 +151,7 @@
 
         <dl class="totals-list editor-totals">
             <div><dt>Netto</dt><dd>@GermanFormat.Money(Calculation.LineTotal)</dd></div>
-            @foreach (var tax in Calculation.Taxes.Where(t => t.CategoryCode != InvoiceCalculator.Exempt))
+            @foreach (var tax in Calculation.Taxes.Where(t => t.VatCategory == VatCategory.Standard))
             {
                 <div><dt>USt @GermanFormat.Percent(tax.Rate)</dt><dd>@GermanFormat.Money(tax.TaxAmount)</dd></div>
             }
@@ -171,7 +171,7 @@
         <Field Label="Käuferreferenz" For="() => form.BuyerReference" Error="@Error(nameof(InvoiceForm.BuyerReference))"><InputText @bind-Value="form.BuyerReference" /></Field>
         <Field Label="Bestellnummer" For="() => form.OrderReference" Error="@Error(nameof(InvoiceForm.OrderReference))"><InputText @bind-Value="form.OrderReference" /></Field>
         <Field Label="Zahlungsbedingungen" For="() => form.PaymentTerms" Error="@Error(nameof(InvoiceForm.PaymentTerms))">
-            <InputText @bind-Value="form.PaymentTerms" placeholder="@InvoiceService.DefaultPaymentTerms(form.DueDate)" />
+            <InputText @bind-Value="form.PaymentTerms" placeholder="@InvoiceTexts.DefaultPaymentTerms(form.DueDate)" />
         </Field>
         <Field Label="Hinweis" For="() => form.Note" Error="@Error(nameof(InvoiceForm.Note))"><InputTextArea @bind-Value="form.Note" rows="3" /></Field>
         <Field Label="Versandformat" For="() => form.PreferredFormat">

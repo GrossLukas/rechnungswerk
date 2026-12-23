@@ -50,9 +50,32 @@ internal static partial class InvoiceMapping
             }
         }
 
-        // Dateien aus dem PDF stehen hinter denen aus dem XML.
-        found.AddRange(source.EmbeddedFiles.Select(f => f with { Index = binaryObjects.Count + f.Index }));
+        // Dateien aus dem PDF stehen hinter denen aus dem XML – außer das XML verweist selbst auf sie: Dann ist beides ein Anhang.
+        var embedded = source.EmbeddedFiles.Select(f => f with { Index = binaryObjects.Count + f.Index }).ToList();
+        for (var i = 0; i < found.Count; i++)
+        {
+            if (EmbeddedFile(found[i].ExternalUri, embedded) is { } file)
+            {
+                embedded.Remove(file);
+                found[i] = file with { Id = found[i].Id, Description = found[i].Description };
+            }
+        }
+
+        found.AddRange(embedded);
         return found;
+    }
+
+    /// <summary>Die Datei im PDF, auf die ein Verweis wie „#ef=Aufmass.png“ zeigt; Sonderzeichen können darin verschlüsselt sein.</summary>
+    private static AttachmentView? EmbeddedFile(string? uri, List<AttachmentView> embedded)
+    {
+        if (uri?.StartsWith(CiiInvoiceWriter.EmbeddedFilePrefix, StringComparison.OrdinalIgnoreCase) != true)
+        {
+            return null;
+        }
+
+        var name = uri[CiiInvoiceWriter.EmbeddedFilePrefix.Length..];
+        return embedded.FirstOrDefault(f => string.Equals(f.FileName, name, StringComparison.OrdinalIgnoreCase))
+               ?? embedded.FirstOrDefault(f => string.Equals(f.FileName, Uri.UnescapeDataString(name), StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>In UBL steht das Thema eines Hinweises vorn im Text: <c>#AAC#Text</c>.</summary>
