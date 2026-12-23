@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using RechnungsWerk.Core.Archive;
 using RechnungsWerk.Core.EInvoice;
 using RechnungsWerk.Web.Data;
+using RechnungsWerk.Web.Infrastructure;
 using RechnungsWerk.Web.Services;
 
 namespace RechnungsWerk.Tests.Archive;
@@ -17,13 +18,13 @@ public sealed class ArchiveImportTests
         using var host = new ArchiveTestHost();
         var folder = CreateStock(host);
 
-        var (preview, problem) = host.Import.Scan(folder, ArchiveTestHost.Admin);
+        var (preview, problem) = await host.Import.ScanAsync(folder, ArchiveTestHost.Admin, Ct);
 
         Assert.Null(problem);
         Assert.Equal(4, preview!.Files);
-        Assert.Equal(1, preview.OtherFormat);
-        Assert.Equal(1, preview.Empty);
-        Assert.Equal(0, preview.TooLarge);
+        Assert.Equal(1, preview.Count(ImportSkipReason.OtherFormat));
+        Assert.Equal(1, preview.Count(ImportSkipReason.Empty));
+        Assert.Equal(0, preview.Count(ImportSkipReason.TooLarge));
         await using (var before = host.CreateDb())
         {
             // Zählen ändert nichts.
@@ -69,12 +70,16 @@ public sealed class ArchiveImportTests
         Assert.True(File.Exists(Path.Combine(folder, "2024", "Müller GmbH", "scan.png")));
         Assert.True(File.Exists(Path.Combine(folder, "notiz.docx")));
 
-        // Im Protokoll: je Beleg ein Eintrag, am Ende einer für den Lauf.
+        // Im Protokoll: einer für den Beginn, je Beleg ein Eintrag, am Ende einer für den Lauf.
         var journal = await db.ArchiveJournal.AsNoTracking().OrderBy(e => e.Sequence).ToListAsync(Ct);
+        Assert.Equal(ArchiveAction.ImportStarted, journal[0].Action);
+        Assert.Contains("4 Dateien", JournalText.Details(journal[0]));
         Assert.Equal(5, journal.Count(e => e.Action == ArchiveAction.DocumentArchived));
         var summary = journal.Single(e => e.Action == ArchiveAction.ImportFinished);
         Assert.Equal(ArchiveAction.ImportFinished, summary.Action);
         Assert.Contains("4 archiviert", JournalText.Details(summary));
+        Assert.Contains("2 übergangen", JournalText.Details(summary));
+        Assert.Null(await host.Import.LastUnfinishedAsync(Ct));
         Assert.True(JournalText.IsAdministrative(summary.Action));
         Assert.True((await host.Integrity.CheckAsync(ArchiveTestHost.Admin, Ct))!.Ok);
     }
@@ -113,7 +118,7 @@ public sealed class ArchiveImportTests
         Assert.Equal((5, 4, 1), (progress.Done, progress.Archived, progress.Rejected));
         var rejection = Assert.Single(progress.Rejections);
         Assert.Equal(Path.Combine("2025", "kein-pdf.pdf"), rejection.File);
-        Assert.Equal("Der Inhalt passt nicht zur Endung .pdf. Die Datei ist vermutlich beschädigt.", rejection.Reason);
+        Assert.Equal("Der Inhalt passt nicht zur Endung .pdf. Die Datei ist vermutlich beschädigt.", rejection.Text);
     }
 
     [Fact]
@@ -122,7 +127,7 @@ public sealed class ArchiveImportTests
         using var host = new ArchiveTestHost();
         var folder = CreateStock(host);
 
-        Assert.NotNull(host.Import.Scan(folder, ArchiveTestHost.Accountant).Problem);
+        Assert.NotNull((await host.Import.ScanAsync(folder, ArchiveTestHost.Accountant, Ct)).Problem);
         var asAccountant = await host.Import.StartAsync(folder, ArchiveTestHost.Password, ArchiveTestHost.Accountant, Ct);
         var withoutPassword = await host.Import.StartAsync(folder, null, ArchiveTestHost.Admin, Ct);
         var wrongPassword = await host.Import.StartAsync(folder, "falsch", ArchiveTestHost.Admin, Ct);
@@ -143,14 +148,16 @@ public sealed class ArchiveImportTests
         var empty = Directory.CreateDirectory(Path.Combine(host.Folder, "leer")).FullName;
         var root = Path.GetPathRoot(host.Folder)!;
 
-        Assert.NotNull(host.Import.Scan("rechnungen", ArchiveTestHost.Admin).Problem);
-        Assert.NotNull(host.Import.Scan(Path.Combine(host.Folder, "gibt-es-nicht"), ArchiveTestHost.Admin).Problem);
-        Assert.Contains("Laufwerk", host.Import.Scan(root, ArchiveTestHost.Admin).Problem);
-        Assert.Contains("Datenordner", host.Import.Scan(host.Paths.Root, ArchiveTestHost.Admin).Problem);
-        Assert.Contains("Datenordner", host.Import.Scan(host.Folder, ArchiveTestHost.Admin).Problem);
+        async Task<string?> ProblemAsync(string folder) => (await host.Import.ScanAsync(folder, ArchiveTestHost.Admin, Ct)).Problem;
+        Assert.NotNull(await ProblemAsync("rechnungen"));
+        Assert.NotNull(await ProblemAsync(Path.Combine(host.Folder, "gibt-es-nicht")));
+        Assert.Contains("Laufwerk", await ProblemAsync(root));
+        Assert.Contains("Datenordner", await ProblemAsync(host.Paths.Root));
+        Assert.Contains("Datenordner", await ProblemAsync(host.Folder));
 
+        // „Als Pfad kopieren“ im Explorer liefert den Ordner in Anführungszeichen.
         // Ein leerer Ordner lässt sich zählen, aber nicht übernehmen.
-        Assert.Equal(0, host.Import.Scan(empty, ArchiveTestHost.Admin).Preview!.Files);
+        Assert.Equal(0, (await host.Import.ScanAsync($"\"{empty}\"", ArchiveTestHost.Admin, Ct)).Preview!.Files);
         Assert.Equal(ArchiveImportService.NothingToDo, (await host.Import.StartAsync(empty, ArchiveTestHost.Password, ArchiveTestHost.Admin, Ct)).ErrorFor("folder"));
     }
 
@@ -163,7 +170,216 @@ public sealed class ArchiveImportTests
         await File.WriteAllTextAsync(Path.Combine(backup, BackupLayout.MarkerFile), "{}", Ct);
         await File.WriteAllBytesAsync(Path.Combine(backup, "kopie.pdf"), ArchiveSamples.PlainPdf("RE-SICHERUNG"), Ct);
 
-        Assert.Equal(4, host.Import.Scan(folder, ArchiveTestHost.Admin).Preview!.Files);
+        var preview = (await host.Import.ScanAsync(folder, ArchiveTestHost.Admin, Ct)).Preview!;
+        Assert.Equal(4, preview.Files);
+        Assert.Equal(new ImportSkip("sicherung", ImportSkipReason.Backup, IsFolder: true), Assert.Single(preview.Skipped, s => s.IsFolder));
+    }
+
+    [Fact]
+    public async Task Everything_left_out_is_named_with_its_reason()
+    {
+        using var host = new ArchiveTestHost();
+        var folder = CreateStock(host);
+        var hidden = Directory.CreateDirectory(Path.Combine(folder, ".alt")).FullName;
+        await File.WriteAllBytesAsync(Path.Combine(hidden, "drin.pdf"), ArchiveSamples.PlainPdf("RE-VERSTECKT"), Ct);
+        await File.WriteAllBytesAsync(Path.Combine(folder, ".entwurf.pdf"), ArchiveSamples.PlainPdf("RE-ENTWURF"), Ct);
+        await File.WriteAllBytesAsync(Path.Combine(folder, "._foto.JPG"), [0x00, 0x05, 0x16, 0x07], Ct);
+        await File.WriteAllTextAsync(Path.Combine(folder, "Thumbs.db"), "Windows", Ct);
+        if (OperatingSystem.IsWindows())
+        {
+            // Unter Linux und macOS genügt der Punkt am Anfang.
+            foreach (var path in new[] { hidden, Path.Combine(folder, ".entwurf.pdf"), Path.Combine(folder, "Thumbs.db") })
+            {
+                File.SetAttributes(path, File.GetAttributes(path) | FileAttributes.Hidden);
+            }
+        }
+
+        await using (var large = File.Create(Path.Combine(folder, "2025", "riesig.tif")))
+        {
+            large.SetLength(ArchiveFileInspector.MaxFileBytes + 1L);
+        }
+
+        Directory.CreateSymbolicLink(Path.Combine(folder, "im-kreis"), folder);
+
+        var preview = (await host.Import.ScanAsync(folder, ArchiveTestHost.Admin, Ct)).Preview!;
+
+        Assert.Equal(4, preview.Files);
+        ImportSkip[] expected =
+        [
+            new(Path.Combine("2025", "riesig.tif"), ImportSkipReason.TooLarge),
+            new("im-kreis", ImportSkipReason.Link, IsFolder: true),
+            new(".alt", ImportSkipReason.Hidden, IsFolder: true),
+            new(".entwurf.pdf", ImportSkipReason.Hidden),
+            new(Path.Combine("2025", "leer.pdf"), ImportSkipReason.Empty),
+            new("._foto.JPG", ImportSkipReason.MacHelper),
+            new("notiz.docx", ImportSkipReason.OtherFormat),
+        ];
+        // „Thumbs.db“ ist unter Windows versteckt und zählt nicht; unter Linux ist es einfach ein anderes Format.
+        Assert.Equal(expected, preview.Skipped.Where(s => s.Path != "Thumbs.db"));
+        Assert.Equal(OperatingSystem.IsWindows() ? 7 : 8, preview.SkippedCount);
+
+        // Dieselbe Liste als Tabelle zum Aufheben.
+        var table = ArchiveImportService.SkippedCsv(preview);
+        Assert.Contains("versteckter Ordner", table);
+        Assert.Contains("notiz.docx;ausgelassen;anderes Format;", table);
+    }
+
+    [Fact]
+    public async Task A_subfolder_that_cannot_be_read_is_named_and_the_chosen_folder_itself_is_refused()
+    {
+        using var host = new ArchiveTestHost();
+        var folder = CreateStock(host);
+        var normal = host.Import.ListFolder;
+        host.Import.ListFolder = path => path.EndsWith("Müller GmbH", StringComparison.Ordinal) ? throw new UnauthorizedAccessException() : normal(path);
+
+        var preview = (await host.Import.ScanAsync(folder, ArchiveTestHost.Admin, Ct)).Preview!;
+
+        Assert.Equal(3, preview.Files);
+        Assert.Equal(new ImportSkip(Path.Combine("2024", "Müller GmbH"), ImportSkipReason.Unreadable, IsFolder: true), preview.Skipped[0]);
+
+        host.Import.ListFolder = _ => throw new UnauthorizedAccessException();
+        Assert.Equal(ArchiveImportService.FolderUnreadable, (await host.Import.ScanAsync(folder, ArchiveTestHost.Admin, Ct)).Problem);
+    }
+
+    [Fact]
+    public async Task A_single_file_that_fails_is_listed_and_the_rest_goes_on()
+    {
+        using var host = new ArchiveTestHost();
+        var folder = CreateStock(host);
+        var pdf = ArchiveSamples.PlainPdf("RE-2024-0001");
+        // An der Stelle, an die genau diese Datei gehört, liegt ein Ordner: Ihr Ablegen scheitert, das der anderen nicht.
+        Directory.CreateDirectory(host.Storage.FullPath(ArchiveStorage.RelativePath(2026, ArchiveHash.Sha256Hex(pdf), ArchiveFileKind.Pdf)));
+
+        Assert.True((await host.Import.StartAsync(folder, ArchiveTestHost.Password, ArchiveTestHost.Admin, Ct)).Succeeded);
+        await host.Import.Completion.WaitAsync(Ct);
+
+        var progress = host.Import.Progress;
+        Assert.Equal((ImportState.Finished, 4, 3, 1), (progress.State, progress.Done, progress.Archived, progress.Rejected));
+        Assert.Equal(new ImportNote(Path.Combine("2024", "alt.pdf"), ArchiveImportService.NotArchived), Assert.Single(progress.Rejections));
+    }
+
+    [Fact]
+    public async Task When_the_archive_takes_nothing_the_run_stops_instead_of_refusing_every_file()
+    {
+        using var host = new ArchiveTestHost();
+        var folder = Directory.CreateDirectory(Path.Combine(host.Folder, "bestand")).FullName;
+        for (var i = 0; i < 12; i++)
+        {
+            await File.WriteAllBytesAsync(Path.Combine(folder, $"scan-{i:00}.png"), ArchiveSamples.Png((byte)i), Ct);
+        }
+
+        await File.WriteAllTextAsync(host.Paths.Archive, "kein Ordner", Ct);
+        Assert.True((await host.Import.StartAsync(folder, ArchiveTestHost.Password, ArchiveTestHost.Admin, Ct)).Succeeded);
+        await host.Import.Completion.WaitAsync(Ct);
+
+        var progress = host.Import.Progress;
+        Assert.Equal((ImportState.Failed, ArchiveImportService.MaxFailuresInARow, 0), (progress.State, progress.Done, progress.Archived));
+        Assert.Equal(ArchiveImportService.ArchiveBlocked, progress.Error);
+        Assert.Equal(folder, (await host.Import.LastUnfinishedAsync(Ct))!.Folder);
+
+        // Ursache behoben: Der nächste Lauf holt alles nach.
+        File.Delete(host.Paths.Archive);
+        Assert.True((await host.Import.StartAsync(folder, ArchiveTestHost.Password, ArchiveTestHost.Admin, Ct)).Succeeded);
+        await host.Import.Completion.WaitAsync(Ct);
+        Assert.Equal((ImportState.Finished, 12), (host.Import.Progress.State, host.Import.Progress.Archived));
+        Assert.Null(await host.Import.LastUnfinishedAsync(Ct));
+    }
+
+    [Fact]
+    public async Task Little_space_is_a_warning_first_and_stops_the_run_only_when_it_runs_out()
+    {
+        using var host = new ArchiveTestHost();
+        var folder = CreateStock(host);
+        // Reicht für die Reserve, aber nicht für alles, was im Ordner liegt.
+        host.Paths.MeasuredFreeBytes = () => DataPaths.ReserveBytes + 100;
+
+        var preview = (await host.Import.ScanAsync(folder, ArchiveTestHost.Admin, Ct)).Preview!;
+        Assert.True(preview.MayNotFit);
+        Assert.True((await host.Import.StartAsync(folder, ArchiveTestHost.Password, ArchiveTestHost.Admin, Ct)).Succeeded);
+        await host.Import.Completion.WaitAsync(Ct);
+
+        var stopped = host.Import.Progress;
+        Assert.Equal((ImportState.Failed, ArchiveService.DiskFull, 0), (stopped.State, stopped.Error, stopped.Rejected));
+
+        // Unter der Reserve beginnt gar nichts.
+        host.Paths.MeasuredFreeBytes = () => DataPaths.ReserveBytes - 1;
+        Assert.Contains(ArchiveService.DiskFull, (await host.Import.StartAsync(folder, ArchiveTestHost.Password, ArchiveTestHost.Admin, Ct)).GeneralErrors);
+
+        host.Paths.MeasuredFreeBytes = null;
+        Assert.True((await host.Import.StartAsync(folder, ArchiveTestHost.Password, ArchiveTestHost.Admin, Ct)).Succeeded);
+        await host.Import.Completion.WaitAsync(Ct);
+        await using var db = host.CreateDb();
+        Assert.Equal(4, await db.ArchiveDocuments.CountAsync(Ct));
+    }
+
+    [Fact]
+    public async Task What_needs_a_look_is_listed_with_its_document()
+    {
+        using var host = new ArchiveTestHost();
+        var folder = Directory.CreateDirectory(Path.Combine(host.Folder, "bestand")).FullName;
+        var known = ArchiveSamples.PlainPdf("RE-IRRTUM");
+        var voided = await host.ArchiveAsync(known);
+        Assert.True((await host.Archive.SetVoidedAsync(voided, true, "falscher Ordner", ArchiveTestHost.Accountant, Ct)).Succeeded);
+        await File.WriteAllBytesAsync(Path.Combine(folder, "a-irrtum.pdf"), known, Ct);
+        var whole = ArchiveSamples.PlainPdf("RE-TORSO");
+        await File.WriteAllBytesAsync(Path.Combine(folder, "b-torso.pdf"), whole.AsMemory(0, whole.Length - 300), Ct);
+        await File.WriteAllBytesAsync(Path.Combine(folder, "c-gut.pdf"), ArchiveSamples.PlainPdf("RE-GUT"), Ct);
+        await File.WriteAllTextAsync(Path.Combine(folder, "d-bestellung.xml"), "<Bestellung><Nr>7</Nr></Bestellung>", Ct);
+
+        Assert.True((await host.Import.StartAsync(folder, ArchiveTestHost.Password, ArchiveTestHost.Admin, Ct)).Succeeded);
+        await host.Import.Completion.WaitAsync(Ct);
+
+        var progress = host.Import.Progress;
+        Assert.Equal((3, 1, 0), (progress.Archived, progress.Duplicates, progress.Rejected));
+        Assert.Equal(["a-irrtum.pdf", "b-torso.pdf", "d-bestellung.xml"], progress.Remarks.Select(r => r.File));
+        Assert.Equal(voided, progress.Remarks[0].DocumentId);
+        Assert.Contains("irrtümlich", progress.Remarks[0].Text);
+        Assert.Contains("unvollständig", progress.Remarks[1].Text);
+        Assert.Contains($"a-irrtum.pdf;bitte ansehen;\"liegt schon im Archiv, dort als irrtümlich markiert\";{voided}".Replace("\"", "", StringComparison.Ordinal),
+            host.Import.ReportCsv(ArchiveTestHost.Admin).Replace("\"", "", StringComparison.Ordinal));
+        Assert.Empty(host.Import.ReportCsv(ArchiveTestHost.Accountant));
+
+        // Auch das Protokoll sagt es – der Beleg lässt sich ja nicht mehr löschen.
+        await using var db = host.CreateDb();
+        var entry = await db.ArchiveJournal.AsNoTracking().SingleAsync(e => e.DocumentId == progress.Remarks[1].DocumentId, Ct);
+        Assert.Contains("sah unvollständig aus", JournalText.Details(entry));
+    }
+
+    [Fact]
+    public async Task A_run_cut_off_by_a_crash_gets_its_end_at_the_next_start()
+    {
+        using var host = new ArchiveTestHost();
+        // So steht es im Protokoll, wenn das Programm mittendrin beendet wurde.
+        await host.Ledger.AppendAsync(ArchiveTestHost.Admin, ArchiveAction.ImportStarted, new { folder = @"D:\Belege", files = 900, skipped = 0 }, Ct);
+        await host.Archive.ArchiveAsync(new ArchiveUpload("alt.pdf", ArchiveSamples.PlainPdf("RE-1"), ArchiveSource.Import, "alt.pdf"), ArchiveTestHost.Admin, Ct);
+        await host.ArchiveAsync(ArchiveSamples.PlainPdf("RE-HEUTE"));
+
+        await host.Import.CloseInterruptedAsync(Ct);
+        await host.Import.CloseInterruptedAsync(Ct);
+
+        await using var db = host.CreateDb();
+        var end = Assert.Single(await db.ArchiveJournal.AsNoTracking().Where(e => e.Action == ArchiveAction.ImportFinished).ToListAsync(Ct));
+        Assert.Contains("1 archiviert", JournalText.Details(end));
+        Assert.Contains("nicht zu Ende gelaufen", JournalText.Details(end));
+        Assert.Equal(@"D:\Belege", (await host.Import.LastUnfinishedAsync(Ct))!.Folder);
+    }
+
+    [Fact]
+    public async Task A_file_that_ended_the_program_twice_is_left_out_the_third_time()
+    {
+        using var host = new ArchiveTestHost();
+        var folder = CreateStock(host);
+        var info = new FileInfo(Path.Combine(folder, "2024", "alt.pdf"));
+        await File.WriteAllTextAsync(host.Import.MarkerFile,
+            System.Text.Json.JsonSerializer.Serialize(new ReadingInWork(info.FullName, info.Length, info.LastWriteTimeUtc, 2), JournalWriter.Json), Ct);
+
+        Assert.True((await host.Import.StartAsync(folder, ArchiveTestHost.Password, ArchiveTestHost.Admin, Ct)).Succeeded);
+        await host.Import.Completion.WaitAsync(Ct);
+
+        var progress = host.Import.Progress;
+        Assert.Equal((ImportState.Finished, 3), (progress.State, progress.Archived));
+        Assert.Equal(ArchiveImportService.EndedTheProgram, Assert.Single(progress.Rejections).Text);
+        Assert.False(File.Exists(host.Import.MarkerFile));
     }
 
     [Fact]

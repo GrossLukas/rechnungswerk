@@ -84,10 +84,12 @@ public static class ArchiveFileNames
             name = name[(cut + 1)..];
         }
 
+        // Halbe Zeichenpaare (kaputte Namen aus alten Programmen) lehnt schon das Vereinheitlichen mit einem Fehler ab –
+        // deshalb vorher weg damit. Ganze Paare (Emojis) braucht in einem Dateinamen auch niemand.
         var builder = new StringBuilder(name.Length);
-        foreach (var c in name.Normalize(NormalizationForm.FormC))
+        foreach (var c in string.Concat(name.Where(c => !char.IsSurrogate(c))).Normalize(NormalizationForm.FormC))
         {
-            if (char.IsControl(c) || char.IsSurrogate(c) || c is '\u200E' or '\u200F' or '\u202A' or '\u202B' or '\u202C' or '\u202D' or '\u202E'
+            if (char.IsControl(c) || c is '\u200E' or '\u200F' or '\u202A' or '\u202B' or '\u202C' or '\u202D' or '\u202E'
                 or '\u2066' or '\u2067' or '\u2068' or '\u2069' or '\uFEFF')
             {
                 // Steuerzeichen und Richtungswechsel: Damit ließe sich eine Endung optisch verstecken („gpj.exe“).
@@ -104,14 +106,15 @@ public static class ArchiveFileNames
     public static string Slug(string? value, int maxLength = 40)
     {
         var builder = new StringBuilder();
-        foreach (var c in (value ?? "").Normalize(NormalizationForm.FormC).Trim())
+        var text = string.Concat((value ?? "").Select(c => char.IsSurrogate(c) ? '_' : c));
+        foreach (var c in text.Normalize(NormalizationForm.FormC).Trim())
         {
             if (builder.Length >= maxLength)
             {
                 break;
             }
 
-            builder.Append(char.IsLetterOrDigit(c) && !char.IsSurrogate(c) || c is '-' or '_' or '.' ? c : '_');
+            builder.Append(char.IsLetterOrDigit(c) || c is '-' or '_' or '.' ? c : '_');
         }
 
         return builder.ToString().Trim('.', '_');

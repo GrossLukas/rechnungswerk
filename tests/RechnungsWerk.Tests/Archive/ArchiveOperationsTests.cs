@@ -137,6 +137,31 @@ public sealed class WatchFolderTests
     }
 
     [Fact]
+    public async Task A_file_whose_document_is_voided_stays_until_the_document_counts_again()
+    {
+        using var host = new ArchiveTestHost();
+        var id = await host.ArchiveAsync(ArchiveSamples.PlainPdf());
+        Assert.True((await host.Archive.SetVoidedAsync(id, true, "Versehen", ArchiveTestHost.Accountant, Ct)).Succeeded);
+        var folder = await EnableAsync(host);
+        var path = Path.Combine(folder, "doch-wichtig.pdf");
+        await File.WriteAllBytesAsync(path, ArchiveSamples.PlainPdf(), Ct);
+
+        await RestAsync(host);
+        Assert.Equal(0, await host.WatchFolder.ScanAsync(Ct));
+        Assert.Equal(0, await host.WatchFolder.ScanAsync(Ct));
+
+        // Still weggeräumt hielte man sie für archiviert – im Archiv gilt der Beleg aber gerade nicht.
+        Assert.True(File.Exists(path));
+        Assert.Contains($"Beleg {id}", Assert.Single(host.Get<WatchFolderStatus>().Read().Skipped));
+
+        Assert.True((await host.Archive.SetVoidedAsync(id, false, null, ArchiveTestHost.Accountant, Ct)).Succeeded);
+        await RestAsync(host);
+        await host.WatchFolder.ScanAsync(Ct);
+        Assert.False(File.Exists(path));
+        Assert.Empty(host.Get<WatchFolderStatus>().Read().Skipped);
+    }
+
+    [Fact]
     public async Task A_file_whose_reading_ended_twice_in_a_crash_is_set_aside_and_never_read_again()
     {
         using var host = new ArchiveTestHost();
@@ -146,7 +171,7 @@ public sealed class WatchFolderTests
         // So liegt der Vermerk da, wenn das Programm schon zweimal beim Lesen dieser Datei abgestürzt ist.
         var info = new FileInfo(path);
         await File.WriteAllTextAsync(host.WatchFolder.InWorkFile,
-            System.Text.Json.JsonSerializer.Serialize(new WatchFolderService.InWork(path, info.Length, info.LastWriteTimeUtc, 2), JournalWriter.Json), Ct);
+            System.Text.Json.JsonSerializer.Serialize(new ReadingInWork(path, info.Length, info.LastWriteTimeUtc, 2), JournalWriter.Json), Ct);
 
         await RestAsync(host);
         Assert.Equal(0, await host.WatchFolder.ScanAsync(Ct));
@@ -169,7 +194,7 @@ public sealed class WatchFolderTests
         // Einmal ist keinmal: Hartes Beenden trifft auch einwandfreie Dateien.
         var info = new FileInfo(path);
         await File.WriteAllTextAsync(host.WatchFolder.InWorkFile,
-            System.Text.Json.JsonSerializer.Serialize(new WatchFolderService.InWork(path, info.Length, info.LastWriteTimeUtc, 1), JournalWriter.Json), Ct);
+            System.Text.Json.JsonSerializer.Serialize(new ReadingInWork(path, info.Length, info.LastWriteTimeUtc, 1), JournalWriter.Json), Ct);
 
         await RestAsync(host);
         Assert.Equal(1, await host.WatchFolder.ScanAsync(Ct));

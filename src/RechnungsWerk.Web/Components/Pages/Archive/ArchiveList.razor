@@ -86,6 +86,9 @@ else if (results is not null)
                                 case ArchiveOutcome.Restored:
                                     <a href="@($"archiv/{result.DocumentId}")">Datei von Beleg @result.DocumentId wieder eingesetzt</a>
                                     break;
+                                case ArchiveOutcome.Archived when result.LooksIncomplete:
+                                    <a href="@($"archiv/{result.DocumentId}")">Archiviert, sieht aber unvollständig aus – bitte ansehen</a>
+                                    break;
                                 case ArchiveOutcome.Archived:
                                     <a href="@($"archiv/{result.DocumentId}")">Archiviert, aber nicht als E-Rechnung lesbar</a>
                                     break;
@@ -228,7 +231,7 @@ else if (page.Total > page.Items.Count)
     private string BusyLabel => uploading ? $"Wird archiviert … {progress}" : $"{ArchiveDisplay.Count(pending?.Count ?? 0, "Datei", "Dateien")} ausgewählt";
 
     private List<ArchiveResult> Deviations => (results ?? [])
-        .Where(r => r.Outcome != ArchiveOutcome.Archived || !r.ReadAsInvoice)
+        .Where(r => r.Outcome != ArchiveOutcome.Archived || !r.ReadAsInvoice || r.LooksIncomplete)
         .ToList();
 
     private string Summary

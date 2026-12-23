@@ -49,9 +49,17 @@ public sealed class DataPaths
         RecursiveTriggers = true,
     }.ToString();
 
+    /// <summary>Für die Tests: gemessener freier Platz statt des wirklichen.</summary>
+    internal Func<long?>? MeasuredFreeBytes { get; set; }
+
     /// <summary>Freier Platz auf dem Datenträger des Datenordners; <c>null</c>, wenn er sich nicht ermitteln lässt.</summary>
     public long? FreeBytes()
     {
+        if (MeasuredFreeBytes is { } measured)
+        {
+            return measured();
+        }
+
         try
         {
             return new DriveInfo(Root).AvailableFreeSpace;

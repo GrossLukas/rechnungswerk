@@ -102,7 +102,11 @@ public static class ArchiveFileKinds
 public sealed record InspectedFile(ArchiveFileKind Kind, InvoiceView? Invoice);
 
 /// <summary>Die Datei wird nicht angenommen; <see cref="Exception.Message"/> darf direkt angezeigt werden.</summary>
-public sealed class ArchiveRejectedException(string message) : Exception(message);
+public sealed class ArchiveRejectedException(string message) : Exception(message)
+{
+    /// <summary>Liegt nicht an der Datei: Später geht sie durch.</summary>
+    public bool Temporary { get; init; }
+}
 
 /// <summary>
 /// Bestimmt die Art einer Datei aus ihrem Inhalt. Angenommen werden nur Formate, in denen Rechnungen üblich sind und die
@@ -194,6 +198,11 @@ public sealed class ArchiveFileInspector(EInvoiceReader reader)
         try
         {
             return reader.Read(content, MaxFileBytes).View;
+        }
+        catch (ReadingBusyException ex)
+        {
+            // Nicht als gewöhnliches PDF ablegen: Es könnte eine E-Rechnung sein, deren Angaben dann für immer fehlten.
+            throw new ArchiveRejectedException(ex.Message) { Temporary = true };
         }
         catch (EInvoiceReadException)
         {

@@ -189,6 +189,15 @@ public sealed class ArchiveFileNameTests
     [InlineData("", "")]
     public void Slugs_contain_only_safe_characters(string input, string expected) =>
         Assert.Equal(expected, ArchiveFileNames.Slug(input));
+
+    [Fact]
+    public void A_name_with_half_a_character_pair_is_repaired_instead_of_failing()
+    {
+        // Alte Programme schneiden Namen mitten in einem Emoji ab; NTFS nimmt das Ergebnis klaglos an.
+        Assert.Equal("Rechnung.pdf", ArchiveFileNames.Clean("Rechnung\uD83D.pdf", ArchiveFileKind.Pdf));
+        Assert.Equal("Rechnung Müller.pdf", ArchiveFileNames.ForDisplay("Rechnung \uDCC4Mu\u0308ller.pdf"));
+        Assert.Equal("RE_1", ArchiveFileNames.Slug("RE\uD83D1"));
+    }
 }
 
 public sealed class ArchiveHashTests

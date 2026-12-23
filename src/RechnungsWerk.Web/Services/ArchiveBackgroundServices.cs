@@ -405,14 +405,17 @@ public sealed class WatchFolderService(IServiceScopeFactory scopes, WatchFolderS
     // Archiviert, aber noch nicht verschoben – etwa weil die Datei in einem Anzeigeprogramm offen ist. Es fehlt nur das.
     private readonly Dictionary<string, (long Length, DateTime Written, string Name)> toMove = new(StringComparer.Ordinal);
 
+    // Als irrtümlich markierte Belege, deren Datei hier noch einmal liegt: Pfad → Belegnummer.
+    private readonly Dictionary<string, int> voided = new(StringComparer.Ordinal);
+
     // Die Datei, bei deren Lesen das Programm zuletzt abgebrochen ist; beim zweiten Mal kommt sie nach „fehler“.
-    private InWork? suspect;
+    private readonly ReadingMarker marker = new(Path.Combine(paths.Root, "eingang-in-arbeit.json"), logger);
+    private ReadingInWork? suspect;
     private bool suspectLoaded;
 
-    /// <summary>Im Datenordner vermerkt, solange eine Datei gelesen wird. Liegt der Vermerk beim Start noch da, endete das Lesen nicht.</summary>
-    internal sealed record InWork(string Path, long Length, DateTime Written, int Attempt);
+    internal string InWorkFile => marker.File;
 
-    internal string InWorkFile => Path.Combine(paths.Root, "eingang-in-arbeit.json");
+    internal static string AlreadyVoided(int documentId) => $"liegt schon als Beleg {documentId} im Archiv, dort als irrtümlich markiert";
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -448,6 +451,7 @@ public sealed class WatchFolderService(IServiceScopeFactory scopes, WatchFolderS
             failures.Clear();
             unopened.Clear();
             toMove.Clear();
+            voided.Clear();
             return 0;
         }
 
@@ -521,13 +525,14 @@ public sealed class WatchFolderService(IServiceScopeFactory scopes, WatchFolderS
 
                 if (rejected.TryGetValue(path, out var earlier))
                 {
-                    if ((earlier.Length, earlier.Written) == state)
+                    if ((earlier.Length, earlier.Written) == state && !await IsNoLongerVoidedAsync(archive, path, cancellationToken))
                     {
                         continue;
                     }
 
-                    // Die Datei hat sich geändert: Die alte Ablehnung gilt nicht mehr.
+                    // Die Datei hat sich geändert, oder ihr Beleg gilt wieder: Die alte Ablehnung zählt nicht mehr.
                     rejected.Remove(path);
+                    voided.Remove(path);
                 }
 
                 if (!seen.TryGetValue(path, out var before) || (before.Length, before.Written) != state)
@@ -554,8 +559,8 @@ public sealed class WatchFolderService(IServiceScopeFactory scopes, WatchFolderS
                     break;
                 }
 
-                var again = suspect is { } known && known.Path == path && known.Length == info.Length && known.Written == info.LastWriteTimeUtc;
-                WriteInWork(new InWork(path, info.Length, info.LastWriteTimeUtc, again ? 2 : 1));
+                var again = suspect?.IsSameFile(info) == true;
+                marker.Write(new ReadingInWork(info.FullName, info.Length, info.LastWriteTimeUtc, again ? 2 : 1));
                 ArchiveResult result;
                 try
                 {
@@ -620,7 +625,7 @@ public sealed class WatchFolderService(IServiceScopeFactory scopes, WatchFolderS
                 finally
                 {
                     // Auch beim Beenden des Programms: Die Datei liegt unberührt an ihrem Platz, verdächtig ist sie nicht.
-                    ClearInWork();
+                    marker.Clear();
                 }
 
                 failures.Remove(path);
@@ -652,6 +657,14 @@ public sealed class WatchFolderService(IServiceScopeFactory scopes, WatchFolderS
                 }
 
                 seen.Remove(path);
+                if (result is { Outcome: ArchiveOutcome.Duplicate, IsVoided: true, DocumentId: { } voidedId })
+                {
+                    // Nicht wegräumen: Wer sie noch einmal ablegt, will sie im Archiv haben – dort gilt sie aber gerade nicht.
+                    rejected[path] = (info.Length, info.LastWriteTimeUtc, AlreadyVoided(voidedId));
+                    voided[path] = voidedId;
+                    continue;
+                }
+
                 if (result.Outcome == ArchiveOutcome.Archived)
                 {
                     archived++;
@@ -690,6 +703,7 @@ public sealed class WatchFolderService(IServiceScopeFactory scopes, WatchFolderS
             foreach (var gone in rejected.Keys.Where(p => !present.Contains(p)).ToList())
             {
                 rejected.Remove(gone);
+                voided.Remove(gone);
             }
 
             foreach (var gone in failures.Keys.Where(p => !present.Contains(p)).ToList())
@@ -712,9 +726,14 @@ public sealed class WatchFolderService(IServiceScopeFactory scopes, WatchFolderS
         return archived;
     }
 
+    /// <summary>Gilt der Beleg wieder, zu dem diese liegen gebliebene Datei gehört? Dann ist sie erledigt und wird weggeräumt.</summary>
+    private async Task<bool> IsNoLongerVoidedAsync(ArchiveService archive, string path, CancellationToken cancellationToken) =>
+        voided.TryGetValue(path, out var id) && await archive.GetAsync(id, cancellationToken) is not { IsVoided: true };
+
     /// <summary>Versteckte Dateien, Verknüpfungen und Zwischendateien, die Programme beim Schreiben anlegen.</summary>
     internal static bool IsHelperFile(FileInfo info) =>
-        info.Attributes.HasFlag(FileAttributes.ReparsePoint) || info.Attributes.HasFlag(FileAttributes.Hidden) || info.Attributes.HasFlag(FileAttributes.System)
+        (info.Attributes.HasFlag(FileAttributes.ReparsePoint) && ArchiveImportService.IsLink(info))
+        || info.Attributes.HasFlag(FileAttributes.Hidden) || info.Attributes.HasFlag(FileAttributes.System)
         || info.Name.StartsWith('.') || info.Name.StartsWith("~$", StringComparison.Ordinal)
         || info.Extension.ToLowerInvariant() is ".tmp" or ".part" or ".partial" or ".crdownload" or ".download" or ".lnk" or ".ini" or ".db";
 
@@ -736,7 +755,8 @@ public sealed class WatchFolderService(IServiceScopeFactory scopes, WatchFolderS
                 return File.Exists(path) || new FileInfo(path).LinkTarget is not null;
             }
 
-            return info.Attributes.HasFlag(FileAttributes.ReparsePoint) || info.LinkTarget is not null;
+            // Nicht am Merkmal „ReparsePoint“ allein: Das trägt auch jeder Ordner in OneDrive.
+            return info.LinkTarget is not null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -789,17 +809,8 @@ public sealed class WatchFolderService(IServiceScopeFactory scopes, WatchFolderS
         }
 
         suspectLoaded = true;
-        InWork? left;
-        try
-        {
-            left = File.Exists(InWorkFile) ? System.Text.Json.JsonSerializer.Deserialize<InWork>(File.ReadAllText(InWorkFile), JournalWriter.Json) : null;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
-        {
-            left = null;
-        }
-
-        ClearInWork();
+        var left = marker.Load();
+        marker.Clear();
         if (left is null || !string.Equals(Path.GetDirectoryName(left.Path), Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder)), StringComparison.Ordinal)
             || !File.Exists(left.Path))
         {
@@ -823,20 +834,6 @@ public sealed class WatchFolderService(IServiceScopeFactory scopes, WatchFolderS
         if (!Move(left.Path, folder, FailedFolder, SafeName(info.Name)))
         {
             rejected[left.Path] = (info.Length, info.LastWriteTimeUtc, Unreadable);
-        }
-    }
-
-    private void WriteInWork(InWork entry) => File.WriteAllText(InWorkFile, System.Text.Json.JsonSerializer.Serialize(entry, JournalWriter.Json));
-
-    private void ClearInWork()
-    {
-        try
-        {
-            File.Delete(InWorkFile);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            logger.LogWarning(ex, "Der Vermerk {File} ließ sich nicht entfernen", InWorkFile);
         }
     }
 

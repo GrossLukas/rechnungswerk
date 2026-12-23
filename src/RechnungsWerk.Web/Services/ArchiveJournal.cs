@@ -463,7 +463,8 @@ public static class JournalText
     private static string Describe(ArchiveAction action, JsonElement data) => action switch
     {
         ArchiveAction.DocumentArchived => Join(Text(data, "file"), KindLabel(Text(data, "kind")), SourceLabel(Text(data, "source")),
-            Text(data, "retainUntil") is { } until ? $"Aufbewahrung bis {German(until)}" : null),
+            Text(data, "retainUntil") is { } until ? $"Aufbewahrung bis {German(until)}" : null,
+            Flag(data, "incomplete") == true ? "sah unvollständig aus" : null),
         ArchiveAction.DetailsChanged or ArchiveAction.SettingsChanged or ArchiveAction.UserChanged or ArchiveAction.CompanyChanged
             or ArchiveAction.MailSettingsChanged => Changes(data),
         ArchiveAction.Voided or ArchiveAction.LossConfirmed => Text(data, "reason") ?? "",

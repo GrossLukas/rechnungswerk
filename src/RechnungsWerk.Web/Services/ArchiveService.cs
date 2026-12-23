@@ -41,6 +41,9 @@ public sealed record ArchiveResult(ArchiveOutcome Outcome, string FileName, int?
     /// Datei geht später durch – wer von selbst arbeitet, versucht es wieder.
     /// </summary>
     public bool Temporary { get; init; }
+
+    /// <summary>Der Datei fehlt offenbar das Ende (abgebrochene Übertragung). Archiviert ist sie trotzdem – so liegt sie vor.</summary>
+    public bool LooksIncomplete { get; init; }
 }
 
 public enum ArchiveFilter
@@ -193,13 +196,15 @@ public sealed class ArchiveService(
         }
         catch (ArchiveRejectedException ex)
         {
-            return new ArchiveResult(ArchiveOutcome.Rejected, shownName, Message: ex.Message);
+            return new ArchiveResult(ArchiveOutcome.Rejected, shownName, Message: ex.Message) { Temporary = ex.Temporary };
         }
         finally
         {
             InspectGate.Release();
         }
 
+        // Eine eigene Rechnung hat das Programm gerade selbst geschrieben; der Eingangsordner nimmt Torsos gar nicht erst an.
+        var incomplete = upload.Source is ArchiveSource.Upload or ArchiveSource.Import && !FileCompleteness.LooksComplete(upload.Content);
         var fileName = ArchiveFileNames.Clean(upload.FileName, inspected.Kind);
         var sha256 = ArchiveHash.Sha256Hex(upload.Content);
 
@@ -264,10 +269,14 @@ public sealed class ArchiveService(
                     invoiceDate = Iso(document.InvoiceDate),
                     grossAmount = document.GrossAmount,
                     currency = document.Currency,
+                    incomplete = incomplete ? true : (bool?)null,
                 }, cancellationToken);
 
                 return new ArchiveResult(ArchiveOutcome.Archived, fileName, document.Id, LacksDetails: document.LacksDetails,
-                    ReadAsInvoice: inspected.Kind != ArchiveFileKind.Xml);
+                    ReadAsInvoice: inspected.Kind != ArchiveFileKind.Xml)
+                {
+                    LooksIncomplete = incomplete,
+                };
             }
             catch
             {

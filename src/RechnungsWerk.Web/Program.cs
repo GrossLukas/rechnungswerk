@@ -286,6 +286,7 @@ try
     var app = builder.Build();
 
     await DatabaseInitializer.InitializeAsync(app.Services);
+    await app.Services.GetRequiredService<ArchiveImportService>().CloseInterruptedAsync();
 
     if (command.AdminEmail is not null)
     {

@@ -45,7 +45,10 @@ internal static class PdfXmlExtractor
     /// Nur für die Ansicht: weitere Dateien entpacken, um ihre Größe zu zählen. Ihr Inhalt wird nicht behalten.
     /// </param>
     /// <param name="contentOf">Stelle der einen weiteren Datei, deren Inhalt gebraucht wird; bei allen anderen bleibt er leer.</param>
-    public static (byte[] Xml, IReadOnlyList<EmbeddedFile> OtherFiles) Extract(byte[] pdfBytes, bool measureOtherFiles, int? contentOf = null)
+    public static (byte[] Xml, IReadOnlyList<EmbeddedFile> OtherFiles) Extract(byte[] pdfBytes, bool measureOtherFiles, int? contentOf = null) =>
+        ReadingGuard.Shared.Run(() => ExtractCore(pdfBytes, measureOtherFiles, contentOf), ReadingGuard.Limit);
+
+    private static (byte[] Xml, IReadOnlyList<EmbeddedFile> OtherFiles) ExtractCore(byte[] pdfBytes, bool measureOtherFiles, int? contentOf)
     {
         PdfDocument document;
         try

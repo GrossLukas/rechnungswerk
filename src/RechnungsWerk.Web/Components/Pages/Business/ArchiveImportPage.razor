@@ -4,6 +4,7 @@
 @using RechnungsWerk.Core.Archive
 @using RechnungsWerk.Web.Components.Pages.Archive
 @inject ArchiveImportService Import
+@inject IJSRuntime JS
 
 <DocumentTitle Text="Bestand übernehmen" />
 
@@ -18,10 +19,17 @@
     <div class="form">
         <fieldset class="section">
             <legend>Bestand übernehmen</legend>
+            @if (unfinished is not null && preview is null)
+            {
+                <Notice Kind="NoticeKind.Warning">
+                    Die Übernahme aus <span class="mono">@unfinished.Folder</span> vom @GermanFormat.Date(DateOnly.FromDateTime(Display.ToGermanTime(unfinished.At)))
+                    ist nicht zu Ende gelaufen. Prüfe den Ordner noch einmal – sie macht dort weiter, wo sie aufgehört hat.
+                </Notice>
+            }
             <div class="field @(folderError is null ? null : "has-error")">
                 <label>
                     <span class="field-label">Ordner</span>
-                    <input type="text" class="mono" value="@folder" @oninput="FolderChanged" spellcheck="false" autocomplete="off" />
+                    <input type="text" class="mono" value="@folder" @oninput="FolderChanged" disabled="@scanning" spellcheck="false" autocomplete="off" />
                     @if (folderError is not null)
                     {
                         <span class="field-error">@folderError</span>
@@ -33,12 +41,40 @@
                 @* Erst sehen, was es ist, dann bestätigen: Was im Archiv liegt, bleibt dort. *@
                 <p class="document-meta">
                     <strong>@ArchiveDisplay.Count(preview.Files, "Datei", "Dateien")</strong> · @ArchiveDisplay.FileSize(preview.Bytes)
-                    @if (preview.Skipped > 0)
-                    {
-                        <br />
-                        <span>@SkippedText(preview)</span>
-                    }
                 </p>
+                @if (preview.Count(ImportSkipReason.Unreadable) is > 0 and var unreadable)
+                {
+                    <Notice Kind="NoticeKind.Warning">
+                        @(unreadable == 1 ? "Ein Unterordner lässt" : $"{unreadable} Unterordner lassen") sich nicht lesen. Was darin liegt, fehlt danach im Archiv.
+                    </Notice>
+                }
+                @if (preview.MayNotFit)
+                {
+                    <Notice Kind="NoticeKind.Warning">
+                        Frei sind noch @ArchiveDisplay.FileSize(preview.FreeBytes ?? 0). Liegt noch nichts davon im Archiv, reicht das nicht; dann hält die Übernahme
+                        an und macht weiter, sobald wieder Platz ist.
+                    </Notice>
+                }
+                @if (preview.SkippedCount > 0)
+                {
+                    <details class="more">
+                        <summary>@SkippedText(preview)</summary>
+                        <ul class="batch-list" role="list">
+                            @foreach (var note in preview.Skipped.Take(ArchiveImportService.MaxListed).Select(ArchiveImportService.AsNote))
+                            {
+                                <li>
+                                    <span class="batch-name">@note.File</span>
+                                    <span class="batch-note">@note.Text</span>
+                                </li>
+                            }
+                        </ul>
+                        @if (preview.SkippedCount > ArchiveImportService.MaxListed)
+                        {
+                            <p class="muted">und @(preview.SkippedCount - ArchiveImportService.MaxListed) weitere</p>
+                        }
+                        <button type="button" class="button button-plain" @onclick="() => SaveListAsync(ArchiveImportService.SkippedCsv(preview))">Liste speichern</button>
+                    </details>
+                }
                 <div class="field @(passwordError is null ? null : "has-error")">
                     <label>
                         <span class="field-label">Dein Passwort</span>
@@ -53,15 +89,20 @@
         </fieldset>
         <FormErrors Messages="errors" />
         <div class="form-actions">
-            @if (preview is null)
+            @if (scanning)
             {
-                <button type="button" class="button button-primary" @onclick="Scan">Prüfen</button>
+                <button type="button" class="button button-plain" @onclick="CancelScan">Abbrechen</button>
+                <button type="button" class="button button-primary" aria-disabled="true">Wird gezählt …</button>
+            }
+            else if (preview is null)
+            {
+                <button type="button" class="button button-primary" @onclick="ScanAsync">Prüfen</button>
             }
             else
             {
                 <button type="button" class="button button-plain" @onclick="Reset">Abbrechen</button>
                 <button type="button" class="button button-primary" @onclick="StartAsync" aria-disabled="@(starting ? "true" : null)">
-                    @ArchiveDisplay.Count(preview.Files, "Datei", "Dateien") archivieren
+                    @(starting ? "Wird begonnen …" : $"{ArchiveDisplay.Count(preview.Files, "Datei", "Dateien")} archivieren")
                 </button>
             }
         </div>
@@ -80,21 +121,11 @@ else
         {
             <Notice Alert="true">@progress.Error</Notice>
         }
-        @if (progress.Rejections.Count > 0)
+        @NoteList(progress.Rejections, progress.Rejected, true)
+        @NoteList(progress.Remarks, progress.Remarked, false)
+        @if (progress is { IsRunning: false, Skipped: > 0 })
         {
-            <ul class="batch-list" role="list">
-                @foreach (var rejection in progress.Rejections)
-                {
-                    <li class="is-problem">
-                        <span class="batch-name">@rejection.File</span>
-                        <span class="batch-note">@rejection.Reason</span>
-                    </li>
-                }
-            </ul>
-            @if (progress.Rejected > progress.Rejections.Count)
-            {
-                <p class="muted">und @(progress.Rejected - progress.Rejections.Count) weitere</p>
-            }
+            <p class="muted">@progress.Skipped weitere nicht übernommen – Namen und Gründe stehen in der Liste</p>
         }
         <div class="form-actions">
             @if (progress.IsRunning)
@@ -103,6 +134,10 @@ else
             }
             else
             {
+                @if (progress.Rejected + progress.Remarked + progress.Skipped > 0)
+                {
+                    <button type="button" class="button button-plain" @onclick="SaveReportAsync">Liste speichern</button>
+                }
                 @if (progress.Archived > 0)
                 {
                     <a class="button button-plain" href="archiv">Zum Archiv</a>
@@ -116,12 +151,15 @@ else
 @code {
     private ImportProgress progress = ImportProgress.None;
     private ImportPreview? preview;
+    private UnfinishedImport? unfinished;
     private IReadOnlyList<string>? errors;
     private string? folder;
     private string? password;
     private string? folderError;
     private string? passwordError;
     private string? announcement;
+    private CancellationTokenSource? scan;
+    private bool scanning;
     private bool starting;
     private bool watching;
     private bool disposed;
@@ -132,7 +170,7 @@ else
         _ => Summary(progress),
     };
 
-    protected override void OnInitialized()
+    protected override async Task OnInitializedAsync()
     {
         // Die Übernahme läuft im Hintergrund weiter – wer die Seite wieder öffnet, sieht ihren Stand.
         progress = Import.Progress;
@@ -140,9 +178,21 @@ else
         {
             _ = WatchAsync();
         }
+
+        await LoadUnfinishedAsync();
     }
 
-    protected override void OnDispose() => disposed = true;
+    protected override void OnDispose()
+    {
+        disposed = true;
+        scan?.Cancel();
+    }
+
+    private async Task LoadUnfinishedAsync()
+    {
+        unfinished = await Import.LastUnfinishedAsync();
+        folder ??= unfinished?.Folder;
+    }
 
     private void FolderChanged(ChangeEventArgs e)
     {
@@ -151,13 +201,38 @@ else
         (preview, folderError, passwordError, errors) = (null, null, null, null);
     }
 
-    private async Task Scan()
+    private async Task ScanAsync()
     {
-        (errors, passwordError) = (null, null);
-        (preview, folderError) = Import.Scan(folder, await ActorAsync());
-        if (preview is { Files: 0 })
+        if (scanning)
+        {
+            return;
+        }
+
+        (errors, passwordError, folderError, preview) = (null, null, null, null);
+        var current = scan = new CancellationTokenSource();
+        scanning = true;
+        FocusAfterRender(".form .button-plain");
+        try
+        {
+            (preview, folderError) = await Import.ScanAsync(folder, await ActorAsync(), current.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            FocusAfterRender(".form input.mono");
+            return;
+        }
+        finally
+        {
+            scanning = false;
+        }
+
+        if (preview is { Files: 0, SkippedCount: 0 })
         {
             (preview, folderError) = (null, ArchiveImportService.NothingToDo);
+        }
+        else if (preview is { Files: 0 } empty)
+        {
+            (preview, folderError) = (null, $"{ArchiveImportService.NothingToDo} {SkippedText(empty)}.");
         }
 
         if (preview is null)
@@ -169,6 +244,8 @@ else
         announcement = $"{ArchiveDisplay.Count(preview.Files, "Datei", "Dateien")} gefunden";
         FocusAfterRender(".form input[type=password]");
     }
+
+    private void CancelScan() => scan?.Cancel();
 
     private void Reset()
     {
@@ -203,7 +280,7 @@ else
                 return;
             }
 
-            (preview, folderError, passwordError, errors) = (null, null, null, null);
+            (preview, folderError, passwordError, errors, unfinished) = (null, null, null, null, null);
             progress = Import.Progress;
             announcement = "Übernahme läuft";
             FocusAfterRender(".batch .button-secondary");
@@ -257,29 +334,59 @@ else
         Import.Dismiss(await ActorAsync());
         progress = Import.Progress;
         (folder, preview) = (null, null);
+        await LoadUnfinishedAsync();
         FocusAfterRender(".form input.mono");
     }
 
-    private static string SkippedText(ImportPreview preview)
+    private async Task SaveReportAsync() => await SaveListAsync(Import.ReportCsv(await ActorAsync()));
+
+    private async Task SaveListAsync(string table)
     {
-        var parts = new List<string>();
-        if (preview.OtherFormat > 0)
-        {
-            parts.Add($"{preview.OtherFormat} in anderem Format");
-        }
-
-        if (preview.TooLarge > 0)
-        {
-            parts.Add($"{preview.TooLarge} größer als {ArchiveFileInspector.MaxFileBytes / (1024 * 1024)} MB");
-        }
-
-        if (preview.Empty > 0)
-        {
-            parts.Add($"{preview.Empty} leer");
-        }
-
-        return $"Nicht übernommen: {string.Join(", ", parts)}";
+        var bytes = ArchiveCsv.Encoding.GetPreamble().Concat(ArchiveCsv.Encoding.GetBytes(table)).ToArray();
+        using var stream = new DotNetStreamReference(new MemoryStream(bytes, writable: false));
+        await JS.InvokeVoidAsync("rechnungsWerk.saveFile", "Übernahme.csv", "text/csv", stream);
+        announcement = "Liste gespeichert";
     }
+
+    private static RenderFragment NoteList(IReadOnlyList<ImportNote> notes, int total, bool isProblem) => __builder =>
+    {
+        if (notes.Count == 0)
+        {
+            return;
+        }
+
+        <ul class="batch-list" role="list">
+            @foreach (var note in notes)
+            {
+                <li class="@(isProblem ? "is-problem" : null)">
+                    <span class="batch-name">@note.File</span>
+                    <span class="batch-note">
+                        @if (note.DocumentId is { } id)
+                        {
+                            <a href="@($"archiv/{id}")">Beleg @id</a><text>: </text>
+                        }
+                        @note.Text
+                    </span>
+                </li>
+            }
+        </ul>
+        if (total > notes.Count)
+        {
+            <p class="muted">und @(total - notes.Count) weitere – vollständig in der Liste</p>
+        }
+    };
+
+    private static string SkippedText(ImportPreview preview) =>
+        "Nicht übernommen: " + string.Join(", ", preview.SkipCounts.OrderBy(c => c.Key).Select(c => $"{c.Value} {ShortReason(c.Key)}"));
+
+    private static string ShortReason(ImportSkipReason reason) => reason switch
+    {
+        ImportSkipReason.Link => "verknüpft",
+        ImportSkipReason.Hidden => "versteckt",
+        ImportSkipReason.MacHelper => "Hilfsdateien von macOS",
+        ImportSkipReason.OtherFormat => "in anderem Format",
+        _ => ArchiveImportService.SkipText(reason, isFolder: false),
+    };
 
     private static string Summary(ImportProgress progress)
     {
@@ -297,6 +404,6 @@ else
         Add(progress.Duplicates, "schon vorhanden");
         Add(progress.Rejected, "abgelehnt");
         var counts = parts.Count == 0 ? "Nichts archiviert" : string.Join(" · ", parts);
-        return progress.State == ImportState.Stopped ? $"Angehalten nach {progress.Done} von {progress.Total} · {counts}" : counts;
+        return progress.State is ImportState.Stopped or ImportState.Failed ? $"Angehalten nach {progress.Done} von {progress.Total} · {counts}" : counts;
     }
 }

@@ -101,7 +101,7 @@ public static class SecureXml
 }
 
 /// <summary>Fehler mit einer verständlichen deutschen Meldung, die direkt angezeigt werden darf.</summary>
-public sealed class EInvoiceReadException : Exception
+public class EInvoiceReadException : Exception
 {
     public EInvoiceReadException(string message) : base(message)
     {
