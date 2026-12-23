@@ -512,7 +512,7 @@ public sealed class ArchiveBackupService(
         File.Move(temp, snapshot);
 
         // 2. Belege: nur was fehlt. Die Schlüssel aus „keys“ kommen bewusst nicht mit: Mit ihnen und der Datenbank ließe
-        // sich aus einer gestohlenen Sicherung eine gültige Anmeldung fälschen und das SMTP-Passwort lesen.
+        // sich aus einer gestohlenen Sicherung eine gültige Anmeldung fälschen und das Passwort für den Versand lesen.
         var mirror = Directory.CreateDirectory(Path.Combine(target, BackupLayout.ArchiveFolder)).FullName;
         var livePaths = documents.Where(d => !d.IsDisposed).Select(d => d.StoragePath).ToHashSet(StringComparer.Ordinal);
         var copied = 0;
@@ -826,10 +826,11 @@ public sealed class ArchiveBackupService(
         text.Append("Steht RechnungsWerk auf diesem Rechner schon mit Daten, benenne vorher seinen Datenordner um.\r\n");
         text.Append("Der Befehl nimmt den neuesten Stand, rechnet am Ende jede Datei nach und sagt, ob alles da ist. Einen älteren\r\n");
         text.Append($"Stand aus dem Ordner „{BackupLayout.DatabaseFolder}“ wählst du mit {StartCommandNames.Snapshot} <Dateiname> hinter dem Befehl.\r\n");
-        text.Append("Danach: anmelden wie bisher und unter „Einstellungen“ das SMTP-Passwort, den Sicherungsordner, den\r\n");
-        text.Append("Eingangsordner und die Adresse für das Siegel neu eintragen – sie werden aus Sicherheitsgründen nicht mit\r\n");
-        text.Append("wiederhergestellt. Vor der nächsten Rechnung die Rechnungsnummer unter „Einstellungen → Firma“ prüfen:\r\n");
-        text.Append("Was nach dem Stand der Sicherung geschrieben wurde, fehlt, und keine Nummer darf doppelt vergeben werden.\r\n");
+        text.Append("Danach: anmelden wie bisher und unter „Einstellungen“ das Passwort oder den geheimen Schlüssel für den\r\n");
+        text.Append("Versand, den Sicherungsordner, den Eingangsordner und die Adresse für das Siegel neu eintragen – sie werden\r\n");
+        text.Append("aus Sicherheitsgründen nicht mit wiederhergestellt. Vor der nächsten Rechnung die Rechnungsnummer unter\r\n");
+        text.Append("„Einstellungen → Firma“ prüfen: Was nach dem Stand der Sicherung geschrieben wurde, fehlt, und keine Nummer\r\n");
+        text.Append("darf doppelt vergeben werden.\r\n");
         return text.ToString();
     }
 
@@ -1095,8 +1096,8 @@ public static class ArchiveRestore
                                    + "startest: Was schon da ist, bleibt, nur das Fehlende wird noch einmal geholt.");
             }
 
-            summary.AppendLine("Starte RechnungsWerk und melde dich an wie bisher. SMTP-Passwort, Sicherungsordner, Eingangsordner und die Adresse für "
-                               + "das Siegel trägst du unter „Einstellungen“ neu ein.");
+            summary.AppendLine("Starte RechnungsWerk und melde dich an wie bisher. Passwort oder geheimen Schlüssel für den Versand, Sicherungsordner, "
+                               + "Eingangsordner und die Adresse für das Siegel trägst du unter „Einstellungen“ neu ein.");
             summary.AppendLine("Was nach diesem Stand geschah, fehlt. Hast du seither Rechnungen geschrieben, prüfe vor der nächsten die Nummer unter "
                                + "„Einstellungen → Firma“: Eine schon vergebene Rechnungsnummer darf nicht noch einmal vergeben werden.");
             return (failures == 0, summary.ToString().TrimEnd());

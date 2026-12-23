@@ -20,8 +20,9 @@ Unter **Einstellungen → Firma** steht, was auf jede Rechnung kommt:
 - **Nummer, Zahlungsziel, Format** – die Vorgaben für neue Rechnungen.
 - **Logo** – PNG oder JPEG, höchstens 1 MB.
 
-Willst du Rechnungen direkt aus RechnungsWerk mailen, richte unter **Einstellungen → Versand** dein Postfach ein. Welche
-Anbieter das zulassen, steht im [README](../README.md#e-mail-versand-smtp).
+Willst du Rechnungen direkt aus RechnungsWerk mailen, richte unter **Einstellungen → Versand** dein Postfach ein. Was
+einzelne Anbieter verlangen, steht im [README](../README.md#e-mail-versand); für Microsoft 365 gibt es eine
+[eigene Anleitung](microsoft-365.md).
 
 ## Eine Rechnung stellen
 

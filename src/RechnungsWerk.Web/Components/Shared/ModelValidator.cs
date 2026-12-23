@@ -47,6 +47,9 @@ public sealed class ModelValidator : ComponentBase, IDisposable
 
     public void Dispose() => Unsubscribe();
 
+    /// <summary>Prüft das Formular für eine andere Aktion als das Absenden; Fehler erscheinen genauso an den Feldern.</summary>
+    public bool ValidateForm() => CurrentEditContext!.Validate();
+
     private void OnValidationRequested(object? sender, ValidationRequestedEventArgs e)
     {
         validationRequested = true;

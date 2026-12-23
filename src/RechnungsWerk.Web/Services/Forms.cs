@@ -860,9 +860,11 @@ public sealed class InvoiceLineForm
     };
 }
 
-public sealed class SmtpForm
+public sealed partial class SmtpForm : IValidatableObject
 {
-    [Display(Name = "SMTP-Server"), Required(ErrorMessage = FormRules.Required), StringLength(253, ErrorMessage = FormRules.TooLong)]
+    public MailTransport Transport { get; set; }
+
+    [Display(Name = "SMTP-Server"), StringLength(253, ErrorMessage = FormRules.TooLong)]
     public string Host { get; set; } = "";
 
     [Display(Name = "Port"), Range(1, 65535, ErrorMessage = "Der Port muss zwischen {1} und {2} liegen.")]
@@ -879,6 +881,19 @@ public sealed class SmtpForm
 
     public bool RemovePassword { get; set; }
 
+    [Display(Name = "Verzeichnis-ID"), StringLength(253, ErrorMessage = FormRules.TooLong)]
+    public string? TenantId { get; set; }
+
+    [Display(Name = "Anwendungs-ID"), StringLength(50, ErrorMessage = FormRules.TooLong)]
+    public string? ClientId { get; set; }
+
+    /// <summary>Nur zum Ändern: bleibt leer, wenn der gespeicherte Schlüssel weiter gelten soll.</summary>
+    [Display(Name = "Geheimer Schlüssel"), StringLength(500, ErrorMessage = FormRules.TooLong)]
+    public string? NewClientSecret { get; set; }
+
+    [Display(Name = "Postfach"), EmailAddress(ErrorMessage = FormRules.InvalidEmail), StringLength(254, ErrorMessage = FormRules.TooLong)]
+    public string? Mailbox { get; set; }
+
     [Display(Name = "Absendername"), Required(ErrorMessage = FormRules.Required), StringLength(200, ErrorMessage = FormRules.TooLong)]
     public string SenderName { get; set; } = "";
 
@@ -890,6 +905,37 @@ public sealed class SmtpForm
 
     [Display(Name = "Text"), Required(ErrorMessage = FormRules.Required), StringLength(10_000, ErrorMessage = FormRules.TooLong)]
     public string BodyTemplate { get; set; } = MailTemplate.DefaultBody;
+
+    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+    {
+        if (Transport == MailTransport.Smtp)
+        {
+            if (string.IsNullOrWhiteSpace(Host))
+            {
+                yield return new ValidationResult("Bitte trag den Server ein, z. B. smtp.example.org.", [nameof(Host)]);
+            }
+
+            yield break;
+        }
+
+        if (!Guid.TryParse(TenantId?.Trim(), out _) && !DomainPattern().IsMatch(TenantId?.Trim() ?? ""))
+        {
+            yield return new ValidationResult("Bitte trag die Verzeichnis-ID ein. Sie steht in Microsoft Entra in der Übersicht der App-Registrierung.", [nameof(TenantId)]);
+        }
+
+        if (!Guid.TryParse(ClientId?.Trim(), out _))
+        {
+            yield return new ValidationResult("Bitte trag die Anwendungs-ID ein. Sie steht in Microsoft Entra in der Übersicht der App-Registrierung.", [nameof(ClientId)]);
+        }
+
+        if (Guid.TryParse(NewClientSecret?.Trim(), out _))
+        {
+            yield return new ValidationResult("Das ist die ID des Schlüssels. Trag seinen „Wert“ ein – Microsoft zeigt ihn nur einmal, gleich nach dem Anlegen.", [nameof(NewClientSecret)]);
+        }
+    }
+
+    [GeneratedRegex(@"^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex DomainPattern();
 }
 
 public static class Decimals

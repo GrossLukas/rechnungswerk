@@ -200,7 +200,7 @@ Führ `docker compose build --pull` und `docker compose up -d` deshalb ab und zu
 ## Datensicherung
 
 Alle Daten – Firmenprofil, Kunden, Artikel, Rechnungen, das Archiv mit allen Belegen, die Konten und die Schlüssel für
-das gespeicherte SMTP-Passwort – liegen in Docker im Speicher `rechnungswerk_rechnungswerk-data`.
+den gespeicherten Mailzugang – liegen in Docker im Speicher `rechnungswerk_rechnungswerk-data`.
 
 Es gibt zwei Wege, und sie ergänzen sich:
 
@@ -355,5 +355,6 @@ Steht da „Daten kopiert“, ist alles wieder da.
 es einen Webserver mit HTTPS davor, damit Passwort und Rechnungen verschlüsselt übertragen werden. Das ist etwas für
 Fortgeschrittene, siehe [README → HTTPS](../README.md#https).
 
-**E-Mail-Versand:** Den Zugang zu deinem Postfach (SMTP) trägst du nach der Anmeldung unter **Einstellungen → Versand**
-ein. Tipps zu Gmail, Outlook und den Ports stehen im [README → E-Mail-Versand](../README.md#e-mail-versand-smtp).
+**E-Mail-Versand:** Den Zugang zu deinem Postfach trägst du nach der Anmeldung unter **Einstellungen → Versand** ein.
+Tipps zu Gmail, Outlook und den Ports stehen im [README → E-Mail-Versand](../README.md#e-mail-versand); für Microsoft 365
+gibt es eine [eigene Anleitung](microsoft-365.md).

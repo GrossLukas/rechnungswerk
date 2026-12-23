@@ -8,6 +8,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 using RechnungsWerk.Core.EInvoice;
 using RechnungsWerk.Core.Invoicing;
+using RechnungsWerk.Core.Mail;
 using RechnungsWerk.Tests.Archive;
 using RechnungsWerk.Web.Data;
 using RechnungsWerk.Web.Infrastructure;
@@ -116,6 +117,15 @@ public sealed class UpgradeTests
         Assert.Equal([VatCategory.Standard, VatCategory.Exempt], (await invoices.GetAsync(1, ct))!.Lines.OrderBy(l => l.Position).Select(l => l.VatCategory));
         Assert.Equal([TaxChoice.Exempt, TaxChoice.Full], (await new ArticleService(host.DbFactory, host.Clock).ListAsync(ct)).Select(a => ArticleForm.From(a).Tax));
 
+        // Der eingerichtete Versand läuft weiter über denselben Server.
+        await using (var db = host.CreateDb())
+        {
+            Assert.True(await db.SmtpSettings.AnyAsync(s => s.Transport == MailTransport.Smtp, ct));
+        }
+
+        var mail = host.Get<SmtpSettingsService>();
+        Assert.Equal("smtp.example.org", Assert.IsType<SmtpConnectionSettings>(mail.ToConnection((await mail.LoadAsync(ct))!)).Host);
+
         // Sie lag noch in keinem Archiv; nachträglich abgelegt trägt sie dieselben Beträge.
         var issuer = host.Get<InvoiceIssueService>();
         InvoiceScenario.Succeed(await issuer.ArchiveLaterAsync(1, ArchiveTestHost.Accountant, ct));
@@ -145,6 +155,8 @@ public sealed class UpgradeTests
         }
 
         await ExecuteAsync(paths, $$"""
+            INSERT INTO "SmtpSettings" ("Id", "Host", "Port", "Security", "UserName", "SenderName", "SenderEmail", "SubjectTemplate", "BodyTemplate", "UpdatedAt")
+            VALUES (1, 'smtp.example.org', 587, 'StartTls', 'rechnung@muster.example', 'Muster GmbH', 'rechnung@muster.example', 'Rechnung {Rechnungsnummer}', 'Guten Tag', '2026-12-01 08:00:00');
             INSERT INTO "CompanyProfiles" ("Id", "Name", "Street", "PostalCode", "City", "CountryCode", "VatId", "ContactName", "Phone", "Email", "Iban",
                 "IsSmallBusiness", "InvoiceNumberPrefix", "NextInvoiceNumber", "DefaultPaymentDays", "DefaultFormat", "UpdatedAt")
             VALUES (1, 'Muster GmbH', 'Hafenstraße 1', '20095', 'Hamburg', 'DE', 'DE123456789', 'Erika Mustermann', '+49 40 1234567', 'rechnung@muster.example',

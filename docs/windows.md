@@ -125,9 +125,9 @@ Auf einem neuen Rechner oder nach einem Schaden:
 
 5. RechnungsWerk nimmt den neuesten Stand der Sicherung, kopiert die Belege zurück und rechnet jede Datei nach. Solange
    läuft ein Fenster mit Balken; danach steht im Fenster, von wann der Stand ist und ob alles da ist.
-6. Starte RechnungsWerk und melde dich an wie bisher. Trag unter **Einstellungen** das SMTP-Passwort, den
-   Sicherungsordner, den Eingangsordner und die Adresse für das Siegel neu ein – sie kommen aus Sicherheitsgründen
-   nicht mit zurück.
+6. Starte RechnungsWerk und melde dich an wie bisher. Trag unter **Einstellungen** das Passwort oder den geheimen
+   Schlüssel für den Versand, den Sicherungsordner, den Eingangsordner und die Adresse für das Siegel neu ein – sie
+   kommen aus Sicherheitsgründen nicht mit zurück.
 7. Was nach dem Stand der Sicherung geschah, fehlt. Hast du seither Rechnungen geschrieben, prüfe vor der nächsten die
    Rechnungsnummer unter **Einstellungen → Firma** – eine schon vergebene Nummer darf nicht noch einmal vergeben
    werden. RechnungsWerk erinnert dich daran, wenn du die erste neue Rechnung beginnst.

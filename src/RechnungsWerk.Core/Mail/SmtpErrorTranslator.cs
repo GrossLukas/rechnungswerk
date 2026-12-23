@@ -12,6 +12,7 @@ internal static class SmtpErrorTranslator
     {
         MailSendException own => own.Message,
         AuthenticationException auth => AuthenticationHint(auth.Message),
+        SmtpCommandException command when TakesNoPasswords(command.Message) => AuthenticationHint(command.Message),
         SmtpCommandException { ErrorCode: SmtpErrorCode.RecipientNotAccepted } command =>
             $"Der Server hat den Empfänger abgelehnt ({(int)command.StatusCode}). Bitte prüfe die E-Mail-Adresse des Kunden.",
         SmtpCommandException { ErrorCode: SmtpErrorCode.SenderNotAccepted } command =>
@@ -48,17 +49,18 @@ internal static class SmtpErrorTranslator
     {
         bool Says(string part) => serverMessage.Contains(part, StringComparison.OrdinalIgnoreCase);
 
-        // Microsoft meldet alle diese Fälle mit „5.7.139“ – erst der Text dahinter sagt, woran es liegt.
-        if (Says("basic authentication is disabled") || Says("basic authentication is not supported"))
+        // Microsoft meldet fast alle diese Fälle mit „5.7.139“ – erst der Text dahinter sagt, woran es liegt.
+        if (TakesNoPasswords(serverMessage))
         {
-            return "Dieser Anbieter nimmt keine Anmeldung mit Passwort mehr an (z. B. Outlook.com). Trag einen anderen Anbieter ein – oder lade " +
-                   "die Rechnung herunter und verschick sie aus deinem Mailprogramm.";
+            return "Dieser Anbieter nimmt keine Anmeldung mit Passwort mehr an. Gehört das Postfach zu Microsoft 365, stell unter " +
+                   "Einstellungen → Versand den Versand über „Microsoft 365“ ein. Bei Outlook.com brauchst du einen anderen Anbieter – oder du lädst " +
+                   "die Rechnung herunter und verschickst sie aus deinem Mailprogramm.";
         }
 
         if (Says("SmtpClientAuthentication is disabled") || Says("security defaults"))
         {
-            return "Microsoft 365 lässt die Anmeldung mit Passwort für dieses Postfach nicht zu. Ein Administrator kann „Authentifiziertes SMTP“ " +
-                   "im Microsoft-365-Admin-Center noch freischalten; ab 2027 schaltet Microsoft diesen Weg nach und nach ab.";
+            return "Microsoft 365 lässt für dieses Postfach keine Anmeldung mit Passwort zu. Stell unter Einstellungen → Versand den Versand über " +
+                   "„Microsoft 365“ ein.";
         }
 
         if (Says("Application-specific password") || Says("5.7.9"))
@@ -70,6 +72,10 @@ internal static class SmtpErrorTranslator
         return "Anmeldung abgelehnt: Benutzername oder Passwort stimmen nicht. Manche Anbieter (z. B. Gmail, GMX und web.de mit " +
                "Zwei-Faktor-Anmeldung) verlangen ein App-Passwort statt des normalen Passworts.";
     }
+
+    private static bool TakesNoPasswords(string serverMessage) =>
+        serverMessage.Contains("basic authentication is disabled", StringComparison.OrdinalIgnoreCase)
+        || serverMessage.Contains("basic authentication is not supported", StringComparison.OrdinalIgnoreCase);
 
     private static bool IsAuthenticationRequired(SmtpCommandException command) =>
         command.StatusCode == SmtpStatusCode.AuthenticationRequired

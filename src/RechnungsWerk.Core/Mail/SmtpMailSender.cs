@@ -1,7 +1,6 @@
 using MailKit.Net.Smtp;
 using MailKit.Security;
 using Microsoft.Extensions.Logging;
-using MimeKit;
 
 namespace RechnungsWerk.Core.Mail;
 
@@ -27,30 +26,21 @@ public static class SmtpSecurityExtensions
     };
 }
 
-public sealed record SmtpConnectionSettings
+public sealed record SmtpConnectionSettings : MailConnection
 {
     public required string Host { get; init; }
     public int Port { get; init; } = 587;
     public SmtpSecurity Security { get; init; } = SmtpSecurity.StartTls;
     public string? UserName { get; init; }
     public string? Password { get; init; }
-    public required string SenderName { get; init; }
-    public required string SenderEmail { get; init; }
 }
-
-public sealed record MailAttachment(string FileName, string ContentType, byte[] Content);
-
-public sealed record OutgoingMail(string ToAddress, string? ToName, string Subject, string Body, IReadOnlyList<MailAttachment> Attachments);
-
-/// <summary>Versand ist fehlgeschlagen; <see cref="Exception.Message"/> ist eine verständliche deutsche Erklärung.</summary>
-public sealed class MailSendException(string message, Exception? innerException) : Exception(message, innerException);
 
 /// <summary>Versendet Mails über den SMTP-Server, den die Nutzerin oder der Nutzer eingetragen hat.</summary>
 public sealed class SmtpMailSender(ILogger<SmtpMailSender> logger)
 {
     public async Task SendAsync(SmtpConnectionSettings settings, OutgoingMail mail, CancellationToken cancellationToken = default)
     {
-        var message = BuildMessage(settings, mail);
+        var message = MailSender.BuildMessage(settings, mail);
 
         using var client = new SmtpClient { Timeout = 30_000 };
         try
@@ -72,39 +62,6 @@ public sealed class SmtpMailSender(ILogger<SmtpMailSender> logger)
                 settings.Host, settings.Port, ex.GetType().Name, status);
             throw new MailSendException(SmtpErrorTranslator.Translate(ex, settings), ex);
         }
-    }
-
-    internal static MimeMessage BuildMessage(SmtpConnectionSettings settings, OutgoingMail mail)
-    {
-        if (!MailboxAddress.TryParse(settings.SenderEmail.Trim(), out var sender))
-        {
-            throw new MailSendException("Die Absenderadresse ist keine gültige E-Mail-Adresse.", null);
-        }
-
-        if (!MailboxAddress.TryParse(mail.ToAddress.Trim(), out var recipient))
-        {
-            throw new MailSendException($"Die Empfängeradresse „{mail.ToAddress}“ ist keine gültige E-Mail-Adresse.", null);
-        }
-
-        sender.Name = settings.SenderName.Trim();
-        if (!string.IsNullOrWhiteSpace(mail.ToName))
-        {
-            recipient.Name = mail.ToName.Trim();
-        }
-
-        var message = new MimeMessage();
-        message.From.Add(sender);
-        message.To.Add(recipient);
-        message.Subject = mail.Subject.ReplaceLineEndings(" ").Trim();
-
-        var body = new BodyBuilder { TextBody = mail.Body };
-        foreach (var attachment in mail.Attachments)
-        {
-            body.Attachments.Add(attachment.FileName, attachment.Content, ContentType.Parse(attachment.ContentType));
-        }
-
-        message.Body = body.ToMessageBody();
-        return message;
     }
 
     private static SecureSocketOptions Map(SmtpSecurity security) => security switch

@@ -238,6 +238,12 @@ try
     builder.Services.AddSingleton<InvoicePdfRenderer>();
     builder.Services.AddSingleton<EInvoiceWriter>();
     builder.Services.AddSingleton<SmtpMailSender>();
+    // Ohne Umleitungen und ohne die üblichen Protokollzeilen: Dort stünde die Adresse des Postfachs, und der Schlüssel der
+    // Anwendung soll nur dorthin gehen, wohin er gehört.
+    builder.Services.AddHttpClient<Microsoft365MailSender>(client => client.Timeout = TimeSpan.FromSeconds(60))
+        .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, ConnectTimeout = TimeSpan.FromSeconds(20) })
+        .RemoveAllLoggers();
+    builder.Services.AddTransient<MailSender>();
 
     var validatorOptions = builder.Configuration.GetSection(ValidatorOptions.SectionName).Get<ValidatorOptions>() ?? new ValidatorOptions();
     builder.Services.AddSingleton(validatorOptions);

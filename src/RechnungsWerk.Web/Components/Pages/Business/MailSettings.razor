@@ -14,37 +14,60 @@
 @if (form is not null)
 {
     <EditForm Model="form" OnValidSubmit="SaveAsync" OnInvalidSubmit="() => saved = false" novalidate class="form" data-guard>
-        <ModelValidator />
+        <ModelValidator @ref="validator" />
         <fieldset class="section">
-            <legend>SMTP-Server</legend>
-            <Field Label="Server" For="() => form.Host"><InputText @bind-Value="form.Host" autocomplete="off" spellcheck="false" /></Field>
-            <div role="status">
-                @if (MailProviderHints.For(form.Host) is { } hint)
-                {
-                    <Notice Kind="NoticeKind.Info">@hint</Notice>
-                }
-            </div>
-            <div class="field-row">
-                <Field Label="Verschlüsselung" For="() => form.Security">
-                    <InputSelect Value="form.Security" ValueChanged="(SmtpSecurity value) => ChangeSecurity(value)" ValueExpression="() => form.Security">
-                        @foreach (var security in Enum.GetValues<SmtpSecurity>())
-                        {
-                            <option value="@security">@security.Label()</option>
-                        }
-                    </InputSelect>
-                </Field>
-                <Field Label="Port" For="() => form.Port"><InputNumber @bind-Value="form.Port" min="1" max="65535" ParsingErrorMessage="Bitte gib eine ganze Zahl ein." /></Field>
-            </div>
-            <Field Label="Benutzer" For="() => form.UserName"><InputText @bind-Value="form.UserName" autocomplete="off" spellcheck="false" /></Field>
-            <Field Label="@(hasStoredPassword ? "Neues Passwort" : "Passwort")" For="() => form.NewPassword" Error="@passwordError">
-                <InputText type="password" @bind-Value="form.NewPassword" autocomplete="new-password" />
+            <legend>Zugang</legend>
+            <Field Label="Versand über" For="() => form.Transport">
+                <InputSelect @bind-Value="form.Transport" @bind-Value:after="ClearAccessErrors">
+                    @foreach (var transport in Enum.GetValues<MailTransport>())
+                    {
+                        <option value="@transport">@transport.Label()</option>
+                    }
+                </InputSelect>
             </Field>
-            @if (hasStoredPassword)
+            @if (form.Transport == MailTransport.Microsoft365)
             {
-                <label class="check">
-                    <InputCheckbox @bind-Value="form.RemovePassword" />
-                    <span>Gespeichertes Passwort entfernen</span>
-                </label>
+                <Notice Kind="NoticeKind.Info">
+                    <ChildContent>Melde RechnungsWerk einmal in deinem Microsoft 365 an. Dafür brauchst du dort Administratorrechte.</ChildContent>
+                    <Action><a href="@Microsoft365Guide" target="_blank" rel="noopener">Anleitung</a></Action>
+                </Notice>
+                <Field @key="@("tenant")" Label="Verzeichnis-ID (Mandant)" For="() => form.TenantId"><InputText @bind-Value="form.TenantId" autocomplete="off" spellcheck="false" /></Field>
+                <Field @key="@("client")" Label="Anwendungs-ID (Client)" For="() => form.ClientId"><InputText @bind-Value="form.ClientId" autocomplete="off" spellcheck="false" /></Field>
+                <Field @key="@("secret")" Label="@(hasStoredSecret ? "Neuer geheimer Schlüssel" : "Geheimer Schlüssel")" For="() => form.NewClientSecret" Error="@secretError">
+                    <InputText type="password" @bind-Value="form.NewClientSecret" autocomplete="new-password" />
+                </Field>
+            }
+            else
+            {
+                <Field @key="@("host")" Label="Server" For="() => form.Host"><InputText @bind-Value="form.Host" autocomplete="off" spellcheck="false" /></Field>
+                <div role="status">
+                    @if (MailProviderHints.For(form.Host) is { } hint)
+                    {
+                        <Notice Kind="NoticeKind.Info">@hint</Notice>
+                    }
+                </div>
+                <div class="field-row">
+                    <Field Label="Verschlüsselung" For="() => form.Security">
+                        <InputSelect Value="form.Security" ValueChanged="(SmtpSecurity value) => ChangeSecurity(value)" ValueExpression="() => form.Security">
+                            @foreach (var security in Enum.GetValues<SmtpSecurity>())
+                            {
+                                <option value="@security">@security.Label()</option>
+                            }
+                        </InputSelect>
+                    </Field>
+                    <Field Label="Port" For="() => form.Port"><InputNumber @bind-Value="form.Port" min="1" max="65535" ParsingErrorMessage="Bitte gib eine ganze Zahl ein." /></Field>
+                </div>
+                <Field @key="@("user")" Label="Benutzer" For="() => form.UserName"><InputText @bind-Value="form.UserName" autocomplete="off" spellcheck="false" /></Field>
+                <Field @key="@("password")" Label="@(hasStoredPassword ? "Neues Passwort" : "Passwort")" For="() => form.NewPassword" Error="@passwordError">
+                    <InputText type="password" @bind-Value="form.NewPassword" autocomplete="new-password" />
+                </Field>
+                @if (hasStoredPassword)
+                {
+                    <label class="check">
+                        <InputCheckbox @bind-Value="form.RemovePassword" />
+                        <span>Gespeichertes Passwort entfernen</span>
+                    </label>
+                }
             }
         </fieldset>
 
@@ -52,6 +75,10 @@
             <legend>Absender</legend>
             <Field Label="Name" For="() => form.SenderName"><InputText @bind-Value="form.SenderName" /></Field>
             <Field Label="E-Mail" For="() => form.SenderEmail"><InputText type="email" @bind-Value="form.SenderEmail" /></Field>
+            @if (form.Transport == MailTransport.Microsoft365)
+            {
+                <Field Label="Anmeldename des Postfachs, falls anders" For="() => form.Mailbox"><InputText type="email" @bind-Value="form.Mailbox" autocomplete="off" spellcheck="false" /></Field>
+            }
         </fieldset>
 
         <fieldset class="section">
@@ -87,18 +114,23 @@
 }
 
 @code {
+    private const string Microsoft365Guide = "https://github.com/GrossLukas/rechnungswerk/blob/main/docs/microsoft-365.md";
+
     private SmtpForm? form;
+    private ModelValidator? validator;
     private bool hasStoredPassword;
+    private bool hasStoredSecret;
     private string? testRecipient;
     private ServiceResult? testResult;
     private IReadOnlyList<string>? saveErrors;
     private string? passwordError;
+    private string? secretError;
     private bool busy;
     private bool saved;
 
     protected override async Task OnInitializedAsync()
     {
-        (form, hasStoredPassword, _) = await SmtpSettings.LoadFormAsync();
+        (form, hasStoredPassword, hasStoredSecret, _) = await SmtpSettings.LoadFormAsync();
         var state = await AuthenticationState.GetAuthenticationStateAsync();
         testRecipient = state.User.Identity?.Name;
     }
@@ -113,6 +145,16 @@
         }
     }
 
+    private void ClearAccessErrors() => (passwordError, secretError, testResult) = (null, null, null);
+
+    /// <summary>Zeigt an, was am Passwort oder Schlüssel fehlt.</summary>
+    private bool ShowAccessErrors(ServiceResult result)
+    {
+        passwordError = result.ErrorFor(nameof(SmtpForm.NewPassword));
+        secretError = result.ErrorFor(nameof(SmtpForm.NewClientSecret));
+        return passwordError is not null || secretError is not null;
+    }
+
     private async Task SaveAsync()
     {
         if (busy)
@@ -122,20 +164,21 @@
 
         busy = true;
         saved = false;
-        (saveErrors, passwordError) = (null, null);
+        saveErrors = null;
+        ClearAccessErrors();
         try
         {
             var result = await SmtpSettings.SaveAsync(form!, await ActorAsync());
             if (!result.Succeeded)
             {
                 saveErrors = result.GeneralErrors;
-                passwordError = result.ErrorFor(nameof(SmtpForm.NewPassword));
+                ShowAccessErrors(result);
                 FocusFirstErrorAfterRender();
                 return;
             }
 
-            // Das Passwort verlässt danach den Speicher der Seite.
-            (form, hasStoredPassword, _) = await SmtpSettings.LoadFormAsync();
+            // Passwort und Schlüssel verlassen danach den Speicher der Seite.
+            (form, hasStoredPassword, hasStoredSecret, _) = await SmtpSettings.LoadFormAsync();
             saved = true;
         }
         finally
@@ -152,13 +195,17 @@
             return;
         }
 
+        ClearAccessErrors();
+        if (!validator!.ValidateForm())
+        {
+            return;
+        }
+
         busy = true;
-        (testResult, passwordError) = (null, null);
         try
         {
             testResult = await Mail.SendTestAsync(form!, testRecipient, await ActorAsync());
-            passwordError = testResult.ErrorFor(nameof(SmtpForm.NewPassword));
-            if (passwordError is not null)
+            if (ShowAccessErrors(testResult))
             {
                 // Das Feld steht weiter oben auf der Seite – dorthin, sonst sähe man die Meldung nicht.
                 FocusFirstErrorAfterRender();

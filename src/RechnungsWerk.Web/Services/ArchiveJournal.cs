@@ -578,7 +578,8 @@ public static class JournalText
             "defaultPaymentDays" => $"{text} Tage",
             "defaultFormat" when Enum.TryParse<EInvoiceFormat>(text, out var format) => format.Label(),
             "security" when Enum.TryParse<SmtpSecurity>(text, out var security) => security.Label(),
-            "isSmallBusiness" or "usesCashAccounting" or "watchFolderEnabled" or "isActive" or "password" or "bodyTemplate" or "logo" => text,
+            "transport" when Enum.TryParse<MailTransport>(text, out var transport) => transport.Label(),
+            "isSmallBusiness" or "usesCashAccounting" or "watchFolderEnabled" or "isActive" or "password" or "clientSecret" or "bodyTemplate" or "logo" => text,
             _ => $"„{text}“",
         };
     }
@@ -628,6 +629,11 @@ public static class JournalText
         "nextInvoiceNumber" => "Nächste Rechnungsnummer",
         "defaultPaymentDays" => "Zahlungsziel",
         "defaultFormat" => "Format",
+        "transport" => "Versand über",
+        "tenantId" => "Verzeichnis-ID",
+        "clientId" => "Anwendungs-ID",
+        "clientSecret" => "Geheimer Schlüssel",
+        "mailbox" => "Postfach",
         "host" => "Server",
         "port" => "Port",
         "security" => "Verschlüsselung",

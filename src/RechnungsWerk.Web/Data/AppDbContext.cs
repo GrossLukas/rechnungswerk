@@ -88,6 +88,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : Ident
         {
             entity.Property(s => s.Id).ValueGeneratedNever();
             entity.Property(s => s.Security).HasConversion<string>().HasMaxLength(32);
+            entity.Property(s => s.Transport).HasConversion<string>().HasMaxLength(32);
         });
 
         // Die Namen der Aufzählungswerte stehen als Text in der Datenbank und gehen in die Prüfsummen des Protokolls ein –

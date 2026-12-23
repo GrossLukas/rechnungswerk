@@ -107,6 +107,8 @@ internal sealed class ArchiveTestHost : IDisposable
         services.AddSingleton<EInvoiceReader>();
         services.AddSingleton<EInvoiceWriter>();
         services.AddSingleton<SmtpMailSender>();
+        services.AddSingleton(Microsoft365.Sender());
+        services.AddSingleton<MailSender>();
         services.AddSingleton(Validator);
         services.AddSingleton(sp => new KositValidatorClient(new HttpClient(), sp.GetRequiredService<ValidatorOptions>(), NullLogger<KositValidatorClient>.Instance));
         services.AddSingleton<PendingEntries>();
@@ -142,6 +144,9 @@ internal sealed class ArchiveTestHost : IDisposable
     public DataPaths Paths { get; }
     public TestClock Clock { get; }
     public ValidatorOptions Validator { get; } = new();
+
+    /// <summary>Nachgestellte Gegenstelle für den Versand über Microsoft 365.</summary>
+    public FakeMicrosoft Microsoft365 { get; } = new();
 
     public IServiceProvider Services => scope.ServiceProvider;
     public IDbContextFactory<AppDbContext> DbFactory => Get<IDbContextFactory<AppDbContext>>();

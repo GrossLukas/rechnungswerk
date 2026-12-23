@@ -12,41 +12,48 @@ using RechnungsWerk.Web.Infrastructure;
 namespace RechnungsWerk.Web.Services;
 
 /// <summary>
-/// Speichert den SMTP-Zugang. Das Passwort wird mit DataProtection verschlüsselt abgelegt, nie an die Oberfläche
-/// zurückgegeben und nur für den eigentlichen Versand entschlüsselt.
+/// Speichert den Zugang für den Versand. Passwort und Clientschlüssel werden mit DataProtection verschlüsselt abgelegt, nie
+/// an die Oberfläche zurückgegeben und nur für den eigentlichen Versand entschlüsselt.
 /// </summary>
 public sealed class SmtpSettingsService(IDbContextFactory<AppDbContext> dbFactory, ArchiveLedger ledger, IDataProtectionProvider dataProtection,
     TimeProvider time)
 {
     internal const string ProtectorPurpose = "RechnungsWerk.SmtpPassword.v1";
+    internal const string SecretProtectorPurpose = "RechnungsWerk.Microsoft365Secret.v1";
 
     private readonly IDataProtector protector = dataProtection.CreateProtector(ProtectorPurpose);
+    private readonly IDataProtector secretProtector = dataProtection.CreateProtector(SecretProtectorPurpose);
 
-    public async Task<(SmtpForm Form, bool HasStoredPassword, bool IsConfigured)> LoadFormAsync(CancellationToken cancellationToken = default)
+    public async Task<(SmtpForm Form, bool HasStoredPassword, bool HasStoredSecret, bool IsConfigured)> LoadFormAsync(CancellationToken cancellationToken = default)
     {
         var settings = await LoadAsync(cancellationToken);
         if (settings is null)
         {
-            return (new SmtpForm(), false, false);
+            return (new SmtpForm(), false, false, false);
         }
 
         var form = new SmtpForm
         {
+            Transport = settings.Transport,
             Host = settings.Host,
             Port = settings.Port,
             Security = settings.Security,
             UserName = settings.UserName,
+            TenantId = settings.TenantId,
+            ClientId = settings.ClientId,
+            Mailbox = settings.Mailbox,
             SenderName = settings.SenderName,
             SenderEmail = settings.SenderEmail,
             SubjectTemplate = settings.SubjectTemplate,
             BodyTemplate = settings.BodyTemplate,
         };
-        return (form, settings.ProtectedPassword is not null, true);
+        return (form, settings.ProtectedPassword is not null, settings.ProtectedClientSecret is not null, true);
     }
 
     /// <summary>
     /// Den Versand richtet nur ein Administrator ein: Server und Zugangsdaten entscheiden, wohin Rechnungen gehen. Jede
-    /// Änderung kommt ins Protokoll – das Passwort nur als „neu gesetzt“ oder „entfernt“.
+    /// Änderung kommt ins Protokoll – Passwort und Schlüssel nur als „neu gesetzt“ oder „entfernt“. Die Angaben zum nicht
+    /// gewählten Weg bleiben, wie sie sind: Wer den anderen nur ausprobiert, kommt ohne neue Eingabe zurück.
     /// </summary>
     public async Task<ServiceResult> SaveAsync(SmtpForm form, Actor actor, CancellationToken cancellationToken = default)
     {
@@ -57,42 +64,61 @@ public sealed class SmtpSettingsService(IDbContextFactory<AppDbContext> dbFactor
         }
 
         var settings = await db.SmtpSettings.FirstOrDefaultAsync(s => s.Id == SmtpSettings.SingletonId, cancellationToken);
-        if (NeedsPasswordAgain(settings, form))
+        if (AccessProblem(settings, form) is { } problem)
         {
-            return ServiceResult.FailAt(nameof(SmtpForm.NewPassword), PasswordAgain);
+            return problem;
         }
 
         var before = settings is null ? null : Facts(settings);
-        var (bodyBefore, passwordBefore) = (settings?.BodyTemplate ?? MailTemplate.DefaultBody, settings?.ProtectedPassword);
+        var (bodyBefore, passwordBefore, secretBefore) = (settings?.BodyTemplate ?? MailTemplate.DefaultBody, settings?.ProtectedPassword, settings?.ProtectedClientSecret);
         if (settings is null)
         {
             settings = new SmtpSettings();
             db.SmtpSettings.Add(settings);
         }
 
-        settings.Host = form.Host.Trim();
-        settings.Port = form.Port;
-        settings.Security = form.Security;
-        settings.UserName = FormRules.Clean(form.UserName);
+        settings.Transport = form.Transport;
+        if (form.Transport == MailTransport.Smtp)
+        {
+            settings.Host = form.Host.Trim();
+            settings.Port = form.Port;
+            settings.Security = form.Security;
+            settings.UserName = FormRules.Clean(form.UserName);
+            if (form.RemovePassword)
+            {
+                settings.ProtectedPassword = null;
+            }
+            else if (!string.IsNullOrEmpty(form.NewPassword))
+            {
+                settings.ProtectedPassword = protector.Protect(form.NewPassword);
+            }
+        }
+        else
+        {
+            settings.TenantId = FormRules.Clean(form.TenantId);
+            settings.ClientId = FormRules.Clean(form.ClientId);
+            settings.Mailbox = FormRules.Clean(form.Mailbox);
+            if (FormRules.Clean(form.NewClientSecret) is { } secret)
+            {
+                settings.ProtectedClientSecret = secretProtector.Protect(secret);
+            }
+        }
+
         settings.SenderName = form.SenderName.Trim();
         settings.SenderEmail = form.SenderEmail.Trim();
         settings.SubjectTemplate = form.SubjectTemplate.Trim();
         settings.BodyTemplate = form.BodyTemplate;
-        if (form.RemovePassword)
-        {
-            settings.ProtectedPassword = null;
-        }
-        else if (!string.IsNullOrEmpty(form.NewPassword))
-        {
-            settings.ProtectedPassword = protector.Protect(form.NewPassword);
-        }
-
         settings.UpdatedAt = time.GetUtcNow().UtcDateTime;
 
         var changes = ChangeLog.Between(before, Facts(settings));
         if (settings.ProtectedPassword != passwordBefore)
         {
             changes.Add("password", null, settings.ProtectedPassword is null ? "entfernt" : "neu gesetzt");
+        }
+
+        if (settings.ProtectedClientSecret != secretBefore)
+        {
+            changes.Add("clientSecret", null, "neu gesetzt");
         }
 
         if (settings.BodyTemplate != bodyBefore)
@@ -112,19 +138,58 @@ public sealed class SmtpSettingsService(IDbContextFactory<AppDbContext> dbFactor
         return ServiceResult.Ok();
     }
 
-    /// <summary>Alle Angaben außer Passwort und Mailtext unter den Namen, unter denen sie im Protokoll stehen.</summary>
-    private static Dictionary<string, object?> Facts(SmtpSettings settings) => new(StringComparer.Ordinal)
+    /// <summary>
+    /// Die Angaben zum gewählten Weg unter den Namen, unter denen sie im Protokoll stehen – ohne Passwort, Schlüssel und
+    /// Mailtext.
+    /// </summary>
+    private static Dictionary<string, object?> Facts(SmtpSettings settings)
     {
-        ["host"] = settings.Host,
-        ["port"] = settings.Port,
-        ["security"] = settings.Security,
-        ["userName"] = settings.UserName,
-        ["senderName"] = settings.SenderName,
-        ["senderEmail"] = settings.SenderEmail,
-        ["subjectTemplate"] = settings.SubjectTemplate,
-    };
+        var facts = new Dictionary<string, object?>(StringComparer.Ordinal) { ["transport"] = settings.Transport };
+        if (settings.Transport == MailTransport.Smtp)
+        {
+            facts["host"] = settings.Host;
+            facts["port"] = settings.Port;
+            facts["security"] = settings.Security;
+            facts["userName"] = settings.UserName;
+        }
+        else
+        {
+            facts["tenantId"] = settings.TenantId;
+            facts["clientId"] = settings.ClientId;
+            facts["mailbox"] = settings.Mailbox;
+        }
+
+        facts["senderName"] = settings.SenderName;
+        facts["senderEmail"] = settings.SenderEmail;
+        facts["subjectTemplate"] = settings.SubjectTemplate;
+        return facts;
+    }
 
     internal const string PasswordAgain = "Die Zugangsdaten haben sich geändert. Gib das Passwort neu ein – das gespeicherte gilt nur für den bisherigen Zugang.";
+    internal const string SecretAgain = "Die IDs haben sich geändert. Gib den geheimen Schlüssel neu ein – der gespeicherte gehört zur bisherigen Anwendung.";
+
+    /// <summary>Fehlt zum gewählten Weg das Passwort oder der Schlüssel? Gilt fürs Speichern und für die Testmail.</summary>
+    internal static ServiceResult? AccessProblem(SmtpSettings? stored, SmtpForm form)
+    {
+        if (form.Transport == MailTransport.Smtp)
+        {
+            return NeedsPasswordAgain(stored, form) ? ServiceResult.FailAt(nameof(SmtpForm.NewPassword), PasswordAgain) : null;
+        }
+
+        if (!string.IsNullOrWhiteSpace(form.NewClientSecret))
+        {
+            return null;
+        }
+
+        if (stored?.ProtectedClientSecret is null)
+        {
+            return ServiceResult.FailAt(nameof(SmtpForm.NewClientSecret), "Bitte gib den geheimen Schlüssel ein.");
+        }
+
+        return Same(stored.TenantId, form.TenantId) && Same(stored.ClientId, form.ClientId) ? null : ServiceResult.FailAt(nameof(SmtpForm.NewClientSecret), SecretAgain);
+
+        static bool Same(string? left, string? right) => string.Equals(left?.Trim(), right?.Trim(), StringComparison.OrdinalIgnoreCase);
+    }
 
     /// <summary>
     /// Das gespeicherte Passwort geht nur an den Zugang, für den es eingegeben wurde. Sonst könnte, wer an eine offene
@@ -141,21 +206,44 @@ public sealed class SmtpSettingsService(IDbContextFactory<AppDbContext> dbFactor
         return await db.SmtpSettings.AsNoTracking().FirstOrDefaultAsync(s => s.Id == SmtpSettings.SingletonId, cancellationToken);
     }
 
-    /// <summary>Verbindungsdaten für den Versand mit entschlüsseltem Passwort.</summary>
-    internal SmtpConnectionSettings ToConnection(SmtpSettings settings) => new()
-    {
-        Host = settings.Host,
-        Port = settings.Port,
-        Security = settings.Security,
-        UserName = settings.UserName,
-        Password = Unprotect(settings.ProtectedPassword),
-        SenderName = settings.SenderName,
-        SenderEmail = settings.SenderEmail,
-    };
+    /// <summary>Verbindungsdaten für den Versand mit entschlüsseltem Passwort oder Schlüssel.</summary>
+    internal MailConnection ToConnection(SmtpSettings settings) => settings.Transport == MailTransport.Microsoft365
+        ? new Microsoft365ConnectionSettings
+        {
+            TenantId = settings.TenantId ?? "",
+            ClientId = settings.ClientId ?? "",
+            ClientSecret = UnprotectSecret(settings.ProtectedClientSecret) ?? "",
+            Mailbox = settings.Mailbox,
+            SenderName = settings.SenderName,
+            SenderEmail = settings.SenderEmail,
+        }
+        : new SmtpConnectionSettings
+        {
+            Host = settings.Host,
+            Port = settings.Port,
+            Security = settings.Security,
+            UserName = settings.UserName,
+            Password = UnprotectPassword(settings.ProtectedPassword),
+            SenderName = settings.SenderName,
+            SenderEmail = settings.SenderEmail,
+        };
 
-    /// <summary>Verbindungsdaten aus dem Formular (für die Testmail); ohne neues Passwort gilt das gespeicherte.</summary>
-    internal async Task<SmtpConnectionSettings> ToConnectionAsync(SmtpForm form, CancellationToken cancellationToken = default)
+    /// <summary>Verbindungsdaten aus dem Formular (für die Testmail); ohne neues Passwort oder neuen Schlüssel gilt der gespeicherte.</summary>
+    internal async Task<MailConnection> ToConnectionAsync(SmtpForm form, CancellationToken cancellationToken = default)
     {
+        if (form.Transport == MailTransport.Microsoft365)
+        {
+            return new Microsoft365ConnectionSettings
+            {
+                TenantId = form.TenantId ?? "",
+                ClientId = form.ClientId ?? "",
+                ClientSecret = FormRules.Clean(form.NewClientSecret) ?? UnprotectSecret((await LoadAsync(cancellationToken))?.ProtectedClientSecret) ?? "",
+                Mailbox = FormRules.Clean(form.Mailbox),
+                SenderName = form.SenderName.Trim(),
+                SenderEmail = form.SenderEmail.Trim(),
+            };
+        }
+
         string? password;
         if (form.RemovePassword)
         {
@@ -167,7 +255,7 @@ public sealed class SmtpSettingsService(IDbContextFactory<AppDbContext> dbFactor
         }
         else
         {
-            password = Unprotect((await LoadAsync(cancellationToken))?.ProtectedPassword);
+            password = UnprotectPassword((await LoadAsync(cancellationToken))?.ProtectedPassword);
         }
 
         return new SmtpConnectionSettings
@@ -182,22 +270,28 @@ public sealed class SmtpSettingsService(IDbContextFactory<AppDbContext> dbFactor
         };
     }
 
-    private string? Unprotect(string? protectedPassword)
+    private string? UnprotectPassword(string? value) => Unprotect(protector, value,
+        "Das gespeicherte SMTP-Passwort lässt sich nicht mehr entschlüsseln – vermutlich fehlen die Schlüssel im Datenordner. " +
+        "Bitte trage das Passwort in den Versand-Einstellungen neu ein.");
+
+    private string? UnprotectSecret(string? value) => Unprotect(secretProtector, value,
+        "Der gespeicherte geheime Schlüssel für Microsoft 365 lässt sich nicht mehr entschlüsseln – vermutlich fehlen die Schlüssel im Datenordner. " +
+        "Bitte trage ihn in den Versand-Einstellungen neu ein.");
+
+    private static string? Unprotect(IDataProtector protector, string? value, string problem)
     {
-        if (protectedPassword is null)
+        if (value is null)
         {
             return null;
         }
 
         try
         {
-            return protector.Unprotect(protectedPassword);
+            return protector.Unprotect(value);
         }
         catch (CryptographicException ex)
         {
-            throw new MailSendException(
-                "Das gespeicherte SMTP-Passwort lässt sich nicht mehr entschlüsseln – vermutlich fehlen die Schlüssel im Datenordner. " +
-                "Bitte trage das Passwort in den Versand-Einstellungen neu ein.", ex);
+            throw new MailSendException(problem, ex);
         }
     }
 }
@@ -208,7 +302,7 @@ public sealed class InvoiceMailService(
     InvoiceService invoices,
     InvoiceIssueService issuer,
     SmtpSettingsService smtpSettings,
-    SmtpMailSender sender,
+    MailSender sender,
     ArchiveLedger ledger,
     TimeProvider time,
     ILogger<InvoiceMailService> logger)
@@ -266,7 +360,7 @@ public sealed class InvoiceMailService(
             return ServiceResult.Fail("Richte zuerst den Versand ein (Einstellungen → Versand).");
         }
 
-        SmtpConnectionSettings connection;
+        MailConnection connection;
         try
         {
             connection = smtpSettings.ToConnection(settings);
@@ -326,8 +420,8 @@ public sealed class InvoiceMailService(
     }
 
     /// <summary>
-    /// Testmail mit den Angaben aus dem Formular. Nur für Administratoren; das gespeicherte Passwort gilt dabei nur für den
-    /// Zugang, für den es gespeichert wurde.
+    /// Testmail mit den Angaben aus dem Formular. Nur für Administratoren; gespeichertes Passwort und gespeicherter Schlüssel
+    /// gelten dabei nur für den Zugang, für den sie gespeichert wurden.
     /// </summary>
     public async Task<ServiceResult> SendTestAsync(SmtpForm form, string? recipient, Actor actor, CancellationToken cancellationToken = default)
     {
@@ -339,9 +433,9 @@ public sealed class InvoiceMailService(
             }
         }
 
-        if (SmtpSettingsService.NeedsPasswordAgain(await smtpSettings.LoadAsync(cancellationToken), form))
+        if (SmtpSettingsService.AccessProblem(await smtpSettings.LoadAsync(cancellationToken), form) is { } problem)
         {
-            return ServiceResult.FailAt(nameof(SmtpForm.NewPassword), SmtpSettingsService.PasswordAgain);
+            return problem;
         }
 
         var to = recipient?.Trim();

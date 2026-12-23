@@ -141,28 +141,31 @@ RechnungsWerk selbst spricht nur HTTP, und Compose gibt Port 8080 nur lokal frei
 von anderen Geräten gehört ein Reverse Proxy mit HTTPS davor (z. B. Caddy, Traefik oder nginx). Setze dann
 `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true`.
 
-### E-Mail-Versand (SMTP)
+### E-Mail-Versand
 
-Den SMTP-Zugang trägst du nach der Anmeldung unter **Einstellungen → Versand** ein. Das Passwort wird mit
-ASP.NET Core DataProtection verschlüsselt gespeichert und nie wieder angezeigt. Mit „Testmail senden“ prüfst du die
-Angaben, bevor die erste Rechnung rausgeht.
+Den Versand richtest du nach der Anmeldung unter **Einstellungen → Versand** ein. Mit „Testmail senden“ prüfst du die
+Angaben, bevor die erste Rechnung rausgeht. Es gibt zwei Wege:
 
-RechnungsWerk meldet sich mit Benutzername und Passwort an. Das erlauben nicht mehr alle Anbieter:
+- **SMTP-Server** – mit Benutzername und Passwort deines Postfachs, für die meisten Anbieter. Übliche Ports: 587 mit
+  STARTTLS oder 465 mit SSL/TLS. „Keine Verschlüsselung“ ist nur für Mailserver im eigenen Netz gedacht.
+- **Microsoft 365** – ohne Passwort. Du meldest RechnungsWerk einmal in deinem Microsoft 365 an; wie das geht, steht unter
+  [Rechnungen über Microsoft 365 verschicken](docs/microsoft-365.md).
 
+Die Anmeldung mit Passwort lassen nicht mehr alle Anbieter zu:
+
+- **Microsoft 365** schaltet sie ab Ende Januar 2027
+  [nach und nach ab](https://techcommunity.microsoft.com/blog/exchange/reminder-smtp-auth-basic-authentication-will-be-disabled-by-default-soon/4583078).
+  Nimm dort gleich den Weg ohne Passwort.
 - **Gmail** verlangt ein [App-Passwort](https://support.google.com/accounts/answer/185833); dafür muss die Bestätigung
   in zwei Schritten aktiv sein. In Firmen- und Schulkonten fehlt die Möglichkeit teils.
-- **Microsoft 365** schaltet die Anmeldung mit Passwort ab Ende Januar 2027 nach und nach ab. Die Administration kann
-  bis zu 50 Postfächer
-  [bis zum 31. März 2027 davon ausnehmen](https://techcommunity.microsoft.com/blog/exchange/reminder-smtp-auth-basic-authentication-will-be-disabled-by-default-soon/4583078).
-  Schon heute ist „Authentifiziertes SMTP“ für viele Postfächer aus und muss dort erst freigeschaltet werden.
 - **Outlook.com, Hotmail und Live** nehmen seit September 2024
-  [keine Anmeldung mit Passwort](https://support.microsoft.com/en-us/topic/c5d65390-9676-4763-b41f-d7986499a90d) mehr an.
+  [keine Anmeldung mit Passwort](https://support.microsoft.com/en-us/topic/c5d65390-9676-4763-b41f-d7986499a90d) mehr an;
+  der Weg über Microsoft 365 steht privaten Konten nicht offen.
 - Geht es bei deinem Anbieter nicht, stell die Rechnung trotzdem in RechnungsWerk, lade sie herunter und verschick sie
   aus deinem Mailprogramm. Festgeschrieben und archiviert ist sie schon beim Stellen.
-- Übliche Ports: 587 mit STARTTLS oder 465 mit SSL/TLS. „Keine Verschlüsselung“ ist nur für Mailserver im eigenen
-  Netz gedacht.
 
-RechnungsWerk übersetzt typische Fehler (Anmeldung abgelehnt, falscher Port, Zertifikatsproblem …) in verständliche
+Passwort und Schlüssel werden mit ASP.NET Core DataProtection verschlüsselt gespeichert und nie wieder angezeigt.
+Typische Fehler (Anmeldung abgelehnt, falscher Port, abgelaufener Schlüssel …) übersetzt RechnungsWerk in verständliche
 Hinweise.
 
 ### Datensicherung
@@ -172,8 +175,8 @@ Alles Wichtige liegt im Datenordner (`/data`, in Compose das Volume `rechnungswe
 - `rechnungswerk.db` (mit `-wal`/`-shm`) – Firmenprofil, Kunden, Artikel, Rechnungen, Konten, die Angaben zu den
   Belegen und das Protokoll des Archivs
 - `archive/` – die archivierten Dateien im Originalformat, nach Jahr abgelegt
-- `keys/` – DataProtection-Schlüssel; ohne sie lässt sich das gespeicherte SMTP-Passwort nicht mehr entschlüsseln
-  (du musst es dann neu eintragen) und alle müssen sich neu anmelden
+- `keys/` – DataProtection-Schlüssel; ohne sie lässt sich der gespeicherte Zugang für den Mailversand nicht mehr
+  entschlüsseln (du trägst Passwort oder Schlüssel dann neu ein), und alle müssen sich neu anmelden
 
 **Sicherung des Archivs:** Unter **Einstellungen → Archiv** trägst du einen Ordner auf einem anderen Laufwerk ein.
 RechnungsWerk sichert dorthin von selbst – wenige Minuten nach jeder Änderung im Archiv und mindestens einmal am Tag:
@@ -203,7 +206,7 @@ Im Windows-Programm stehen die Befehle hinter `RechnungsWerk.exe`, in Docker hin
 - Dateien unter „Anzeigen“ und „Prüfen“ werden nur im Arbeitsspeicher verarbeitet und nicht gespeichert.
 - Die Prüfung läuft über den eigenen Validator-Dienst; dabei wird nichts an fremde Server geschickt.
 - Keine Tracker, keine Analyse, keine Schriften oder Skripte von fremden Servern.
-- E-Mails gehen ausschließlich über den SMTP-Server, den du einträgst.
+- E-Mails gehen ausschließlich über den Weg, den du einrichtest: deinen SMTP-Server oder dein Microsoft 365.
 - Das Windows-Programm ist nur von dem Rechner aus erreichbar, auf dem es läuft.
 
 ## Rechtliches
@@ -238,7 +241,7 @@ Die App läuft dann unter <http://localhost:5036>, die Daten landen in `src/Rech
 Aufbau:
 
 - `src/RechnungsWerk.Core` – Rechnungsmodell, Steuerberechnung, Lesen und Schreiben von XRechnung/ZUGFeRD,
-  sichtbares PDF, Prüfbericht, SMTP-Versand, Dateierkennung und Fristen des Archivs (ohne Oberfläche)
+  sichtbares PDF, Prüfbericht, Mailversand, Dateierkennung und Fristen des Archivs (ohne Oberfläche)
 - `src/RechnungsWerk.Web` – Blazor Web App (Interactive Server), EF Core mit SQLite, ASP.NET Core Identity, Archiv
   mit Protokoll, Kontrolle, Sicherung und Eingangsordner
 - `tests/RechnungsWerk.Tests` – xUnit-Tests
@@ -296,14 +299,14 @@ Verwendete Komponenten (jeweils unter eigener Lizenz):
 
 ## English summary
 
-RechnungsWerk is a free, self-hosted web app for German e-invoices (XRechnung and ZUGFeRD/Factur-X), built for fun
-and for everyone, private individuals included. It can display and print incoming e-invoices, validate them with the
+RechnungsWerk is a free, self-hosted web app for German e-invoices (XRechnung and ZUGFeRD/Factur-X), built for fun and
+for everyone, private individuals included. It can display and print incoming e-invoices, validate them with the
 official KoSIT validator (running as a separate internal service), and create invoices, partial and final invoices,
 credit notes and cancellations as ZUGFeRD EN 16931 PDF/A-3 or XRechnung 3.0 UBL/CII. Issuing an invoice validates,
-archives and locks it in one step; you can send it through your own SMTP server or download it. RechnungsWerk also
-archives incoming and outgoing invoices – e-invoices as well as PDFs and scans – in their original format: files cannot
-be changed or deleted before their retention period ends, every action is recorded in a hash-chained journal, a daily
-check verifies every file, and the archive is backed up automatically to a second drive.
+archives and locks it in one step; you can send it through your own SMTP server or Microsoft 365, or download it.
+RechnungsWerk also archives incoming and outgoing invoices – e-invoices as well as PDFs and scans – in their original
+format: files cannot be changed or deleted before their retention period ends, every action is recorded in a
+hash-chained journal, a daily check verifies every file, and the archive is backed up automatically to a second drive.
 
 Quick start: `docker compose up -d --build`, open <http://localhost:8080>, read the one-time setup code with
 `docker compose exec web cat /data/setup-code.txt` and create the first account at `/einrichtung`.

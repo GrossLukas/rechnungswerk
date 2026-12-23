@@ -39,6 +39,38 @@ public sealed class InvoiceMailServiceTests
     }
 
     [Fact]
+    public async Task An_invoice_goes_out_through_Microsoft_365_and_a_refusal_is_kept_like_any_other()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var database = new ArchiveTestHost(new DateTimeOffset(2026, 11, 3, 9, 0, 0, TimeSpan.Zero));
+        var (service, invoiceId) = await ArrangeAsync(database, FakeSmtpServer.FreePort(), ct);
+        var form = (await database.Get<SmtpSettingsService>().LoadFormAsync(ct)).Form;
+        form.Transport = MailTransport.Microsoft365;
+        (form.TenantId, form.ClientId) = ("muster.onmicrosoft.com", "5b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d");
+        Assert.NotNull((await service.SendTestAsync(form, "admin@example.org", ArchiveTestHost.Admin, ct)).ErrorFor(nameof(SmtpForm.NewClientSecret)));
+        form.NewClientSecret = "geheim~abc.DEF-123_xyz";
+        Assert.True((await service.SendTestAsync(form, "admin@example.org", ArchiveTestHost.Admin, ct)).Succeeded);
+        Assert.True((await database.Get<SmtpSettingsService>().SaveAsync(form, ArchiveTestHost.Admin, ct)).Succeeded);
+
+        database.Microsoft365.SendAnswer = (System.Net.HttpStatusCode.Forbidden, """{"error":{"code":"ErrorAccessDenied","message":"Access is denied."}}""");
+        var refused = await service.SendInvoiceAsync(invoiceId, EInvoiceFormat.ZugferdPdf, "einkauf@musterhausen.example", null, ArchiveTestHost.Accountant, ct);
+        Assert.Contains("„Mail.Send“", Assert.Single(refused.GeneralErrors));
+        database.Microsoft365.SendAnswer = (System.Net.HttpStatusCode.Accepted, "");
+        var sent = await service.SendInvoiceAsync(invoiceId, EInvoiceFormat.ZugferdPdf, "einkauf@musterhausen.example", null, ArchiveTestHost.Accountant, ct);
+
+        Assert.True(sent.Succeeded, string.Join(", ", sent.Errors));
+        var mail = database.Microsoft365.Requests[^1];
+        Assert.EndsWith("/users/rechnung%40muster.example/sendMail", mail.Line);
+        using var bytes = new MemoryStream(Convert.FromBase64String(mail.Body));
+        var message = await MimeKit.MimeMessage.LoadAsync(bytes, ct);
+        Assert.Equal("RE-2026-0001.pdf", Assert.Single(message.Attachments).ContentDisposition?.FileName);
+        await using var db = database.CreateDb();
+        var invoice = await db.Invoices.SingleAsync(i => i.Id == invoiceId, ct);
+        Assert.Equal(("einkauf@musterhausen.example", null), (invoice.SentTo, invoice.LastMailError));
+        Assert.True(await db.ArchiveJournal.AnyAsync(e => e.Action == ArchiveAction.InvoiceSent, ct));
+    }
+
+    [Fact]
     public async Task Sending_files_exactly_the_sent_bytes_in_the_archive_and_links_them_to_the_invoice()
     {
         var ct = TestContext.Current.CancellationToken;

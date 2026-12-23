@@ -245,7 +245,7 @@ public sealed class ArchiveSealMailer(
     ArchiveLedger ledger,
     SmtpSettingsService smtpSettings,
     ArchiveSettingsService settings,
-    SmtpMailSender sender)
+    MailSender sender)
 {
     public async Task<ServiceResult> SendAsync(string recipient, IntegrityReport report, CancellationToken cancellationToken = default)
     {

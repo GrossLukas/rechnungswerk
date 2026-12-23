@@ -388,12 +388,16 @@ public sealed class InvoiceFile
     public byte[] Content { get; set; } = [];
 }
 
-/// <summary>SMTP-Zugang für den Rechnungsversand. Es gibt genau einen Datensatz.</summary>
+/// <summary>
+/// Zugang für den Mailversand. Es gibt genau einen Datensatz. Er trägt die Angaben beider Wege; es gilt der gewählte. Der
+/// Name stammt aus der Zeit, als es nur SMTP gab.
+/// </summary>
 public sealed class SmtpSettings
 {
     public const int SingletonId = 1;
 
     public int Id { get; set; } = SingletonId;
+    public MailTransport Transport { get; set; }
     public string Host { get; set; } = "";
     public int Port { get; set; } = 587;
     public SmtpSecurity Security { get; set; } = SmtpSecurity.StartTls;
@@ -401,6 +405,18 @@ public sealed class SmtpSettings
 
     /// <summary>Mit DataProtection verschlüsseltes Passwort – niemals im Klartext speichern oder anzeigen.</summary>
     public string? ProtectedPassword { get; set; }
+
+    /// <summary>Verzeichnis-ID (Mandant) in Microsoft Entra.</summary>
+    public string? TenantId { get; set; }
+
+    /// <summary>Anwendungs-ID (Client) in Microsoft Entra.</summary>
+    public string? ClientId { get; set; }
+
+    /// <summary>Mit DataProtection verschlüsselter Clientschlüssel – niemals im Klartext speichern oder anzeigen.</summary>
+    public string? ProtectedClientSecret { get; set; }
+
+    /// <summary>Anmeldename des Postfachs in Microsoft 365, wenn er anders lautet als die Absenderadresse.</summary>
+    public string? Mailbox { get; set; }
 
     public string SenderName { get; set; } = "";
     public string SenderEmail { get; set; } = "";

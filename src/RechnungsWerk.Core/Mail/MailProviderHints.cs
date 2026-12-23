@@ -7,9 +7,8 @@ public static class MailProviderHints
     public static string? For(string? host) => host?.Trim().TrimEnd('.').ToLowerInvariant() switch
     {
         "smtp.office365.com" or "smtp-legacy.office365.com" =>
-            "Microsoft 365 schaltet die Anmeldung mit Passwort ab Ende Januar 2027 nach und nach ab. Ein Administrator kann einzelne Postfächer " +
-            "bis 31.\u00A0März 2027 davon ausnehmen lassen. Für danach brauchst du einen anderen Anbieter – oder du verschickst die Rechnungen aus " +
-            "deinem Mailprogramm.",
+            "Microsoft 365 schaltet die Anmeldung mit Passwort ab Ende Januar 2027 nach und nach ab. Stell deshalb oben den Versand über " +
+            "„Microsoft 365“ ein.",
         "smtp-mail.outlook.com" or "smtp.outlook.com" or "smtp.live.com" or "smtp.hotmail.com" =>
             "Outlook.com nimmt keine Anmeldung mit Passwort mehr an. Trag einen anderen Anbieter ein – oder verschick die Rechnungen aus deinem " +
             "Mailprogramm.",

@@ -47,8 +47,8 @@ Version.
 - Hochgeladene Dateien („Anzeigen“, „Prüfen“) werden nur im Arbeitsspeicher verarbeitet, sind auf 10 MB begrenzt
   und werden ohne DTD gelesen (kein XXE). Fürs Archiv gilt eine Grenze von 25 MB je Datei; der Typ wird am Inhalt
   erkannt, nicht an der Endung.
-- Das SMTP-Passwort wird mit ASP.NET Core DataProtection verschlüsselt gespeichert, nie angezeigt und nicht
-  protokolliert.
+- Das SMTP-Passwort und der geheime Schlüssel für Microsoft 365 werden mit ASP.NET Core DataProtection verschlüsselt
+  gespeichert, nie angezeigt und nicht protokolliert. Der Schlüssel geht nur an `login.microsoftonline.com`.
 - Der Validator läuft in Docker Compose in einem internen Netz ohne Zugang nach außen; beide Container laufen ohne
   root-Rechte mit schreibgeschütztem Dateisystem.
 - Das Windows-Programm lauscht nur auf `localhost` und antwortet nur unter diesem Namen. Sein Prüfdienst läuft als
@@ -74,7 +74,9 @@ Version.
 - **HTTPS:** Betreibe RechnungsWerk außerhalb des eigenen Netzes nur hinter einem Reverse Proxy mit HTTPS und setze
   `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true`.
 - **Datenordner schützen:** Die DataProtection-Schlüssel liegen unverschlüsselt im Datenordner neben der Datenbank.
-  Wer den Ordner (oder eine Komplettsicherung davon) lesen kann, kann auch das SMTP-Passwort entschlüsseln.
+  Wer den Ordner (oder eine Komplettsicherung davon) lesen kann, kann auch den Zugang für den Mailversand entschlüsseln.
+- **Microsoft 365 nur für ein Postfach freigeben:** Die Anleitung zeigt, wie du das Recht zum Senden auf ein Postfach
+  [begrenzt](docs/microsoft-365.md#nur-für-ein-postfach-empfohlen). Ohne diese Grenze gilt der Schlüssel für alle.
 - **Sicherung einrichten und verwahren:** auf einem anderen Laufwerk, dazu ein Exemplar außer Haus.
 - **Eingangsordner nur für Vertraute:** Wer dort schreiben darf, bringt Dateien ins Archiv – und dort bleiben sie. Gib
   das Schreibrecht nur den Konten und Geräten, die Rechnungen abliefern.
