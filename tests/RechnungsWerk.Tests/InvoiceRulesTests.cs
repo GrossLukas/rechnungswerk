@@ -35,6 +35,32 @@ public sealed class InvoiceRulesTests
         AssertProblem(InvoiceProblemSource.Customer, "„D“", Valid with { Buyer = Valid.Buyer with { CountryCode = "D" } });
     }
 
+    /// <summary>Die Norm kennt für alles ohne Steuer nur eine Gruppe mit einem Grund.</summary>
+    [Theory]
+    [InlineData(VatCategory.Exempt, VatCategory.MarginUsedGoods, false)]
+    [InlineData(VatCategory.MarginArt, VatCategory.MarginCollectibles, false)]
+    [InlineData(VatCategory.MarginArt, VatCategory.MarginArt, true)]
+    [InlineData(VatCategory.MarginUsedGoods, VatCategory.Standard, true)]
+    [InlineData(VatCategory.MarginUsedGoods, VatCategory.ZeroRated, true)]
+    public void Only_one_reason_for_leaving_out_the_tax_fits_on_an_invoice(VatCategory first, VatCategory second, bool allowed)
+    {
+        var document = Valid with
+        {
+            TaxExemptionReason = "Steuerfrei nach § 4 Nr. 12 UStG",
+            Lines = [Valid.Lines[0] with { VatCategory = first }, Valid.Lines[0] with { VatCategory = second }],
+        };
+
+        if (allowed)
+        {
+            Assert.Empty(Check(document));
+            return;
+        }
+
+        AssertProblem(InvoiceProblemSource.Invoice, "zwei Rechnungen", document);
+        // Beim Kleinunternehmer steht der Grund fest, gleich was an den Positionen steht.
+        Assert.Empty(Check(document with { Seller = document.Seller with { IsSmallBusiness = true } }));
+    }
+
     [Theory]
     [InlineData(VatCategory.IntraCommunity)]
     [InlineData(VatCategory.Export)]

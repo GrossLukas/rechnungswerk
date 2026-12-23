@@ -31,9 +31,16 @@ public sealed record ServiceResult(bool Succeeded, IReadOnlyList<FieldError> Pro
     public string? ErrorFor(string field) =>
         Problems.Where(p => p.Field == field).Select(p => p.Message).FirstOrDefault();
 
-    /// <summary>Ohne die Meldungen zu diesem Feld – es wurde inzwischen geändert.</summary>
-    public ServiceResult Without(string field) =>
-        ErrorFor(field) is null ? this : this with { Problems = Problems.Where(p => p.Field != field).ToList() };
+    /// <summary>
+    /// Ohne die Meldungen zu diesem Feld – es wurde inzwischen geändert. Gehört es zu einer Liste („Lines[1].Tax“), ist auch
+    /// überholt, was zur Liste im Ganzen dastand.
+    /// </summary>
+    public ServiceResult Without(string field)
+    {
+        var list = field.Split('[')[0];
+        var rest = Problems.Where(p => p.Field != field && p.Field != list).ToList();
+        return rest.Count == Problems.Count ? this : this with { Problems = rest };
+    }
 
     public static ServiceResult Ok(int? id = null) => new(true, [], id);
 
@@ -126,6 +133,9 @@ public sealed class CompanyForm : IValidatableObject
     [Display(Name = "Bank"), StringLength(100, ErrorMessage = FormRules.TooLong)]
     public string? BankName { get; set; }
 
+    [Display(Name = "Kontoinhaber"), StringLength(70, ErrorMessage = FormRules.TooLong)]
+    public string? AccountHolder { get; set; }
+
     public bool IsSmallBusiness { get; set; }
 
     [Display(Name = "Sitz der Gesellschaft"), StringLength(100, ErrorMessage = FormRules.TooLong)]
@@ -133,9 +143,6 @@ public sealed class CompanyForm : IValidatableObject
 
     [Display(Name = "Registergericht"), StringLength(100, ErrorMessage = FormRules.TooLong)]
     public string? RegisterCourt { get; set; }
-    [Display(Name = "Kontoinhaber"), StringLength(70, ErrorMessage = FormRules.TooLong)]
-    public string? AccountHolder { get; set; }
-
 
     [Display(Name = "Registernummer"), StringLength(50, ErrorMessage = FormRules.TooLong)]
     public string? RegisterNumber { get; set; }
@@ -211,6 +218,7 @@ public sealed class CompanyForm : IValidatableObject
         Iban = profile.Iban,
         Bic = profile.Bic,
         BankName = profile.BankName,
+        AccountHolder = profile.AccountHolder,
         IsSmallBusiness = profile.IsSmallBusiness,
         LegalSeat = profile.LegalSeat,
         RegisterCourt = profile.RegisterCourt,
@@ -218,7 +226,6 @@ public sealed class CompanyForm : IValidatableObject
         Management = profile.Management,
         CreditorId = profile.CreditorId,
         UsesCashAccounting = profile.UsesCashAccounting,
-        AccountHolder = profile.AccountHolder,
         InvoiceNumberPrefix = profile.InvoiceNumberPrefix,
         NextInvoiceNumber = profile.NextInvoiceNumber,
         DefaultPaymentDays = profile.DefaultPaymentDays,
@@ -242,6 +249,7 @@ public sealed class CompanyForm : IValidatableObject
         profile.Iban = FormRules.Clean(Iban) is { } iban ? Core.Invoicing.Iban.Normalize(iban) : null;
         profile.Bic = FormRules.Clean(Bic)?.ToUpperInvariant();
         profile.BankName = FormRules.Clean(BankName);
+        profile.AccountHolder = FormRules.Clean(AccountHolder);
         profile.IsSmallBusiness = IsSmallBusiness;
         profile.LegalSeat = FormRules.Clean(LegalSeat);
         profile.RegisterCourt = FormRules.Clean(RegisterCourt);
@@ -249,7 +257,6 @@ public sealed class CompanyForm : IValidatableObject
         profile.Management = FormRules.Clean(Management);
         profile.CreditorId = FormRules.Clean(CreditorId) is { } creditorId ? Core.Invoicing.CreditorId.Normalize(creditorId) : null;
         profile.UsesCashAccounting = UsesCashAccounting;
-        profile.AccountHolder = FormRules.Clean(AccountHolder);
         profile.InvoiceNumberPrefix = InvoiceNumberPrefix?.Trim() ?? "";
         // Jede neue Rechnung zählt weiter. Nur wer die Nummer hier geändert hat, setzt sie neu – sonst drehte ein Fenster,
         // das schon länger offen ist, den Zähler zurück.
@@ -469,6 +476,9 @@ public enum TaxChoice
     IntraCommunity,
     Export,
     OutOfScope,
+    MarginUsedGoods,
+    MarginArt,
+    MarginCollectibles,
 }
 
 public static class TaxChoices
@@ -486,6 +496,9 @@ public static class TaxChoices
         TaxChoice.IntraCommunity => "EU-Lieferung von Waren, steuerfrei",
         TaxChoice.Export => "Ausfuhr von Waren aus der EU, steuerfrei",
         TaxChoice.OutOfScope => "Nicht steuerbar, z. B. Dienstleistung außerhalb der EU",
+        TaxChoice.MarginUsedGoods => "§ 25a Gebrauchtes (Differenzbesteuerung)",
+        TaxChoice.MarginArt => "§ 25a Kunst (Differenzbesteuerung)",
+        TaxChoice.MarginCollectibles => "§ 25a Sammlerstück oder Antiquität (Differenzbesteuerung)",
         _ => throw new ArgumentOutOfRangeException(nameof(choice)),
     };
 
@@ -498,8 +511,14 @@ public static class TaxChoices
         TaxChoice.IntraCommunity => VatCategory.IntraCommunity,
         TaxChoice.Export => VatCategory.Export,
         TaxChoice.OutOfScope => VatCategory.OutOfScope,
+        TaxChoice.MarginUsedGoods => VatCategory.MarginUsedGoods,
+        TaxChoice.MarginArt => VatCategory.MarginArt,
+        TaxChoice.MarginCollectibles => VatCategory.MarginCollectibles,
         _ => throw new ArgumentOutOfRangeException(nameof(choice)),
     };
+
+    /// <summary>Der eingegebene Preis ist schon der Endpreis; „netto“ wäre falsch.</summary>
+    public static bool IsMarginScheme(this TaxChoice choice) => choice.Category().IsMarginScheme();
 
     public static decimal Rate(this TaxChoice choice) => choice switch
     {
@@ -517,6 +536,9 @@ public static class TaxChoices
         VatCategory.IntraCommunity => TaxChoice.IntraCommunity,
         VatCategory.Export => TaxChoice.Export,
         VatCategory.OutOfScope => TaxChoice.OutOfScope,
+        VatCategory.MarginUsedGoods => TaxChoice.MarginUsedGoods,
+        VatCategory.MarginArt => TaxChoice.MarginArt,
+        VatCategory.MarginCollectibles => TaxChoice.MarginCollectibles,
         _ => throw new ArgumentOutOfRangeException(nameof(category)),
     };
 }
@@ -656,9 +678,9 @@ public sealed class InvoiceForm
             Add(nameof(TaxExemptionReason), "Für steuerfreie Positionen brauchst du einen Befreiungsgrund, z. B. „Steuerfrei nach § 4 Nr. 21 UStG“.");
         }
 
-        if (!smallBusiness && Lines.Select(l => l.Tax == TaxChoice.OutOfScope).Distinct().Count() > 1)
+        if (!smallBusiness && InvoiceRules.MixedTaxes(Lines.Select(l => l.Tax.Category())) is { } mixed)
         {
-            Add(nameof(Lines), "Nicht steuerbare Leistungen dürfen nicht mit anderen auf einer Rechnung stehen. Schreib dafür zwei Rechnungen.");
+            Add(nameof(Lines), mixed);
         }
 
         foreach (var (field, value, max) in new[]

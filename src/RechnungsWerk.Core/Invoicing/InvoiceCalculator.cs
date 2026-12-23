@@ -119,8 +119,8 @@ public static class InvoiceCalculator
     }
 
     /// <summary>
-    /// Grund und Code der Steuerbefreiung (BT-120, BT-121). „Steuerschuldnerschaft des Leistungsempfängers“ ist der
-    /// Wortlaut, den § 14a Abs. 5 UStG verlangt. Beim Nullsteuersatz verbietet die Norm einen Grund.
+    /// Warum keine Steuer dasteht, als Text und Code (BT-120, BT-121). „Steuerschuldnerschaft des Leistungsempfängers“ ist
+    /// der Wortlaut, den § 14a Abs. 5 UStG verlangt. Beim Nullsteuersatz verbietet die Norm einen Grund.
     /// </summary>
     private static (string? Reason, string? Code) Exemption(VatCategory category, bool isSmallBusiness, string? exemptionReason) => category switch
     {
@@ -130,6 +130,9 @@ public static class InvoiceCalculator
         VatCategory.IntraCommunity => ("Steuerfreie innergemeinschaftliche Lieferung nach § 4 Nr. 1 Buchst. b UStG", "VATEX-EU-IC"),
         VatCategory.Export => ("Steuerfreie Ausfuhrlieferung nach § 4 Nr. 1 Buchst. a UStG", "VATEX-EU-G"),
         VatCategory.OutOfScope => ("In Deutschland nicht steuerbare Leistung", "VATEX-EU-O"),
+        VatCategory.MarginUsedGoods => (category.MarginStatement(), "VATEX-EU-F"),
+        VatCategory.MarginArt => (category.MarginStatement(), "VATEX-EU-I"),
+        VatCategory.MarginCollectibles => (category.MarginStatement(), "VATEX-EU-J"),
         _ => (null, null),
     };
 }

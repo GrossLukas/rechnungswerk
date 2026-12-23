@@ -47,8 +47,17 @@ public sealed class CodeLabelTests
     [InlineData("AE", null, "VATEX-EU-AE", "VATEX-EU-AE")]
     [InlineData("E", "Steuerfrei nach § 4 Nr. 21 UStG", null, "Steuerfrei nach § 4 Nr. 21 UStG")]
     [InlineData("E", "Gebrauchtwagen", "VATEX-EU-F", "Gebrauchtwagen (VATEX-EU-F)")]
-    [InlineData("E", null, "VATEX-EU-F", "Differenzbesteuerung (VATEX-EU-F)")]
+    [InlineData("E", null, "VATEX-EU-F", "VATEX-EU-F")]
     [InlineData("S", null, null, null)]
     public void The_reason_for_an_exemption_is_not_said_twice(string category, string? reason, string? code, string? expected) =>
         Assert.Equal(expected, CodeLabels.TaxExemption(category, reason, code));
+
+    /// <summary>Beides trägt den Code E; „steuerbefreit“ ist aber nur das eine – im anderen Preis steckt Steuer.</summary>
+    [Theory]
+    [InlineData("VATEX-EU-F", "Differenzbesteuerung")]
+    [InlineData("vatex-eu-j", "Differenzbesteuerung")]
+    [InlineData("VATEX-EU-132", "Steuerbefreit")]
+    [InlineData(null, "Steuerbefreit")]
+    public void The_margin_scheme_is_not_called_an_exemption(string? code, string expected) =>
+        Assert.Equal(expected, CodeLabels.TaxCategory("E", code));
 }

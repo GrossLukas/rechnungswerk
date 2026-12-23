@@ -34,7 +34,7 @@
             }
         </InputSelect>
     </Field>
-    <Field Label="@(smallBusiness ? "Preis (€)" : "Preis netto (€)")" For="() => form.UnitPrice"><DecimalInput @bind-Value="form.UnitPrice" MinDecimals="2" /></Field>
+    <Field Label="@(smallBusiness || form.Tax.IsMarginScheme() ? "Preis (€)" : "Preis netto (€)")" For="() => form.UnitPrice"><DecimalInput @bind-Value="form.UnitPrice" MinDecimals="2" /></Field>
     @if (!smallBusiness)
     {
         <Field Label="Umsatzsteuer" For="() => form.Tax">

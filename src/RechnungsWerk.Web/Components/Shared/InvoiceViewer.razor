@@ -191,7 +191,7 @@
                         {
                             <tr role="row">
                                 <td role="cell" class="stack-row">
-                                    @CodeLabels.TaxCategory(tax.CategoryCode)
+                                    @CodeLabels.TaxCategory(tax.CategoryCode, tax.ExemptionCode)
                                     @Detail(CodeLabels.TaxExemption(tax.CategoryCode, tax.ExemptionReason, tax.ExemptionCode))
                                 </td>
                                 <td role="cell" class="num">@(tax.Rate is { } rate ? GermanFormat.Percent(rate) : "")</td>

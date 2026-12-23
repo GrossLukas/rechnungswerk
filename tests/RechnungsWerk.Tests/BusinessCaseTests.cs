@@ -170,6 +170,32 @@ public sealed class BusinessCaseTests
         Assert.Contains("12/345/67890", xml, StringComparison.Ordinal);
     }
 
+    public static TheoryData<string, EInvoiceFormat, string, string> MarginSchemes()
+    {
+        var data = new TheoryData<string, EInvoiceFormat, string, string>();
+        foreach (var format in Enum.GetValues<EInvoiceFormat>())
+        {
+            data.Add("Gebrauchtware § 25a", format, "Gebrauchtgegenstände/Sonderregelung", "VATEX-EU-F");
+            data.Add("Kunst § 25a mit Rabatt", format, "Kunstgegenstände/Sonderregelung", "VATEX-EU-I");
+            data.Add("Antiquität § 25a mit Aufarbeitung", format, "Sammlungsstücke und Antiquitäten/Sonderregelung", "VATEX-EU-J");
+        }
+
+        return data;
+    }
+
+    /// <summary>§ 14a Abs. 6 UStG schreibt die Worte vor; wer dazu Umsatzsteuer nennt, schuldet sie zusätzlich (§ 14c UStG).</summary>
+    [Theory]
+    [MemberData(nameof(MarginSchemes))]
+    public void Margin_scheme_carries_the_words_of_the_law_and_no_tax(string name, EInvoiceFormat format, string words, string code)
+    {
+        var view = reader.Read(writer.Write(TestInvoices.BusinessCases[name], format)).View;
+
+        var tax = Assert.Single(view.Taxes, t => t.CategoryCode == "E");
+        Assert.Equal((words, code, 0m, 0m), (tax.ExemptionReason, tax.ExemptionCode, tax.Rate, tax.TaxAmount));
+        // Die Empfehlung zu den Pflichtangaben verlangt die Worte als Hinweis (BT-22).
+        Assert.Equal([words], view.Notes);
+    }
+
     [Theory]
     [InlineData(EInvoiceFormat.XRechnungUbl)]
     [InlineData(EInvoiceFormat.XRechnungCii)]

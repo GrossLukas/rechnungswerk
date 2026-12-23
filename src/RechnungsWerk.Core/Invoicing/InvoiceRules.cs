@@ -33,6 +33,21 @@ public static class InvoiceRules
     public static IReadOnlyList<InvoiceProblem> Check(InvoiceDocument document, EInvoiceFormat format) =>
         [.. CheckCompany(document), .. CheckCustomer(document, format), .. CheckInvoice(document)];
 
+    /// <summary>Was die Positionen einer Rechnung steuerlich nicht zusammen sein dürfen; <c>null</c>, wenn alles passt.</summary>
+    public static string? MixedTaxes(IEnumerable<VatCategory> categories)
+    {
+        var used = categories.Distinct().ToList();
+        if (used.Count > 1 && used.Contains(VatCategory.OutOfScope))
+        {
+            return "Nicht steuerbare Leistungen dürfen nicht mit anderen auf einer Rechnung stehen. Schreib dafür zwei Rechnungen.";
+        }
+
+        // Die Norm fasst alles unter dem Code E zu einer Gruppe mit einem Grund zusammen (BR-E-01).
+        return used.Count(c => c.Code() == VatCategory.Exempt.Code()) > 1
+            ? "Auf eine Rechnung passt nur ein Grund, keine Steuer auszuweisen: steuerfrei oder eine Art der Differenzbesteuerung. Schreib dafür zwei Rechnungen."
+            : null;
+    }
+
     private static IEnumerable<InvoiceProblem> CheckCompany(InvoiceDocument document)
     {
         static InvoiceProblem Problem(string message) => new(InvoiceProblemSource.Company, message);
@@ -175,9 +190,9 @@ public static class InvoiceRules
             yield return Problem("Für steuerfreie Positionen fehlt der Befreiungsgrund, z. B. „Steuerfrei nach § 4 Nr. 21 UStG“.");
         }
 
-        if (Uses(document, VatCategory.OutOfScope) && document.Lines.Any(l => l.VatCategory != VatCategory.OutOfScope))
+        if (!document.Seller.IsSmallBusiness && MixedTaxes(document.Lines.Select(l => l.VatCategory)) is { } mixed)
         {
-            yield return Problem("Nicht steuerbare Leistungen dürfen nicht mit anderen auf einer Rechnung stehen. Schreib dafür zwei Rechnungen.");
+            yield return Problem(mixed);
         }
 
         var destination = document.DeliverTo?.CountryCode ?? document.Buyer.CountryCode;

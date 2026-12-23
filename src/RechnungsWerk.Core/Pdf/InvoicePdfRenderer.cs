@@ -82,7 +82,7 @@ public sealed class InvoicePdfRenderer
         private readonly XBrush muted = new XSolidBrush(Muted);
         private readonly List<PdfPage> pages = [];
         private readonly Dictionary<(double Size, bool Bold), XFont> fonts = [];
-        private readonly bool showVat = !doc.Seller.IsSmallBusiness;
+        private readonly bool showVat = doc.StatesVat;
         private readonly string title = $"{doc.Kind.Title()} {doc.Number}";
 
         private PdfPage page = null!;
@@ -328,7 +328,7 @@ public sealed class InvoicePdfRenderer
             y += 2.5 * Mm;
         }
 
-        // Spaltenpositionen in mm ab linkem Rand; ohne Steuerspalte (Kleinunternehmer) rücken die Zahlen nach rechts.
+        // Spaltenpositionen in mm ab linkem Rand; ohne Steuerspalte rücken die Zahlen nach rechts.
         private double ColName => Left + 9 * Mm;
         private double ColNameWidth => (showVat ? 62 : 74) * Mm;
         private double ColQtyRight => Left + (showVat ? 87 : 99) * Mm;
@@ -418,12 +418,13 @@ public sealed class InvoicePdfRenderer
             VatCategory.Standard or VatCategory.ZeroRated => GermanFormat.Percent(line.VatRate),
             VatCategory.ReverseCharge => "§ 13b",
             VatCategory.OutOfScope => "–",
+            _ when line.VatCategory.IsMarginScheme() => "§ 25a",
             _ => "frei",
         };
 
         private void DrawTotals()
         {
-            var rows = new List<(string Label, decimal Value, bool Strong)>();
+            var rows = new List<(string Label, decimal? Value, bool Strong)>();
             if (calc.DiscountTotal != 0m)
             {
                 rows.Add(("Summe der Positionen", calc.LineTotal, false));
@@ -433,8 +434,9 @@ public sealed class InvoicePdfRenderer
             // Das Entgelt muss nach Steuersätzen und Befreiungen aufgeschlüsselt sein (§ 14 Abs. 4 Nr. 7 UStG).
             if (showVat)
             {
-                rows.Add(("Summe netto", calc.NetTotal, false));
-                rows.AddRange(calc.Taxes.Select(t => (TaxLabel(t), t.TaxAmount, false)));
+                // Bei der Differenzbesteuerung ist der Preis kein Nettobetrag, und „0,00 €“ läse sich, als wäre keine Steuer darin.
+                rows.Add((calc.Taxes.Any(t => t.VatCategory.IsMarginScheme()) ? "Zwischensumme" : "Summe netto", calc.NetTotal, false));
+                rows.AddRange(calc.Taxes.Select(t => (TaxLabel(t), t.VatCategory.IsMarginScheme() ? null : (decimal?)t.TaxAmount, false)));
             }
 
             rows.Add((doc.Kind == InvoiceKind.CreditNote ? "Gutschriftbetrag" : "Gesamtbetrag", calc.GrandTotal, true));
@@ -457,7 +459,11 @@ public sealed class InvoicePdfRenderer
 
                 var font = Font(strong ? 10.5 : 9, strong);
                 Text(label, font, strong ? ink : muted, labelX, y);
-                TextRight(Money(value), font, ink, ColAmountRight, y);
+                if (value is { } amount)
+                {
+                    TextRight(Money(amount), font, ink, ColAmountRight, y);
+                }
+
                 y += 5.5 * Mm;
             }
 
@@ -471,6 +477,7 @@ public sealed class InvoicePdfRenderer
             VatCategory.IntraCommunity => $"steuerfreie Lieferung in die EU: {Money(tax.TaxableAmount)}",
             VatCategory.Export => $"steuerfreie Ausfuhr: {Money(tax.TaxableAmount)}",
             VatCategory.OutOfScope => $"nicht steuerbar: {Money(tax.TaxableAmount)}",
+            _ when tax.VatCategory.IsMarginScheme() => $"differenzbesteuert (§ 25a UStG): {Money(tax.TaxableAmount)}",
             _ => $"steuerfrei: {Money(tax.TaxableAmount)}",
         };
 
@@ -484,14 +491,25 @@ public sealed class InvoicePdfRenderer
 
             var headFont = Font(8, bold: true);
             var font = Font(8.5);
-            double[] columns = [Left + 95 * Mm, Left + 118 * Mm, Left + 140 * Mm, ColAmountRight];
+            (string Head, double Right, Func<Prepayment, string> Value)[] columns = doc.StatesPrepaidVat
+                ?
+                [
+                    ("Datum", Left + 95 * Mm, p => GermanFormat.Date(p.IssueDate)),
+                    ("Netto", Left + 118 * Mm, p => Money(p.NetAmount)),
+                    ("USt.", Left + 140 * Mm, p => Money(p.TaxAmount)),
+                    ("Brutto", ColAmountRight, p => Money(p.GrossAmount)),
+                ]
+                :
+                [
+                    ("Datum", Left + 95 * Mm, p => GermanFormat.Date(p.IssueDate)),
+                    ("Betrag", ColAmountRight, p => Money(p.GrossAmount)),
+                ];
             EnsureSpace(16 * Mm);
             gfx.DrawRectangle(new XSolidBrush(HeaderFill), Left, y, Width, 7 * Mm);
             Text("Abgezogene Abschlagsrechnungen", headFont, muted, Left + 1.5 * Mm, y + 2.2 * Mm);
-            string[] heads = ["Datum", "Netto", "USt.", "Brutto"];
-            for (var i = 0; i < heads.Length; i++)
+            foreach (var (head, right, _) in columns)
             {
-                TextRight(heads[i], headFont, muted, columns[i], y + 2.2 * Mm);
+                TextRight(head, headFont, muted, right, y + 2.2 * Mm);
             }
 
             y += 9 * Mm;
@@ -499,13 +517,9 @@ public sealed class InvoicePdfRenderer
             {
                 EnsureSpace(5 * Mm);
                 Text(Fit(prepayment.Number, font, 72 * Mm), font, ink, Left + 1.5 * Mm, y);
-                string[] values =
-                [
-                    GermanFormat.Date(prepayment.IssueDate), Money(prepayment.NetAmount), Money(prepayment.TaxAmount), Money(prepayment.GrossAmount),
-                ];
-                for (var i = 0; i < values.Length; i++)
+                foreach (var (_, right, value) in columns)
                 {
-                    TextRight(values[i], font, ink, columns[i], y);
+                    TextRight(value(prepayment), font, ink, right, y);
                 }
 
                 y += 4.8 * Mm;

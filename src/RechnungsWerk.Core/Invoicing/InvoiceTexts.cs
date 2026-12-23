@@ -40,8 +40,16 @@ public static class InvoiceTexts
         // Die Norm kennt für Abschläge nur eine Summe. § 14 Abs. 5 UStG verlangt aber Entgelt und Steuer der Teilbeträge; bis
         // Mitte 2030 dürfen sie als Text dabeistehen (BMF vom 15.10.2026, Rn. 3).
         statements.AddRange(document.Prepayments.Select(p =>
-            $"Abzüglich Abschlagsrechnung {p.Number} vom {GermanFormat.Date(p.IssueDate)}: {GermanFormat.Money(p.NetAmount, document.Currency)} netto, " +
-            $"{GermanFormat.Money(p.TaxAmount, document.Currency)} Umsatzsteuer, {GermanFormat.Money(p.GrossAmount, document.Currency)} brutto."));
+            $"Abzüglich Abschlagsrechnung {p.Number} vom {GermanFormat.Date(p.IssueDate)}: " + (document.StatesPrepaidVat
+                ? $"{GermanFormat.Money(p.NetAmount, document.Currency)} netto, {GermanFormat.Money(p.TaxAmount, document.Currency)} Umsatzsteuer, " +
+                  $"{GermanFormat.Money(p.GrossAmount, document.Currency)} brutto."
+                : $"{GermanFormat.Money(p.GrossAmount, document.Currency)}.")));
+
+        // Kleinunternehmer weisen aus einem anderen Grund keine Steuer aus.
+        if (!document.Seller.IsSmallBusiness)
+        {
+            statements.AddRange(document.Lines.Select(l => l.VatCategory.MarginStatement()).OfType<string>().Distinct());
+        }
 
         // Wer als Kleinunternehmer keine Steuer berechnet, versteuert auch nicht nach vereinnahmten Entgelten.
         if (document.Seller is { UsesCashAccounting: true, IsSmallBusiness: false })

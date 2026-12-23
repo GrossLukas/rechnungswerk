@@ -6,7 +6,7 @@
         <span>Position</span>
         <span class="num over-field">Menge</span>
         <span>Einheit</span>
-        <span class="num over-field">@PriceLabel</span>
+        <span class="num over-field">@PriceLabel(Form.Lines)</span>
         @if (showDiscounts)
         {
             <span class="num over-field">Rabatt %</span>
@@ -36,7 +36,7 @@
                         <option value="@unitCode">@unitLabel</option>
                     }
                 </InputSelect></label>
-                <label class="line-cell @Marked(index, nameof(InvoiceLineForm.UnitPrice))"><span class="line-label">@PriceLabel</span><DecimalInput @bind-Value="line.UnitPrice" MinDecimals="2" DisplayName="Preis" class="num" /></label>
+                <label class="line-cell @Marked(index, nameof(InvoiceLineForm.UnitPrice))"><span class="line-label">@PriceLabel([line])</span><DecimalInput @bind-Value="line.UnitPrice" MinDecimals="2" DisplayName="Preis" class="num" /></label>
                 @if (showDiscounts)
                 {
                     <label class="line-cell @Marked(index, nameof(InvoiceLineForm.DiscountPercent))"><span class="line-label">Rabatt %</span><DecimalInput @bind-Value="line.DiscountPercent" DisplayName="Rabatt" class="num" /></label>
@@ -105,9 +105,9 @@
                 <div><dt>Rabatt</dt><dd>@GermanFormat.Money(-calculation.DiscountTotal)</dd></div>
             }
         }
-        @if (!SmallBusiness)
+        @if (!SmallBusiness && !Form.Lines.All(l => l.Tax.IsMarginScheme()))
         {
-            <div><dt>Netto</dt><dd>@GermanFormat.Money(calculation.NetTotal)</dd></div>
+            <div><dt>@(Form.Lines.Any(l => l.Tax.IsMarginScheme()) ? "Zwischensumme" : "Netto")</dt><dd>@GermanFormat.Money(calculation.NetTotal)</dd></div>
         }
         @foreach (var tax in calculation.Taxes.Where(t => t.VatCategory == VatCategory.Standard))
         {
@@ -157,8 +157,8 @@
     [Parameter]
     public EventCallback OnLineRemoved { get; set; }
 
-    /// <summary>Ohne Umsatzsteuer gibt es kein Netto und Brutto.</summary>
-    private string PriceLabel => SmallBusiness ? "Preis" : "Preis netto";
+    /// <summary>„Netto“ steht nur da, wo auf den Preis noch Umsatzsteuer kommen kann.</summary>
+    private string PriceLabel(IEnumerable<InvoiceLineForm> lines) => SmallBusiness || lines.Any(l => l.Tax.IsMarginScheme()) ? "Preis" : "Preis netto";
 
     private string? DiscountError => Result?.ErrorFor(nameof(InvoiceForm.DiscountPercent));
 

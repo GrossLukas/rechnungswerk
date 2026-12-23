@@ -165,6 +165,15 @@ public sealed record InvoiceDocument
     /// <summary>Firmenlogo (PNG oder JPEG) für das PDF.</summary>
     public byte[]? Logo { get; init; }
 
+    /// <summary>
+    /// Nennt die Rechnung Umsatzsteuer? Kleinunternehmer dürfen das nicht, und bei der Differenzbesteuerung steckt sie im
+    /// Preis, ohne dass sie jemand ausweisen darf (§ 14a Abs. 6 UStG).
+    /// </summary>
+    public bool StatesVat => !Seller.IsSmallBusiness && Lines.Any(l => !l.VatCategory.IsMarginScheme());
+
+    /// <summary>Wurde für einen Abschlag Steuer ausgewiesen, steht sie auch bei seinem Abzug (§ 14 Abs. 5 UStG).</summary>
+    public bool StatesPrepaidVat => StatesVat || Prepayments.Any(p => p.TaxAmount != 0m);
+
     /// <summary>Käuferreferenz, soweit eine eingetragen ist; die Leitweg-ID geht vor.</summary>
     public string? GivenBuyerReference => FirstFilled(Buyer.LeitwegId, BuyerReference);
 

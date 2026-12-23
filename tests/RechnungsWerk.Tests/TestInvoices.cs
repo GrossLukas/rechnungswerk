@@ -95,6 +95,7 @@ internal static class TestInvoices
         var austria = business with { Name = "Alpenbau GmbH", Street = "Getreidegasse 9", PostalCode = "5020", City = "Salzburg", CountryCode = "AT", VatId = "ATU12345675" };
         var switzerland = business with { Name = "Uhrwerk AG", Street = "Bahnhofstrasse 1", PostalCode = "8001", City = "Zürich", CountryCode = "CH", VatId = null };
         var refund = plain with { Kind = InvoiceKind.CreditNote, CorrectedInvoice = original, DueDate = null, PaymentTerms = null, Lines = [goods with { Quantity = 20m }] };
+        var car = new InvoiceLineItem { Name = "Gebrauchtwagen, Erstzulassung 2019", Quantity = 1m, UnitPrice = 8900m, VatCategory = VatCategory.MarginUsedGoods };
         var partial = new Prepayment("2026-0701", new DateOnly(2026, 8, 3), 400m, 76m);
 
         return new Dictionary<string, InvoiceDocument>
@@ -119,6 +120,18 @@ internal static class TestInvoices
             ["Lieferung in die EU"] = plain with { Buyer = austria, Lines = [goods with { VatCategory = VatCategory.IntraCommunity }] },
             ["Ausfuhr"] = plain with { Buyer = switzerland, Lines = [goods with { VatCategory = VatCategory.Export }] },
             ["Nicht steuerbar"] = plain with { Buyer = switzerland, Lines = [service with { Name = "Beratung", VatCategory = VatCategory.OutOfScope }] },
+            ["Gebrauchtware § 25a"] = plain with { Lines = [car] },
+            ["Kunst § 25a mit Rabatt"] = plain with
+            {
+                DiscountPercent = 5m,
+                Lines = [car with { Name = "Ölgemälde, 1974", VatCategory = VatCategory.MarginArt }],
+            },
+            ["Antiquität § 25a mit Aufarbeitung"] = plain with
+            {
+                Lines = [car with { Name = "Biedermeier-Sekretär", VatCategory = VatCategory.MarginCollectibles }, service with { Name = "Politur" }],
+            },
+            ["Gutschrift § 25a"] = refund with { Lines = [car with { Name = "Preisnachlass wegen eines Mangels", UnitPrice = 400m }] },
+            ["Schlussrechnung § 25a"] = plain with { Kind = InvoiceKind.Final, Lines = [car], Prepayments = [partial with { NetAmount = 2000m, TaxAmount = 0m }] },
             ["Gemischte Steuern"] = plain with
             {
                 TaxExemptionReason = "Steuerfrei nach § 4 Nr. 12 UStG",

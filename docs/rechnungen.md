@@ -106,6 +106,7 @@ Den Steuersatz wählst du je Position:
 | **EU-Lieferung von Waren** | Waren an Firmen in anderen EU-Ländern | deine USt-IdNr. und die des Kunden |
 | **Ausfuhr von Waren** | Waren in Länder außerhalb der EU | deine USt-IdNr. |
 | **Nicht steuerbar** | zum Beispiel Dienstleistungen für Firmen außerhalb der EU | deine Steuer- oder Registernummer; darf nicht mit anderen Positionen gemischt werden |
+| **§ 25a** Gebrauchtes, Kunst, Sammlerstück oder Antiquität | Wiederverkauf mit Differenzbesteuerung | den Endpreis: Die Steuer steckt darin und erscheint nicht auf der Rechnung. Je Rechnung nur eine der drei Arten und nichts Steuerfreies daneben |
 
 Die vorgeschriebenen Sätze, etwa „Steuerschuldnerschaft des Leistungsempfängers“, schreibt RechnungsWerk selbst auf die
 Rechnung. Unter den Positionen siehst du vorher, welcher Satz es wird.

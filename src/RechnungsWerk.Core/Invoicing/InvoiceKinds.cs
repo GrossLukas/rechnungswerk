@@ -41,18 +41,27 @@ public enum VatCategory
 
     /// <summary>In Deutschland nicht steuerbar, etwa eine Beratung für ein Unternehmen in der Schweiz (§ 3a Abs. 2 UStG).</summary>
     OutOfScope,
+
+    /// <summary>Gebrauchte Gegenstände mit Differenzbesteuerung (§ 25a UStG): Die Steuer steckt im Preis und darf nicht ausgewiesen werden.</summary>
+    MarginUsedGoods,
+
+    /// <summary>Kunstgegenstände mit Differenzbesteuerung.</summary>
+    MarginArt,
+
+    /// <summary>Sammlungsstücke und Antiquitäten mit Differenzbesteuerung.</summary>
+    MarginCollectibles,
 }
 
+/// <summary>
+/// Wie der Kunde bezahlt. „Bar“ fehlt mit Absicht: Ein Rechnungsprogramm, das Barzahlungen erfassen kann, ist ein
+/// Kassensystem und darf ohne technische Sicherheitseinrichtung nicht weitergegeben werden (§ 146a AO).
+/// </summary>
 public enum PaymentMethod
 {
     Transfer,
     DirectDebit,
 
     /// <summary>Schon bezahlt: mit Karte.</summary>
-/// <summary>
-/// Wie der Kunde bezahlt. „Bar“ fehlt mit Absicht: Ein Rechnungsprogramm, das Barzahlungen erfassen kann, ist ein
-/// Kassensystem und darf ohne technische Sicherheitseinrichtung nicht weitergegeben werden (§ 146a AO).
-/// </summary>
     Card,
 
     /// <summary>Schon bezahlt: über einen Online-Dienst wie PayPal.</summary>
@@ -117,6 +126,18 @@ public static class VatCategories
         VatCategory.IntraCommunity => "K",
         VatCategory.Export => "G",
         VatCategory.OutOfScope => "O",
+        VatCategory.MarginUsedGoods or VatCategory.MarginArt or VatCategory.MarginCollectibles => "E",
         _ => throw new ArgumentOutOfRangeException(nameof(category)),
     };
+
+    /// <summary>Die Angabe, die § 14a Abs. 6 UStG bei der Differenzbesteuerung wörtlich vorschreibt; sonst <c>null</c>.</summary>
+    public static string? MarginStatement(this VatCategory category) => category switch
+    {
+        VatCategory.MarginUsedGoods => "Gebrauchtgegenstände/Sonderregelung",
+        VatCategory.MarginArt => "Kunstgegenstände/Sonderregelung",
+        VatCategory.MarginCollectibles => "Sammlungsstücke und Antiquitäten/Sonderregelung",
+        _ => null,
+    };
+
+    public static bool IsMarginScheme(this VatCategory category) => category.MarginStatement() is not null;
 }

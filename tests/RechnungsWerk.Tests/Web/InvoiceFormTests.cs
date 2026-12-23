@@ -62,6 +62,15 @@ public sealed class InvoiceFormTests
         Assert.Same(changed, changed.Without("Note"));
     }
 
+    /// <summary>Wer eine der Positionen ändert, die nicht zusammenpassen, soll die Meldung nicht bis zum nächsten Speichern sehen.</summary>
+    [Fact]
+    public void A_message_about_all_lines_goes_away_once_one_of_them_has_changed()
+    {
+        var result = ServiceResult.Fail([new FieldError("Lines", "Schreib dafür zwei Rechnungen."), new FieldError("Lines[0].Name", "Bitte gib eine Bezeichnung ein.")]);
+
+        Assert.Equal(["Bitte gib eine Bezeichnung ein."], result.Without("Lines[1].Tax").Errors);
+    }
+
     [Theory]
     [InlineData(InvoiceKind.Invoice, InvoiceState.Open, "22.12.2026 · Holzbau Beispiel OHG")]
     [InlineData(InvoiceKind.Final, InvoiceState.Paid, "22.12.2026 · Holzbau Beispiel OHG · Schlussrechnung")]
@@ -97,6 +106,28 @@ public sealed class InvoiceFormTests
 
         Assert.Equal(["Lines"], mixed);
         Assert.Empty(Fields(f => f.Lines[0].Tax = TaxChoice.OutOfScope));
+    }
+
+    [Fact]
+    public void Only_one_reason_for_leaving_out_the_tax_fits_on_an_invoice()
+    {
+        IEnumerable<string?> Mixed(TaxChoice first, TaxChoice second, bool smallBusiness = false) => Fields(f =>
+        {
+            f.TaxExemptionReason = "Steuerfrei nach § 4 Nr. 12 UStG";
+            f.Lines[0].Tax = first;
+            f.Lines.Add(new InvoiceLineForm { Name = "Truhe", UnitPrice = 1m, Tax = second });
+        }, smallBusiness);
+
+        Assert.Equal(["Lines"], Mixed(TaxChoice.Exempt, TaxChoice.MarginUsedGoods));
+        Assert.Equal(["Lines"], Mixed(TaxChoice.MarginArt, TaxChoice.MarginCollectibles));
+        Assert.Empty(Mixed(TaxChoice.MarginUsedGoods, TaxChoice.Full));
+        Assert.Empty(Mixed(TaxChoice.MarginArt, TaxChoice.MarginCollectibles, smallBusiness: true));
+    }
+
+    [Fact]
+    public void Every_tax_treatment_can_be_chosen()
+    {
+        Assert.Equal(Enum.GetValues<VatCategory>(), TaxChoices.All.Select(c => c.Category()).Distinct().Order());
     }
 
     [Fact]

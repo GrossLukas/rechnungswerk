@@ -80,8 +80,11 @@ public static class UnitCodes
 /// <summary>Bezeichnungen für Codelisten, die in empfangenen Rechnungen vorkommen.</summary>
 public static class CodeLabels
 {
-    public static string TaxCategory(string? code) => code switch
+    private const string MarginScheme = "Differenzbesteuerung";
+
+    public static string TaxCategory(string? code, string? exemptionCode = null) => code switch
     {
+        "E" when ExemptionReason(exemptionCode) == MarginScheme => MarginScheme,
         "S" => "Regelsteuersatz",
         "Z" => "Nullsatz",
         "E" => "Steuerbefreit",
@@ -99,7 +102,7 @@ public static class CodeLabels
     public static string? TaxExemption(string? categoryCode, string? reason, string? exemptionCode)
     {
         reason ??= ExemptionReason(exemptionCode);
-        if (string.IsNullOrWhiteSpace(reason) || string.Equals(reason, TaxCategory(categoryCode), StringComparison.OrdinalIgnoreCase))
+        if (string.IsNullOrWhiteSpace(reason) || string.Equals(reason, TaxCategory(categoryCode, exemptionCode), StringComparison.OrdinalIgnoreCase))
         {
             return exemptionCode;
         }
@@ -200,7 +203,7 @@ public static class CodeLabels
         "VATEX-EU-IC" => "Innergemeinschaftliche Lieferung",
         "VATEX-EU-G" => "Ausfuhr aus der EU",
         "VATEX-EU-O" => "Nicht steuerbar",
-        "VATEX-EU-D" or "VATEX-EU-F" or "VATEX-EU-I" or "VATEX-EU-J" => "Differenzbesteuerung",
+        "VATEX-EU-D" or "VATEX-EU-F" or "VATEX-EU-I" or "VATEX-EU-J" => MarginScheme,
         "VATEX-EU-309" => "Reiseleistungen",
         _ => null,
     };
