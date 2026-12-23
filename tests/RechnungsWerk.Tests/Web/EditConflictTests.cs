@@ -157,6 +157,29 @@ public sealed class EditConflictTests
     }
 
     [Fact]
+    public async Task An_account_deactivated_meanwhile_does_not_come_back_by_saving_an_older_page()
+    {
+        using var host = new ArchiveTestHost();
+        var id = (await host.Users.ListAsync(Ct)).Single(u => u.Email == ArchiveTestHost.Accountant.Name).Id;
+        var mine = UserForm.From((await host.Users.GetAsync(id, Ct))!);
+        var theirs = UserForm.From((await host.Users.GetAsync(id, Ct))!);
+        theirs.IsActive = false;
+        theirs.CurrentPassword = ArchiveTestHost.Password;
+        Succeed(await host.Users.UpdateAsync(id, theirs, ArchiveTestHost.Admin, Ct));
+
+        // Nur ein neuer Name: Die Seite fragt dafür nach keinem Passwort – also darf die Absage auch nicht dort stehen.
+        mine.DisplayName = "Erika Musterfrau";
+        Assert.Contains(ReloadHint, Refused(await host.Users.UpdateAsync(id, mine, ArchiveTestHost.Admin, Ct)));
+
+        // Ein neues Einmal-Passwort samt Bestätigung schaltet das Konto nicht nebenbei wieder frei.
+        mine.NewPassword = "ein-ganz-neues-passwort-9";
+        mine.CurrentPassword = ArchiveTestHost.Password;
+        Assert.Contains(ReloadHint, Refused(await host.Users.UpdateAsync(id, mine, ArchiveTestHost.Admin, Ct)));
+
+        Assert.False((await host.Users.GetAsync(id, Ct))!.IsActive);
+    }
+
+    [Fact]
     public async Task Only_the_draft_someone_has_seen_is_issued()
     {
         using var scenario = await CreateAsync();

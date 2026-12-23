@@ -7,8 +7,11 @@ using RechnungsWerk.Web.Infrastructure;
 
 namespace RechnungsWerk.Web.Services;
 
-public sealed record ArchiveSettingsForm
+public sealed class ArchiveSettingsForm
 {
+    // Die gespeicherten Einstellungen, auf denen dieses Formular beruht.
+    private (int Years, string? BackupFolder, bool Watching, string? WatchFolder, string? SealRecipient)? loaded;
+
     [Display(Name = "Aufbewahrung"), Range(RetentionRules.MinYears, RetentionRules.MaxYears, ErrorMessage = "Die Aufbewahrung muss zwischen {1} und {2} Jahren liegen.")]
     public int RetentionYears { get; set; } = RetentionRules.DefaultYears;
 
@@ -37,21 +40,21 @@ public sealed record ArchiveSettingsForm
     /// </summary>
     public bool ConfirmNewMedium { get; set; }
 
-    /// <summary>Die gespeicherten Einstellungen, auf denen dieses Formular beruht.</summary>
-    public ArchiveSettingsForm? Loaded { get; private init; }
+    /// <summary>Hat jemand die Einstellungen geändert, seit dieses Formular geladen wurde?</summary>
+    public bool IsOutdated(ArchiveSettings settings) => loaded is { } before && before != StateOf(settings);
 
-    public static ArchiveSettingsForm From(ArchiveSettings settings)
+    public static ArchiveSettingsForm From(ArchiveSettings settings) => new()
     {
-        var loaded = new ArchiveSettingsForm
-        {
-            RetentionYears = settings.RetentionYears,
-            BackupFolder = settings.BackupFolder,
-            WatchFolderEnabled = settings.WatchFolderEnabled,
-            WatchFolder = settings.WatchFolder,
-            SealRecipient = settings.SealRecipient,
-        };
-        return loaded with { Loaded = loaded };
-    }
+        loaded = StateOf(settings),
+        RetentionYears = settings.RetentionYears,
+        BackupFolder = settings.BackupFolder,
+        WatchFolderEnabled = settings.WatchFolderEnabled,
+        WatchFolder = settings.WatchFolder,
+        SealRecipient = settings.SealRecipient,
+    };
+
+    private static (int Years, string? BackupFolder, bool Watching, string? WatchFolder, string? SealRecipient) StateOf(ArchiveSettings settings) =>
+        (settings.RetentionYears, settings.BackupFolder, settings.WatchFolderEnabled, settings.WatchFolder, settings.SealRecipient);
 }
 
 /// <summary>Einstellungen des Archivs. Jede Änderung steht im Protokoll.</summary>
@@ -99,7 +102,7 @@ public sealed class ArchiveSettingsService(IDbContextFactory<AppDbContext> dbFac
 
         var problems = ModelCheck.Validate(form);
         var current = await GetAsync(cancellationToken);
-        if (form.Loaded is { } loaded && loaded != ArchiveSettingsForm.From(current).Loaded)
+        if (form.IsOutdated(current))
         {
             return ServiceResult.Fail(ChangedMeanwhile);
         }

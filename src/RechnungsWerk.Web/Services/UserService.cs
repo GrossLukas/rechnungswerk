@@ -8,6 +8,9 @@ namespace RechnungsWerk.Web.Services;
 
 public sealed class UserForm
 {
+    // Das gespeicherte Konto, auf dem dieses Formular beruht.
+    private (string Name, string? Email, UserRole Role, bool IsActive)? loaded;
+
     [Display(Name = "Name"), Required(ErrorMessage = FormRules.Required), StringLength(200, ErrorMessage = FormRules.TooLong)]
     public string DisplayName { get; set; } = "";
 
@@ -34,13 +37,20 @@ public sealed class UserForm
         !string.Equals(user.Email, Email.Trim(), StringComparison.OrdinalIgnoreCase) || user.Role != Role || user.IsActive != IsActive
         || !string.IsNullOrEmpty(NewPassword);
 
+    /// <summary>Hat jemand das Konto geändert, seit dieses Formular geladen wurde?</summary>
+    public bool IsOutdated(AppUser user) => loaded is { } before && before != StateOf(user);
+
     public static UserForm From(AppUser user) => new()
     {
+        loaded = StateOf(user),
         DisplayName = user.DisplayName,
         Email = user.Email ?? user.UserName ?? "",
         Role = user.Role,
         IsActive = user.IsActive,
     };
+
+    private static (string Name, string? Email, UserRole Role, bool IsActive) StateOf(AppUser user) =>
+        (user.DisplayName, user.Email, user.Role, user.IsActive);
 }
 
 /// <summary>
@@ -152,9 +162,15 @@ public sealed class UserService(
             return ServiceResult.Fail(clock);
         }
 
+        var before = await GetAsync(id, cancellationToken);
+        if (before is not null && form.IsOutdated(before))
+        {
+            return ServiceResult.Fail(ChangedMeanwhile);
+        }
+
         // Vor dem Tor: Die Passwortprüfung zählt Fehlversuche und schreibt dafür selbst in die Datenbank.
         var confirmed = false;
-        if (await GetAsync(id, cancellationToken) is { } before && form.ChangesAccess(before))
+        if (before is not null && form.ChangesAccess(before))
         {
             if (await confirmation.CheckAsync(actor, form.CurrentPassword, PasswordNeeded) is { } refused)
             {
@@ -184,9 +200,10 @@ public sealed class UserService(
                 return ServiceResult.Fail("Dieses Konto gibt es nicht mehr.");
             }
 
-            // Hat sich das Konto seit der Prüfung oben so geändert, dass dieses Speichern jetzt doch Zugang gäbe oder
-            // nähme, fehlt dafür die Bestätigung.
-            if (!confirmed && form.ChangesAccess(user))
+            // Ein altes Fenster schaltet ein gerade deaktiviertes Konto nicht nebenbei wieder frei. Und hat sich das Konto
+            // seit der Prüfung oben so geändert, dass dieses Speichern jetzt doch Zugang gäbe oder nähme, fehlt dafür die
+            // Bestätigung.
+            if (form.IsOutdated(user) || (!confirmed && form.ChangesAccess(user)))
             {
                 return ServiceResult.Fail(ChangedMeanwhile);
             }
