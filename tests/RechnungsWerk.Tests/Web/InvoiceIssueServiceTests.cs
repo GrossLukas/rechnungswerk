@@ -26,7 +26,7 @@ public sealed class InvoiceIssueServiceTests
         using var scenario = await CreateAsync();
         var id = await scenario.DraftAsync();
 
-        var result = await scenario.Issuer.IssueAsync(id, format, Staff, Ct);
+        var result = await scenario.IssueAsync(id, format);
 
         Succeed(result);
         Assert.Null(result.Notice);
@@ -65,7 +65,7 @@ public sealed class InvoiceIssueServiceTests
 
         Assert.True((await scenario.RowAsync(id)).MailFailed);
 
-        Succeed(await scenario.Issuer.IssueAsync(id, EInvoiceFormat.ZugferdPdf, Staff, Ct));
+        Succeed(await scenario.IssueAsync(id, EInvoiceFormat.ZugferdPdf));
 
         Assert.False((await scenario.RowAsync(id)).MailFailed);
     }
@@ -79,7 +79,7 @@ public sealed class InvoiceIssueServiceTests
 
         foreach (var actor in new[] { ArchiveTestHost.Reader, Actor.Nobody })
         {
-            Assert.Equal(ArchiveService.NotAllowed, Refused(await scenario.Issuer.IssueAsync(draft, EInvoiceFormat.ZugferdPdf, actor, Ct)));
+            Assert.Equal(ArchiveService.NotAllowed, Refused(await scenario.IssueAsync(draft, EInvoiceFormat.ZugferdPdf, actor)));
             Assert.Equal(ArchiveService.NotAllowed, Refused(await scenario.Issuer.CancelAsync(issued, null, actor, Ct)));
             Assert.Equal(ArchiveService.NotAllowed, Refused(await scenario.Issuer.ArchiveLaterAsync(issued, actor, Ct)));
             Assert.Equal(ArchiveService.NotAllowed, Refused(await scenario.Invoices.SetPaidAsync(issued, Today, actor, Ct)));
@@ -98,7 +98,7 @@ public sealed class InvoiceIssueServiceTests
 
         // Leere Pufferbatterie: Der Rechner glaubt, es sei wieder 2016.
         scenario.Host.Clock.Now = new DateTimeOffset(2016, 1, 1, 0, 0, 0, TimeSpan.Zero);
-        var message = Refused(await scenario.Issuer.IssueAsync(id, EInvoiceFormat.XRechnungUbl, Staff, Ct));
+        var message = Refused(await scenario.IssueAsync(id, EInvoiceFormat.XRechnungUbl));
 
         Assert.Contains("01.01.2016", message);
         Assert.False((await scenario.GetAsync(id)).IsLocked);
@@ -115,7 +115,7 @@ public sealed class InvoiceIssueServiceTests
         Directory.CreateDirectory(scenario.Host.Paths.Archive);
         await File.WriteAllTextAsync(Path.Combine(scenario.Host.Paths.Archive, "2026"), "kein Ordner", Ct);
 
-        var message = Refused(await scenario.Issuer.IssueAsync(id, EInvoiceFormat.XRechnungUbl, Staff, Ct));
+        var message = Refused(await scenario.IssueAsync(id, EInvoiceFormat.XRechnungUbl));
 
         Assert.Contains("Es ist nichts gestellt", message);
         var invoice = await scenario.GetAsync(id);
@@ -130,12 +130,12 @@ public sealed class InvoiceIssueServiceTests
         await scenario.ChangeCustomerAsync(form => form.Email = null);
         var id = await scenario.DraftAsync();
 
-        var message = Refused(await scenario.Issuer.IssueAsync(id, EInvoiceFormat.XRechnungUbl, Staff, Ct));
+        var message = Refused(await scenario.IssueAsync(id, EInvoiceFormat.XRechnungUbl));
 
         Assert.Contains("E-Mail-Adresse", message);
         Assert.False((await scenario.GetAsync(id)).IsLocked);
         // Als ZUGFeRD-PDF geht dieselbe Rechnung hinaus: Dort ist die Adresse keine Pflicht.
-        Succeed(await scenario.Issuer.IssueAsync(id, EInvoiceFormat.ZugferdPdf, Staff, Ct));
+        Succeed(await scenario.IssueAsync(id, EInvoiceFormat.ZugferdPdf));
     }
 
     [Fact]
@@ -146,7 +146,7 @@ public sealed class InvoiceIssueServiceTests
         validator.Accepts = false;
         var id = await scenario.DraftAsync();
 
-        var result = await scenario.Issuer.IssueAsync(id, EInvoiceFormat.XRechnungUbl, Staff, Ct);
+        var result = await scenario.IssueAsync(id, EInvoiceFormat.XRechnungUbl);
 
         Assert.Contains("Die Rechnung ist nicht gestellt", Refused(result));
         Assert.False(result.Report!.IsAcceptable);
@@ -155,7 +155,7 @@ public sealed class InvoiceIssueServiceTests
         Assert.Equal(0, await db.ArchiveDocuments.CountAsync(Ct));
 
         validator.Accepts = true;
-        Succeed(await scenario.Issuer.IssueAsync(id, EInvoiceFormat.XRechnungUbl, Staff, Ct));
+        Succeed(await scenario.IssueAsync(id, EInvoiceFormat.XRechnungUbl));
         Assert.Equal(ArchiveValidationState.Valid, (await db.ArchiveDocuments.AsNoTracking().SingleAsync(Ct)).ValidationState);
     }
 
@@ -166,7 +166,7 @@ public sealed class InvoiceIssueServiceTests
         scenario.Host.Validator.Url = "http://127.0.0.1:9/";
         var id = await scenario.DraftAsync();
 
-        var result = await scenario.Issuer.IssueAsync(id, EInvoiceFormat.XRechnungUbl, Staff, Ct);
+        var result = await scenario.IssueAsync(id, EInvoiceFormat.XRechnungUbl);
 
         Succeed(result);
         Assert.StartsWith("Amtlich geprüft ist die Rechnung nicht:", result.Notice);
@@ -187,9 +187,9 @@ public sealed class InvoiceIssueServiceTests
             Succeed(await scenario.Invoices.SaveAsync(form, ArchiveTestHost.Admin, Ct));
         };
 
-        var message = Refused(await scenario.Issuer.IssueAsync(id, EInvoiceFormat.XRechnungUbl, Staff, Ct));
+        var message = Refused(await scenario.IssueAsync(id, EInvoiceFormat.XRechnungUbl));
 
-        Assert.Contains("wurde gerade geändert", message);
+        Assert.Contains("wurde inzwischen geändert", message);
         Assert.False((await scenario.GetAsync(id)).IsLocked);
     }
 
@@ -200,7 +200,7 @@ public sealed class InvoiceIssueServiceTests
         var id = await scenario.DraftAsync();
 
         var results = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ =>
-            Task.Run(() => scenario.Issuer.IssueAsync(id, EInvoiceFormat.ZugferdPdf, Staff, Ct), Ct)));
+            Task.Run(() => scenario.IssueAsync(id, EInvoiceFormat.ZugferdPdf), Ct)));
 
         Assert.Single(results, r => r.Succeeded);
         Assert.All(results.Where(r => !r.Succeeded), r => Assert.Equal("Diese Rechnung ist schon gestellt.", Refused(r)));
@@ -215,7 +215,7 @@ public sealed class InvoiceIssueServiceTests
         var sheet = "Tag;Stunden\n01.12.;8\n"u8.ToArray();
         var id = await scenario.DraftAsync(form => Assert.Null(form.AddFile("Stundennachweis März.csv", sheet)));
 
-        Succeed(await scenario.Issuer.IssueAsync(id, EInvoiceFormat.ZugferdPdf, Staff, Ct));
+        Succeed(await scenario.IssueAsync(id, EInvoiceFormat.ZugferdPdf));
 
         var file = (await scenario.Issuer.FileAsync(id, Ct))!.Content;
         var reader = new EInvoiceReader();
@@ -346,7 +346,7 @@ public sealed class InvoiceIssueServiceTests
         // Ein Entwurf ändert noch nichts daran, was der Kunde zahlen soll.
         Assert.Equal(1190m, (await scenario.RowAsync(id)).OpenAmount);
 
-        Succeed(await scenario.Issuer.IssueAsync(first, EInvoiceFormat.XRechnungUbl, Staff, Ct));
+        Succeed(await scenario.IssueAsync(first, EInvoiceFormat.XRechnungUbl));
 
         Assert.Equal((InvoiceState.Open, 714m), (await scenario.RowAsync(id)) is var row ? (row.State, row.OpenAmount) : default);
         Assert.Equal((InvoiceState.Settled, -476m), (await scenario.RowAsync(first)) is var credit ? (credit.State, credit.Amount) : default);
@@ -354,11 +354,11 @@ public sealed class InvoiceIssueServiceTests
         Assert.Equal(("381", (decimal?)476m, "RE-2026-0001"), (view.TypeCode, view.Totals.GrandTotal, view.PrecedingInvoices[0].Number));
 
         var tooMuch = await scenario.CreditDraftAsync(id, 7m);
-        Assert.Contains("714,00", Refused(await scenario.Issuer.IssueAsync(tooMuch, EInvoiceFormat.XRechnungUbl, Staff, Ct)));
+        Assert.Contains("714,00", Refused(await scenario.IssueAsync(tooMuch, EInvoiceFormat.XRechnungUbl)));
         Assert.Contains("gibt es schon eine Gutschrift", Refused(await scenario.Issuer.CancelAsync(id, null, Staff, Ct)));
 
         var rest = await scenario.CreditDraftAsync(id, 6m);
-        Succeed(await scenario.Issuer.IssueAsync(rest, EInvoiceFormat.XRechnungUbl, Staff, Ct));
+        Succeed(await scenario.IssueAsync(rest, EInvoiceFormat.XRechnungUbl));
         Assert.Equal((InvoiceState.Settled, 0m), (await scenario.RowAsync(id)) is var settled ? (settled.State, settled.OpenAmount) : default);
     }
 
@@ -368,11 +368,11 @@ public sealed class InvoiceIssueServiceTests
         using var scenario = await CreateAsync();
         var id = await scenario.IssuedAsync();
         Assert.Equal(1190m, await CreditableAsync());
-        Succeed(await scenario.Issuer.IssueAsync(await scenario.CreditDraftAsync(id, 4m), EInvoiceFormat.XRechnungUbl, Staff, Ct));
+        Succeed(await scenario.IssueAsync(await scenario.CreditDraftAsync(id, 4m), EInvoiceFormat.XRechnungUbl));
         Assert.Equal(714m, await CreditableAsync());
         Assert.NotNull((await scenario.Invoices.CreditNoteFormAsync(id, Ct)).Form);
 
-        Succeed(await scenario.Issuer.IssueAsync(await scenario.CreditDraftAsync(id, 6m), EInvoiceFormat.XRechnungUbl, Staff, Ct));
+        Succeed(await scenario.IssueAsync(await scenario.CreditDraftAsync(id, 6m), EInvoiceFormat.XRechnungUbl));
 
         Assert.Equal(0m, await CreditableAsync());
         // Sonst schriebe man einen Entwurf, der sich nie stellen lässt.
@@ -470,7 +470,7 @@ public sealed class InvoiceIssueServiceTests
             Assert.NotNull((await scenario.Invoices.SaveAsync(form, Staff, Ct)).ErrorFor(nameof(InvoiceForm.PartialInvoiceIds)));
         }
 
-        Succeed(await scenario.Issuer.IssueAsync(final, EInvoiceFormat.XRechnungUbl, Staff, Ct));
+        Succeed(await scenario.IssueAsync(final, EInvoiceFormat.XRechnungUbl));
         var row = await scenario.RowAsync(final);
         Assert.Equal((InvoiceState.Open, 476m, 476m), (row.State, row.OpenAmount, row.Amount));
         Assert.Equal((decimal?)714m, (await scenario.FileViewAsync(final)).Totals.Prepaid);
@@ -493,11 +493,11 @@ public sealed class InvoiceIssueServiceTests
 
         Succeed(await scenario.Issuer.CancelAsync(partial, null, Staff, Ct));
 
-        Assert.Contains("RE-2026-0001 ist inzwischen storniert", Refused(await scenario.Issuer.IssueAsync(final, EInvoiceFormat.XRechnungUbl, Staff, Ct)));
+        Assert.Contains("RE-2026-0001 ist inzwischen storniert", Refused(await scenario.IssueAsync(final, EInvoiceFormat.XRechnungUbl)));
         var form = (await scenario.Invoices.EditFormAsync(final, Ct))!;
         form.PartialInvoiceIds = [];
         Succeed(await scenario.Invoices.SaveAsync(form, Staff, Ct));
-        Succeed(await scenario.Issuer.IssueAsync(final, EInvoiceFormat.XRechnungUbl, Staff, Ct));
+        Succeed(await scenario.IssueAsync(final, EInvoiceFormat.XRechnungUbl));
         Assert.Equal(1190m, (await scenario.RowAsync(final)).OpenAmount);
     }
 
@@ -555,7 +555,7 @@ public sealed class InvoiceIssueServiceTests
             await db.SaveChangesAsync(Ct);
         }
 
-        Refused(await scenario.Issuer.IssueAsync(id, EInvoiceFormat.ZugferdPdf, Staff, Ct));
+        Refused(await scenario.IssueAsync(id, EInvoiceFormat.ZugferdPdf));
 
         Assert.NotEmpty((await scenario.Issuer.ViewAsync(id, Ct))!.Content);
     }

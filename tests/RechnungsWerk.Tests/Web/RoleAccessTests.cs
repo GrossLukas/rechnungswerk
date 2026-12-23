@@ -145,7 +145,7 @@ public sealed class RoleAccessTests(RechnungsWerkAppFactory factory) : IClassFix
             Phone = "+49 40 1234567", Email = "post@mueller.example", Iban = "DE02120300000000202051", InvoiceNumberPrefix = "Müller {Jahr}/",
         }, new Actor(Admin, UserRole.Admin), ct));
         var customer = InvoiceScenario.Succeed(await scope.ServiceProvider.GetRequiredService<CustomerService>().SaveAsync(null,
-            new CustomerForm { Name = "Holzbau OHG", Street = "Sägeweg 12", PostalCode = "79098", City = "Freiburg", Email = "post@holzbau.example" }, actor, ct));
+            new CustomerForm { Name = "Holzbau OHG", Street = "Sägeweg 12", PostalCode = "79098", City = "Freiburg", Email = "post@holzbau.example" }, null, actor, ct));
         var form = invoices.NewForm((await companies.GetAsync(ct))!);
         (form.CustomerId, form.Lines) = (customer, [new InvoiceLineForm { Name = "Montage", UnitPrice = 100m }]);
         var id = InvoiceScenario.Succeed(await invoices.SaveAsync(form, actor, ct));
@@ -156,7 +156,7 @@ public sealed class RoleAccessTests(RechnungsWerkAppFactory factory) : IClassFix
             Assert.Equal(HttpStatusCode.NotFound, none.StatusCode);
         }
 
-        InvoiceScenario.Succeed(await issuer.IssueAsync(id, RechnungsWerk.Core.EInvoice.EInvoiceFormat.XRechnungUbl, actor, ct));
+        InvoiceScenario.Succeed(await issuer.IssueAsync(id, (await invoices.DocumentAsync(id, ct))!, RechnungsWerk.Core.EInvoice.EInvoiceFormat.XRechnungUbl, actor, ct));
         using var file = await client.GetAsync($"/rechnungen/{id}/datei", ct);
         using var view = await client.GetAsync($"/rechnungen/{id}/ansicht.pdf", ct);
 

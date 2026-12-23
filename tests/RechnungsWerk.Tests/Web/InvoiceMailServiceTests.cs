@@ -6,6 +6,7 @@ using RechnungsWerk.Core.EInvoice;
 using RechnungsWerk.Core.Mail;
 using RechnungsWerk.Tests.Archive;
 using RechnungsWerk.Web.Data;
+using RechnungsWerk.Web.Infrastructure;
 using RechnungsWerk.Web.Services;
 
 namespace RechnungsWerk.Tests.Web;
@@ -18,9 +19,9 @@ public sealed class InvoiceMailServiceTests
         var ct = TestContext.Current.CancellationToken;
         await using var smtp = new FakeSmtpServer();
         using var database = new ArchiveTestHost(new DateTimeOffset(2026, 11, 3, 9, 0, 0, TimeSpan.Zero));
-        var (service, invoiceId) = await ArrangeAsync(database, smtp.Port, ct);
+        var (_, invoiceId) = await ArrangeAsync(database, smtp.Port, ct);
 
-        var result = await service.SendInvoiceAsync(invoiceId, EInvoiceFormat.XRechnungUbl, "einkauf@musterhausen.example", null, ArchiveTestHost.Accountant, ct);
+        var result = await SendAsync(database, invoiceId, EInvoiceFormat.XRechnungUbl);
 
         Assert.True(result.Succeeded, string.Join(", ", result.Errors));
         var message = Assert.Single(smtp.Messages);
@@ -53,10 +54,10 @@ public sealed class InvoiceMailServiceTests
         Assert.True((await database.Get<SmtpSettingsService>().SaveAsync(form, ArchiveTestHost.Admin, ct)).Succeeded);
 
         database.Microsoft365.SendAnswer = (System.Net.HttpStatusCode.Forbidden, """{"error":{"code":"ErrorAccessDenied","message":"Access is denied."}}""");
-        var refused = await service.SendInvoiceAsync(invoiceId, EInvoiceFormat.ZugferdPdf, "einkauf@musterhausen.example", null, ArchiveTestHost.Accountant, ct);
+        var refused = await SendAsync(database, invoiceId, EInvoiceFormat.ZugferdPdf);
         Assert.Contains("„Mail.Send“", Assert.Single(refused.GeneralErrors));
         database.Microsoft365.SendAnswer = (System.Net.HttpStatusCode.Accepted, "");
-        var sent = await service.SendInvoiceAsync(invoiceId, EInvoiceFormat.ZugferdPdf, "einkauf@musterhausen.example", null, ArchiveTestHost.Accountant, ct);
+        var sent = await SendAsync(database, invoiceId, EInvoiceFormat.ZugferdPdf);
 
         Assert.True(sent.Succeeded, string.Join(", ", sent.Errors));
         var mail = database.Microsoft365.Requests[^1];
@@ -76,9 +77,9 @@ public sealed class InvoiceMailServiceTests
         var ct = TestContext.Current.CancellationToken;
         await using var smtp = new FakeSmtpServer();
         using var database = new ArchiveTestHost(new DateTimeOffset(2026, 11, 3, 9, 0, 0, TimeSpan.Zero));
-        var (service, invoiceId) = await ArrangeAsync(database, smtp.Port, ct);
+        var (_, invoiceId) = await ArrangeAsync(database, smtp.Port, ct);
 
-        var result = await service.SendInvoiceAsync(invoiceId, EInvoiceFormat.ZugferdPdf, "einkauf@musterhausen.example", null, ArchiveTestHost.Accountant, ct);
+        var result = await SendAsync(database, invoiceId, EInvoiceFormat.ZugferdPdf);
 
         Assert.True(result.Succeeded, string.Join(", ", result.Errors));
         Assert.Null(result.Notice);
@@ -98,7 +99,7 @@ public sealed class InvoiceMailServiceTests
 
         // Erneut senden im selben Format: Der Kunde bekommt genau die archivierte Datei, und es entsteht kein zweiter Beleg.
         var archived = (await database.Archive.ReadAsync(document.Id, ct))!.Bytes;
-        var again = await service.SendInvoiceAsync(invoiceId, EInvoiceFormat.ZugferdPdf, "einkauf@musterhausen.example", null, ArchiveTestHost.Accountant, ct);
+        var again = await SendAsync(database, invoiceId, EInvoiceFormat.ZugferdPdf);
         Assert.True(again.Succeeded, string.Join(", ", again.Errors));
         Assert.Equal(1, await db.ArchiveDocuments.CountAsync(ct));
         Assert.Equal(2, smtp.Messages.Count);
@@ -145,8 +146,8 @@ public sealed class InvoiceMailServiceTests
         var form = (await database.Get<SmtpSettingsService>().LoadFormAsync(ct)).Form;
 
         // Geprüft wird vor dem Senden, nicht erst bei der Ablage: Eine Mail lässt sich nicht zurückholen.
-        var reader = await service.SendInvoiceAsync(invoiceId, EInvoiceFormat.XRechnungUbl, "fremd@example.net", null, ArchiveTestHost.Reader, ct);
-        var nobody = await service.SendInvoiceAsync(invoiceId, EInvoiceFormat.XRechnungUbl, "fremd@example.net", null, RechnungsWerk.Web.Infrastructure.Actor.Nobody, ct);
+        var reader = await SendAsync(database, invoiceId, EInvoiceFormat.XRechnungUbl, "fremd@example.net", actor: ArchiveTestHost.Reader);
+        var nobody = await SendAsync(database, invoiceId, EInvoiceFormat.XRechnungUbl, "fremd@example.net", actor: Actor.Nobody);
         // Die Testmail schickt das gespeicherte SMTP-Passwort an den Server aus dem Formular – das darf nur ein Administrator.
         var test = await service.SendTestAsync(form, "fremd@example.net", ArchiveTestHost.Accountant, ct);
 
@@ -170,9 +171,9 @@ public sealed class InvoiceMailServiceTests
         using var database = new ArchiveTestHost(new DateTimeOffset(2026, 11, 3, 9, 0, 0, TimeSpan.Zero));
         // Auf diesem Port lauscht niemand.
         var unusedPort = FakeSmtpServer.FreePort();
-        var (service, invoiceId) = await ArrangeAsync(database, unusedPort, ct);
+        var (_, invoiceId) = await ArrangeAsync(database, unusedPort, ct);
 
-        var result = await service.SendInvoiceAsync(invoiceId, EInvoiceFormat.ZugferdPdf, "einkauf@musterhausen.example", null, ArchiveTestHost.Accountant, ct);
+        var result = await SendAsync(database, invoiceId, EInvoiceFormat.ZugferdPdf);
 
         Assert.False(result.Succeeded);
         Assert.StartsWith("Die Rechnung ist gestellt, die E-Mail ging aber nicht raus.", Assert.Single(result.GeneralErrors));
@@ -191,7 +192,7 @@ public sealed class InvoiceMailServiceTests
         form.Port = smtp.Port;
         await database.Get<SmtpSettingsService>().SaveAsync(form, ArchiveTestHost.Admin, ct);
         // Das Format steht seit dem ersten Versuch fest, gleich was jetzt gewählt ist.
-        var again = await service.SendInvoiceAsync(invoiceId, EInvoiceFormat.XRechnungUbl, "einkauf@musterhausen.example", null, ArchiveTestHost.Accountant, ct);
+        var again = await SendAsync(database, invoiceId, EInvoiceFormat.XRechnungUbl);
 
         Assert.True(again.Succeeded, string.Join(", ", again.Errors));
         Assert.Contains("RE-2026-0001.pdf", Assert.Single(smtp.Messages).Data);
@@ -206,7 +207,7 @@ public sealed class InvoiceMailServiceTests
         var ct = TestContext.Current.CancellationToken;
         using var database = new ArchiveTestHost(new DateTimeOffset(2026, 11, 3, 9, 0, 0, TimeSpan.Zero));
         var (service, invoiceId) = await ArrangeAsync(database, FakeSmtpServer.FreePort(), ct);
-        await service.SendInvoiceAsync(invoiceId, EInvoiceFormat.ZugferdPdf, "einkauf@musterhausen.example", null, ArchiveTestHost.Accountant, ct);
+        await SendAsync(database, invoiceId, EInvoiceFormat.ZugferdPdf);
         Assert.True(await MailFailedAsync());
 
         var reader = await service.SettleFailureAsync(invoiceId, ArchiveTestHost.Reader, ct);
@@ -227,10 +228,9 @@ public sealed class InvoiceMailServiceTests
         var ct = TestContext.Current.CancellationToken;
         await using var smtp = new FakeSmtpServer();
         using var database = new ArchiveTestHost(new DateTimeOffset(2026, 11, 3, 9, 0, 0, TimeSpan.Zero));
-        var (service, invoiceId) = await ArrangeAsync(database, smtp.Port, ct);
+        var (_, invoiceId) = await ArrangeAsync(database, smtp.Port, ct);
 
-        var empty = await service.SendInvoiceAsync(invoiceId, EInvoiceFormat.ZugferdPdf, "einkauf@musterhausen.example", new MailText(" ", "Text"),
-            ArchiveTestHost.Accountant, ct);
+        var empty = await SendAsync(database, invoiceId, EInvoiceFormat.ZugferdPdf, text: new MailText(" ", "Text"));
         Assert.NotNull(empty.ErrorFor(InvoiceMailService.SubjectField));
         await using (var db = database.CreateDb())
         {
@@ -238,8 +238,8 @@ public sealed class InvoiceMailServiceTests
             Assert.False((await db.Invoices.SingleAsync(i => i.Id == invoiceId, ct)).IsLocked);
         }
 
-        var result = await service.SendInvoiceAsync(invoiceId, EInvoiceFormat.ZugferdPdf, "einkauf@musterhausen.example",
-            new MailText("Rechnung wie besprochen", "Hallo Frau Huber, hier die Rechnung."), ArchiveTestHost.Accountant, ct);
+        var result = await SendAsync(database, invoiceId, EInvoiceFormat.ZugferdPdf,
+            text: new MailText("Rechnung wie besprochen", "Hallo Frau Huber, hier die Rechnung."));
 
         Assert.True(result.Succeeded, string.Join(", ", result.Errors));
         var message = Assert.Single(smtp.Messages).Data;
@@ -253,7 +253,7 @@ public sealed class InvoiceMailServiceTests
         var ct = TestContext.Current.CancellationToken;
         await using var smtp = new FakeSmtpServer();
         using var database = new ArchiveTestHost(new DateTimeOffset(2026, 11, 3, 9, 0, 0, TimeSpan.Zero));
-        var (service, invoiceId) = await ArrangeAsync(database, smtp.Port, ct);
+        var (_, invoiceId) = await ArrangeAsync(database, smtp.Port, ct);
         await using (var db = database.CreateDb())
         {
             var stored = await db.Invoices.SingleAsync(i => i.Id == invoiceId, ct);
@@ -261,7 +261,7 @@ public sealed class InvoiceMailServiceTests
             await db.SaveChangesAsync(ct);
         }
 
-        var result = await service.SendInvoiceAsync(invoiceId, EInvoiceFormat.XRechnungUbl, "einkauf@musterhausen.example", null, ArchiveTestHost.Accountant, ct);
+        var result = await SendAsync(database, invoiceId, EInvoiceFormat.XRechnungUbl);
 
         Assert.False(result.Succeeded);
         Assert.Contains("„UK“", Assert.Single(result.GeneralErrors), StringComparison.Ordinal);
@@ -274,7 +274,7 @@ public sealed class InvoiceMailServiceTests
         var ct = TestContext.Current.CancellationToken;
         await using var smtp = new FakeSmtpServer();
         using var database = new ArchiveTestHost(new DateTimeOffset(2026, 11, 3, 9, 0, 0, TimeSpan.Zero));
-        var (service, invoiceId) = await ArrangeAsync(database, smtp.Port, ct);
+        var (_, invoiceId) = await ArrangeAsync(database, smtp.Port, ct);
         await using (var db = database.CreateDb())
         {
             // So steht ein Entwurf da, der als Kleinunternehmer gespeichert wurde, nachdem die Regelung abgeschaltet ist.
@@ -284,7 +284,7 @@ public sealed class InvoiceMailServiceTests
             await db.SaveChangesAsync(ct);
         }
 
-        var result = await service.SendInvoiceAsync(invoiceId, EInvoiceFormat.XRechnungUbl, "einkauf@musterhausen.example", null, ArchiveTestHost.Accountant, ct);
+        var result = await SendAsync(database, invoiceId, EInvoiceFormat.XRechnungUbl);
 
         Assert.False(result.Succeeded);
         Assert.Contains("Befreiungsgrund", Assert.Single(result.GeneralErrors), StringComparison.Ordinal);
@@ -295,12 +295,22 @@ public sealed class InvoiceMailServiceTests
     public async Task Invalid_recipient_is_rejected_before_anything_is_sent()
     {
         using var database = new ArchiveTestHost(new DateTimeOffset(2026, 11, 3, 9, 0, 0, TimeSpan.Zero));
-        var (service, invoiceId) = await ArrangeAsync(database, FakeSmtpServer.FreePort(), TestContext.Current.CancellationToken);
+        var (_, invoiceId) = await ArrangeAsync(database, FakeSmtpServer.FreePort(), TestContext.Current.CancellationToken);
 
-        var result = await service.SendInvoiceAsync(invoiceId, EInvoiceFormat.XRechnungUbl, "keine-adresse", null, ArchiveTestHost.Accountant, TestContext.Current.CancellationToken);
+        var result = await SendAsync(database, invoiceId, EInvoiceFormat.XRechnungUbl, "keine-adresse");
 
         Assert.False(result.Succeeded);
         Assert.Contains("Empfängeradresse", result.Errors[0]);
+    }
+
+    /// <summary>Sendet, was die Seite zeigt: einen Entwurf – oder eine schon gestellte Rechnung noch einmal.</summary>
+    private static async Task<ServiceResult> SendAsync(ArchiveTestHost host, int id, EInvoiceFormat format,
+        string recipient = "einkauf@musterhausen.example", MailText? text = null, Actor? actor = null)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var invoices = host.Get<InvoiceService>();
+        var draft = (await invoices.GetAsync(id, ct))!.IsLocked ? null : await invoices.DocumentAsync(id, ct);
+        return await host.Get<InvoiceMailService>().SendInvoiceAsync(id, draft, format, recipient, text, actor ?? ArchiveTestHost.Accountant, ct);
     }
 
     private static async Task<(InvoiceMailService Service, int InvoiceId)> ArrangeAsync(ArchiveTestHost database, int port, CancellationToken ct)

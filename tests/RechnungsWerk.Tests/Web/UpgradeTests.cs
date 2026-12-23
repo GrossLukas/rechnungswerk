@@ -138,7 +138,7 @@ public sealed class UpgradeTests
         Assert.Null(form.PaymentTerms);
         Assert.Equal(TaxChoice.Full, Assert.Single(form.Lines).Tax);
         InvoiceScenario.Succeed(await invoices.SaveAsync(form, ArchiveTestHost.Accountant, ct));
-        InvoiceScenario.Succeed(await issuer.IssueAsync(2, EInvoiceFormat.XRechnungUbl, ArchiveTestHost.Accountant, ct));
+        InvoiceScenario.Succeed(await issuer.IssueAsync(2, (await invoices.DocumentAsync(2, ct))!, EInvoiceFormat.XRechnungUbl, ArchiveTestHost.Accountant, ct));
         Assert.Equal((InvoiceState.Open, 119m), (await invoices.ListAsync(ct)).Where(r => r.Invoice.Id == 2).Select(r => (r.State, r.OpenAmount)).Single());
     }
 

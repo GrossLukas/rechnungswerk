@@ -24,31 +24,36 @@ public sealed class InvoiceIssueService(
     TimeProvider time,
     ILogger<InvoiceIssueService> logger)
 {
-    private const string ChangedMeanwhile = "Die Rechnung wurde gerade geändert. Sieh sie dir noch einmal an, bevor du sie stellst.";
+    private const string ChangedMeanwhile = "Die Rechnung wurde inzwischen geändert. Sieh sie dir noch einmal an, bevor du sie stellst.";
+    private const string AlreadyIssued = "Diese Rechnung ist schon gestellt.";
     private const string NotStored = "Die Datei ließ sich nicht archivieren. Es ist nichts gestellt; bitte versuche es noch einmal.";
 
     /// <summary>Macht aus dem Entwurf eine gestellte Rechnung. Scheitert ein Schritt, bleibt sie ein Entwurf.</summary>
-    public async Task<ServiceResult> IssueAsync(int invoiceId, EInvoiceFormat format, Actor actor, CancellationToken cancellationToken = default)
+    /// <param name="invoiceId">Die Rechnung.</param>
+    /// <param name="shown">Der Entwurf, wie ihn die Seite zeigt. Weicht der gespeicherte davon ab, wird nichts gestellt: Zurücknehmen
+    /// ließe es sich nicht, und niemand hätte gesehen, was hinausgeht.</param>
+    /// <param name="format">Das Format der Datei.</param>
+    /// <param name="actor">Wer stellt.</param>
+    /// <param name="cancellationToken">Bricht ab, solange noch nichts abgelegt ist.</param>
+    public async Task<ServiceResult> IssueAsync(int invoiceId, InvoiceDocument shown, EInvoiceFormat format, Actor actor,
+        CancellationToken cancellationToken = default)
     {
         if (!actor.CanWrite)
         {
             return ServiceResult.Fail(ArchiveService.NotAllowed);
         }
 
-        InvoiceDocument document;
         await using (var db = await dbFactory.CreateDbContextAsync(cancellationToken))
         {
             var draft = await db.Invoices.AsNoTracking().Include(i => i.Lines).FirstOrDefaultAsync(i => i.Id == invoiceId, cancellationToken);
-            if (await ProblemAsync(db, draft, cancellationToken) is { } problem)
+            if (await RefusalAsync(db, draft, shown, cancellationToken) is { } refusal)
             {
-                return ServiceResult.Fail(problem);
+                return refusal;
             }
-
-            document = await InvoiceService.DocumentAsync(db, draft!, cancellationToken);
         }
 
         // Die amtliche Prüfung kann Sekunden dauern; so lange soll niemand anderes aufs Speichern warten.
-        var prepared = await PrepareAsync(document, format, cancellationToken);
+        var prepared = await PrepareAsync(shown, format, cancellationToken);
         if (prepared.Problem is { } refused)
         {
             return refused;
@@ -61,17 +66,7 @@ public sealed class InvoiceIssueService(
             // Getrennte Abfragen: In einer gemeinsamen käme der Inhalt jedes Anhangs einmal je Position mit.
             var invoice = await db.Invoices.Include(i => i.Lines).Include(i => i.Files).AsSplitQuery()
                 .FirstOrDefaultAsync(i => i.Id == invoiceId, cancellationToken);
-            if (await ProblemAsync(db, invoice, cancellationToken) is { } problem)
-            {
-                return ServiceResult.Fail(problem);
-            }
-
-            if (Fingerprint(await InvoiceService.DocumentAsync(db, invoice!, cancellationToken)) != Fingerprint(document))
-            {
-                return ServiceResult.Fail(ChangedMeanwhile);
-            }
-
-            return await ArchiveAndLockAsync(db, invoice!, format, prepared, actor);
+            return await RefusalAsync(db, invoice, shown, cancellationToken) ?? await ArchiveAndLockAsync(db, invoice!, format, prepared, actor);
         }
         finally
         {
@@ -350,6 +345,23 @@ public sealed class InvoiceIssueService(
         }
     }
 
+    /// <summary>Warum sich dieser Entwurf nicht stellen lässt – auch, weil er nicht mehr der ist, den die Seite zeigt.</summary>
+    private static async Task<ServiceResult?> RefusalAsync(AppDbContext db, Invoice? draft, InvoiceDocument shown, CancellationToken cancellationToken)
+    {
+        if (draft is { IsLocked: true })
+        {
+            return ServiceResult.Fail(AlreadyIssued) with { Outdated = true };
+        }
+
+        if (await ProblemAsync(db, draft, cancellationToken) is { } problem)
+        {
+            return ServiceResult.Fail(problem);
+        }
+
+        return Fingerprint(await InvoiceService.DocumentAsync(db, draft!, cancellationToken)) == Fingerprint(shown) ? null
+            : ServiceResult.Fail(ChangedMeanwhile) with { Outdated = true };
+    }
+
     /// <summary>Was die Rechnung allein nicht verrät: Passt sie noch zu den Rechnungen, auf die sie sich bezieht?</summary>
     private static async Task<string?> ProblemAsync(AppDbContext db, Invoice? invoice, CancellationToken cancellationToken)
     {
@@ -360,7 +372,7 @@ public sealed class InvoiceIssueService(
 
         if (invoice.IsLocked)
         {
-            return "Diese Rechnung ist schon gestellt.";
+            return AlreadyIssued;
         }
 
         return invoice.Kind switch

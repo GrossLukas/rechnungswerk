@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Http;
 using RechnungsWerk.Core.EInvoice;
 using RechnungsWerk.Tests.Archive;
 using RechnungsWerk.Web.Data;
+using RechnungsWerk.Web.Infrastructure;
 using RechnungsWerk.Web.Services;
 
 namespace RechnungsWerk.Tests.Web;
@@ -71,14 +72,15 @@ internal sealed class InvoiceScenario : IDisposable
             VatId = "DE987654321",
         };
         change?.Invoke(form);
-        return Succeed(await Customers.SaveAsync(null, form, ArchiveTestHost.Accountant, Ct));
+        return Succeed(await Customers.SaveAsync(null, form, null, ArchiveTestHost.Accountant, Ct));
     }
 
     public async Task ChangeCustomerAsync(Action<CustomerForm> change)
     {
-        var form = CustomerForm.From((await Customers.GetAsync(CustomerId, Ct))!);
+        var loaded = CustomerForm.From((await Customers.GetAsync(CustomerId, Ct))!);
+        var form = loaded with { };
         change(form);
-        Succeed(await Customers.SaveAsync(CustomerId, form, ArchiveTestHost.Accountant, Ct));
+        Succeed(await Customers.SaveAsync(CustomerId, form, loaded, ArchiveTestHost.Accountant, Ct));
     }
 
     /// <summary>Entwurf über zehn Stunden zu 100 € – 1.000 € netto, 1.190 € brutto.</summary>
@@ -92,7 +94,11 @@ internal sealed class InvoiceScenario : IDisposable
     }
 
     public async Task<int> IssuedAsync(Action<InvoiceForm>? change = null, EInvoiceFormat format = EInvoiceFormat.XRechnungUbl) =>
-        Succeed(await Issuer.IssueAsync(await DraftAsync(change), format, ArchiveTestHost.Accountant, Ct));
+        Succeed(await IssueAsync(await DraftAsync(change), format));
+
+    /// <summary>Stellt den Entwurf, wie ihn die Seite gerade zeigt.</summary>
+    public async Task<ServiceResult> IssueAsync(int id, EInvoiceFormat format, Actor? actor = null) =>
+        await Issuer.IssueAsync(id, (await Invoices.DocumentAsync(id, Ct))!, format, actor ?? ArchiveTestHost.Accountant, Ct);
 
     /// <summary>Gutschrift zu einer Rechnung über so viele Stunden zu 100 €.</summary>
     public async Task<int> CreditDraftAsync(int invoiceId, decimal hours)

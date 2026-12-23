@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using RechnungsWerk.Core.Archive;
 using RechnungsWerk.Core.EInvoice;
 using RechnungsWerk.Core.Formatting;
+using RechnungsWerk.Core.Invoicing;
 using RechnungsWerk.Core.Mail;
 using RechnungsWerk.Web.Data;
 using RechnungsWerk.Web.Infrastructure;
@@ -324,13 +325,15 @@ public sealed class InvoiceMailService(
     /// Archiv. Kommt die Mail nicht durch, bleibt die Rechnung gestellt und lässt sich noch einmal senden.
     /// </summary>
     /// <param name="invoiceId">Die Rechnung.</param>
+    /// <param name="draft">Der Entwurf, wie ihn die Seite zeigt; leer, wenn sie eine gestellte Rechnung zeigt. Hat ihn inzwischen jemand
+    /// anderes gestellt, geht keine zweite Mail hinaus.</param>
     /// <param name="format">Format, in dem ein Entwurf gestellt wird; für eine gestellte Rechnung ohne Bedeutung.</param>
     /// <param name="recipient">Empfängeradresse.</param>
     /// <param name="text">Betreff und Text; ohne Angabe gilt der Vorschlag.</param>
     /// <param name="actor">Wer sendet – entscheidet, ob es erlaubt ist, und steht im Protokoll.</param>
     /// <param name="cancellationToken">Bricht den Versand ab.</param>
-    public async Task<ServiceResult> SendInvoiceAsync(int invoiceId, EInvoiceFormat format, string? recipient, MailText? text, Actor actor,
-        CancellationToken cancellationToken = default)
+    public async Task<ServiceResult> SendInvoiceAsync(int invoiceId, InvoiceDocument? draft, EInvoiceFormat format, string? recipient, MailText? text,
+        Actor actor, CancellationToken cancellationToken = default)
     {
         // Alles, was am Versand scheitern könnte, vor dem Stellen: Das lässt sich nicht zurücknehmen.
         if (!actor.CanWrite)
@@ -376,8 +379,8 @@ public sealed class InvoiceMailService(
             return ServiceResult.Fail(InvoiceService.Gone);
         }
 
-        var wasDraft = !invoice.IsLocked;
-        var ready = wasDraft ? await issuer.IssueAsync(invoiceId, format, actor, cancellationToken) : await issuer.ArchiveLaterAsync(invoiceId, actor, cancellationToken);
+        var ready = draft is null ? await issuer.ArchiveLaterAsync(invoiceId, actor, cancellationToken)
+            : await issuer.IssueAsync(invoiceId, draft, format, actor, cancellationToken);
         if (!ready.Succeeded)
         {
             return ready;
@@ -416,7 +419,7 @@ public sealed class InvoiceMailService(
         // muss der Versandvermerk trotzdem entstehen – sonst ginge dieselbe Rechnung ein zweites Mal raus.
         await RecordAttemptAsync(invoiceId, to, error, actor);
         return error is null ? ServiceResult.Ok(invoiceId) with { Notice = ready.Notice }
-            : ServiceResult.Fail(wasDraft ? $"Die Rechnung ist gestellt, die E-Mail ging aber nicht raus. {error}" : error);
+            : ServiceResult.Fail(draft is null ? error : $"Die Rechnung ist gestellt, die E-Mail ging aber nicht raus. {error}");
     }
 
     /// <summary>Die Mail ging nicht raus, und die Rechnung kommt jetzt anders zum Kunden: Dann ist der Fehler erledigt.</summary>

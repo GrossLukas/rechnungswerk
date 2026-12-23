@@ -40,6 +40,9 @@ Beim Stellen prüft RechnungsWerk die Rechnung noch einmal, legt die fertige Dat
 die Rechnung fest. Ab da gibt es genau eine Datei, und nur sie geht an den Kunden. Ändern oder löschen lässt sie sich
 nicht mehr – ein Fehler wird mit Gutschrift oder Storno berichtigt.
 
+Arbeitet ihr zu mehreren, überschreibt niemand still die Änderung eines anderen: Hat jemand den Entwurf inzwischen
+geändert, siehst du ihn dir vor dem Stellen noch einmal an; ist er schon gestellt, geht keine zweite E-Mail hinaus.
+
 Läuft der Prüfdienst gerade nicht, kannst du die Rechnung trotzdem stellen. RechnungsWerk sagt dir dann, dass sie nicht
 amtlich geprüft ist; am Beleg im Archiv holst du die Prüfung nach.
 

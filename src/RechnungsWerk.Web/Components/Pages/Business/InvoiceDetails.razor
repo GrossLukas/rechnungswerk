@@ -366,6 +366,12 @@ else if (previewError is not null)
             }
             else
             {
+                if (result.Outdated)
+                {
+                    // Erst den neuen Stand ansehen: Im offenen Bereich stünden noch Betrag und Text von vorhin.
+                    open = Panel.None;
+                }
+
                 FocusFirstErrorAfterRender();
             }
         }
@@ -380,8 +386,8 @@ else if (previewError is not null)
         var wasDraft = !Invoice.IsLocked;
         return RunAsync(
             actor => request.ByMail
-                ? Mail.SendInvoiceAsync(Id, request.Format, request.Recipient, request.Text, actor)
-                : Issuer.IssueAsync(Id, request.Format, actor),
+                ? Mail.SendInvoiceAsync(Id, wasDraft ? document : null, request.Format, request.Recipient, request.Text, actor)
+                : Issuer.IssueAsync(Id, document!, request.Format, actor),
             _ =>
             {
                 success = request.ByMail

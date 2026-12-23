@@ -68,6 +68,7 @@ public sealed class InvoiceService(IDbContextFactory<AppDbContext> dbFactory, Ar
 {
     internal const string Gone = "Diese Rechnung gibt es nicht mehr.";
     internal const string Locked = "Diese Rechnung ist gestellt und lässt sich nicht mehr ändern. Storniere sie, oder schreib eine Gutschrift dazu.";
+    internal const string ChangedMeanwhile = "Dieser Entwurf wurde inzwischen geändert. Lade die Seite neu und trage deine Änderung noch einmal ein.";
 
     /// <summary>
     /// Ein Prozess, eine SQLite-Datei: Dieses Tor hält den Nummernkreis ohne Lücken und Doppelvergabe – und sorgt dafür,
@@ -288,6 +289,11 @@ public sealed class InvoiceService(IDbContextFactory<AppDbContext> dbFactory, Ar
             if (existing is { IsLocked: true })
             {
                 return ServiceResult.Fail(Locked);
+            }
+
+            if (existing is not null && existing.UpdatedAt != form.LoadedVersion)
+            {
+                return ServiceResult.Fail(ChangedMeanwhile);
             }
 
             // Ein Storno schreibt das Programm selbst; und aus einer Rechnung wird keine Gutschrift.

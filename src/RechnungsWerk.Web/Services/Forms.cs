@@ -20,6 +20,9 @@ public sealed record ServiceResult(bool Succeeded, IReadOnlyList<FieldError> Pro
     /// <summary>Prüfbericht, wenn die amtliche Prüfung der Grund für das Scheitern ist.</summary>
     public ValidationReport? Report { get; init; }
 
+    /// <summary>Abgelehnt, weil die Seite einen überholten Stand gezeigt hat. Vor dem nächsten Versuch soll man den neuen sehen.</summary>
+    public bool Outdated { get; init; }
+
     public IReadOnlyList<string> Errors => Problems.Select(p => p.Message).ToList();
 
     /// <summary>Meldungen ohne Feldbezug, z. B. „Diese Rechnung gibt es nicht mehr“.</summary>
@@ -143,6 +146,11 @@ public sealed class CompanyForm : IValidatableObject
 
     public EInvoiceFormat DefaultFormat { get; set; } = EInvoiceFormat.ZugferdPdf;
 
+    /// <summary>Der gespeicherte Stand, auf dem dieses Formular beruht; leer bei der Einrichtung.</summary>
+    public DateTime? LoadedVersion { get; private init; }
+
+    private int? loadedInvoiceNumber;
+
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
         if (FormRules.Clean(VatId) is null && FormRules.Clean(TaxNumber) is null)
@@ -201,6 +209,8 @@ public sealed class CompanyForm : IValidatableObject
         NextInvoiceNumber = profile.NextInvoiceNumber,
         DefaultPaymentDays = profile.DefaultPaymentDays,
         DefaultFormat = profile.DefaultFormat,
+        LoadedVersion = profile.UpdatedAt,
+        loadedInvoiceNumber = profile.NextInvoiceNumber,
     };
 
     public void ApplyTo(CompanyProfile profile)
@@ -226,13 +236,19 @@ public sealed class CompanyForm : IValidatableObject
         profile.CreditorId = FormRules.Clean(CreditorId) is { } creditorId ? Core.Invoicing.CreditorId.Normalize(creditorId) : null;
         profile.UsesCashAccounting = UsesCashAccounting;
         profile.InvoiceNumberPrefix = InvoiceNumberPrefix?.Trim() ?? "";
-        profile.NextInvoiceNumber = NextInvoiceNumber;
+        // Jede neue Rechnung zählt weiter. Nur wer die Nummer hier geändert hat, setzt sie neu – sonst drehte ein Fenster,
+        // das schon länger offen ist, den Zähler zurück.
+        if (NextInvoiceNumber != loadedInvoiceNumber)
+        {
+            profile.NextInvoiceNumber = NextInvoiceNumber;
+        }
+
         profile.DefaultPaymentDays = DefaultPaymentDays;
         profile.DefaultFormat = DefaultFormat;
     }
 }
 
-public sealed class CustomerForm : IValidatableObject
+public sealed record CustomerForm : IValidatableObject
 {
     [Display(Name = "Name"), Required(ErrorMessage = FormRules.Required), StringLength(200, ErrorMessage = FormRules.TooLong)]
     public string Name { get; set; } = "";
@@ -355,7 +371,7 @@ public sealed class CustomerForm : IValidatableObject
     }
 }
 
-public sealed class ArticleForm : IValidatableObject
+public sealed record ArticleForm : IValidatableObject
 {
     [Display(Name = "Bezeichnung"), Required(ErrorMessage = FormRules.Required), StringLength(200, ErrorMessage = FormRules.TooLong)]
     public string Name { get; set; } = "";
@@ -483,6 +499,9 @@ public sealed class InvoiceForm
     public const int MaxCashDiscounts = 3;
 
     public int? Id { get; set; }
+
+    /// <summary>Der gespeicherte Stand des Entwurfs, auf dem dieses Formular beruht.</summary>
+    public DateTime? LoadedVersion { get; private init; }
 
     /// <summary>Rechnung, Abschlags- oder Schlussrechnung; bei einer Gutschrift steht sie von Anfang an fest.</summary>
     public InvoiceKind Kind { get; set; } = InvoiceKind.Invoice;
@@ -739,6 +758,7 @@ public sealed class InvoiceForm
     public static InvoiceForm From(Invoice invoice) => new()
     {
         Id = invoice.Id,
+        LoadedVersion = invoice.UpdatedAt,
         Kind = invoice.Kind,
         CorrectedInvoiceId = invoice.CorrectedInvoiceId,
         CustomerId = invoice.CustomerId,

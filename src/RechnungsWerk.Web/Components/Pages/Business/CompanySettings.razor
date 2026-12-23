@@ -80,6 +80,16 @@
             var result = await Companies.SaveAsync(form!, await ActorAsync());
             errors = result.Succeeded ? null : result.Errors;
             saved = result.Succeeded;
+            if (saved)
+            {
+                // Weiter geht es mit dem gespeicherten Stand – das Formular entsteht damit neu, der Fokus bleibt am Knopf.
+                form = CompanyForm.From((await Companies.GetAsync())!);
+                FocusAfterRender(".form > .form-actions .button-primary");
+            }
+            else
+            {
+                FocusFirstErrorAfterRender();
+            }
         }
         finally
         {

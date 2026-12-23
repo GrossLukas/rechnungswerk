@@ -94,6 +94,11 @@ public sealed class CompanyService(IDbContextFactory<AppDbContext> dbFactory, Ar
         }
 
         var profile = await db.CompanyProfiles.FirstOrDefaultAsync(p => p.Id == CompanyProfile.SingletonId, cancellationToken);
+        if (form.LoadedVersion is { } loaded && loaded != profile?.UpdatedAt)
+        {
+            return ServiceResult.Fail("Die Firmendaten wurden inzwischen geändert. Lade die Seite neu und trage deine Änderung noch einmal ein.");
+        }
+
         var before = profile is null ? null : Facts(profile);
         if (profile is null)
         {
@@ -174,7 +179,12 @@ public sealed class CustomerService(IDbContextFactory<AppDbContext> dbFactory, T
         return await db.Customers.AsNoTracking().FirstOrDefaultAsync(c => c.Id == id, cancellationToken);
     }
 
-    public async Task<ServiceResult> SaveAsync(int? id, CustomerForm form, Actor actor, CancellationToken cancellationToken = default)
+    /// <param name="id">Der Kunde; leer legt einen neuen an.</param>
+    /// <param name="form">Die neuen Angaben.</param>
+    /// <param name="loaded">Die Angaben, wie die Seite sie geladen hat. Weichen sie vom gespeicherten Stand ab, wird nichts überschrieben.</param>
+    /// <param name="actor">Wer ändert.</param>
+    /// <param name="cancellationToken">Bricht ab.</param>
+    public async Task<ServiceResult> SaveAsync(int? id, CustomerForm form, CustomerForm? loaded, Actor actor, CancellationToken cancellationToken = default)
     {
         if (!actor.CanWrite)
         {
@@ -198,6 +208,11 @@ public sealed class CustomerService(IDbContextFactory<AppDbContext> dbFactory, T
             if (customer is null)
             {
                 return ServiceResult.Fail("Diesen Kunden gibt es nicht mehr.");
+            }
+
+            if (loaded != CustomerForm.From(customer))
+            {
+                return ServiceResult.Fail("Dieser Kunde wurde inzwischen geändert. Lade die Seite neu und trage deine Änderung noch einmal ein.");
             }
 
             form.ApplyTo(customer);
@@ -277,7 +292,12 @@ public sealed class ArticleService(IDbContextFactory<AppDbContext> dbFactory, Ti
         return await db.Articles.AsNoTracking().FirstOrDefaultAsync(a => a.Id == id, cancellationToken);
     }
 
-    public async Task<ServiceResult> SaveAsync(int? id, ArticleForm form, Actor actor, CancellationToken cancellationToken = default)
+    /// <param name="id">Der Artikel; leer legt einen neuen an.</param>
+    /// <param name="form">Die neuen Angaben.</param>
+    /// <param name="loaded">Die Angaben, wie die Seite sie geladen hat. Weichen sie vom gespeicherten Stand ab, wird nichts überschrieben.</param>
+    /// <param name="actor">Wer ändert.</param>
+    /// <param name="cancellationToken">Bricht ab.</param>
+    public async Task<ServiceResult> SaveAsync(int? id, ArticleForm form, ArticleForm? loaded, Actor actor, CancellationToken cancellationToken = default)
     {
         if (!actor.CanWrite)
         {
@@ -297,6 +317,11 @@ public sealed class ArticleService(IDbContextFactory<AppDbContext> dbFactory, Ti
             if (article is null)
             {
                 return ServiceResult.Fail("Diesen Artikel gibt es nicht mehr.");
+            }
+
+            if (loaded != ArticleForm.From(article))
+            {
+                return ServiceResult.Fail("Dieser Artikel wurde inzwischen geändert. Lade die Seite neu und trage deine Änderung noch einmal ein.");
             }
         }
 
