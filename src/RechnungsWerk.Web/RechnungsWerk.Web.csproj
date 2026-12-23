@@ -5,6 +5,9 @@
     <BlazorDisableThrowNavigationException>true</BlazorDisableThrowNavigationException>
     <InvariantGlobalization>false</InvariantGlobalization>
     <ApplicationIcon>app.ico</ApplicationIcon>
+    <!-- Das Skript der Oberfläche (_framework/blazor.web.js) gehört immer dazu. Von selbst legt das SDK es nur bei, wenn es
+         schon beim Laden der Pakete eine .razor-Datei sieht – im Dockerfile sind die Quellen da noch nicht kopiert. -->
+    <RequiresAspNetWebAssets>true</RequiresAspNetWebAssets>
   </PropertyGroup>
 
   <!-- Windows-Programm (build/package-windows.ps1): Daten im Benutzerprofil, erreichbar nur von diesem Rechner. Ein eigenes
