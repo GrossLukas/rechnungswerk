@@ -15,6 +15,7 @@ public sealed class InvoiceFormTests
         IssueDate = new DateOnly(2026, 12, 22),
         DeliveryDate = new DateOnly(2026, 12, 22),
         DueDate = new DateOnly(2027, 1, 5),
+        PaidAt = new DateOnly(2026, 12, 22),
         Lines = [new InvoiceLineForm { Name = "Montage", UnitPrice = 100m }],
     };
 
@@ -100,6 +101,34 @@ public sealed class InvoiceFormTests
         Assert.Empty(Fields(f => f.Lines[0].Tax = TaxChoice.Exempt, smallBusiness: true));
         // Eine negative Menge ist ein Abzug.
         Assert.Empty(Fields(f => f.Lines.Add(new InvoiceLineForm { Name = "Rückgabe", Quantity = -1m, UnitPrice = 20m })));
+    }
+
+    [Fact]
+    public void An_invoice_that_is_already_paid_says_since_when()
+    {
+        Assert.All(Enum.GetValues<PaymentMethod>().Where(m => m.IsAlreadyPaid()), method =>
+        {
+            Assert.Empty(Fields(f => (f.PaymentMethod, f.PaidAt) = (method, f.IssueDate.AddDays(-9))));
+            Assert.Equal(["PaidAt"], Fields(f => (f.PaymentMethod, f.PaidAt) = (method, null)));
+            Assert.Equal(["PaidAt"], Fields(f => (f.PaymentMethod, f.PaidAt) = (method, f.IssueDate.AddDays(1))));
+        });
+        // Wer noch zahlen muss, den fragt niemand danach.
+        Assert.Empty(Fields(f => f.PaidAt = null));
+        Assert.Empty(Fields(f => (f.Kind, f.PaymentMethod, f.PaidAt) = (InvoiceKind.CreditNote, PaymentMethod.Card, null)));
+    }
+
+    /// <summary>Die Fälligkeit rückt mit, solange sie noch der Vorschlag ist. Wann das Geld kam, ändert ein anderes Rechnungsdatum nicht.</summary>
+    [Fact]
+    public void The_proposed_due_date_follows_the_invoice_date()
+    {
+        var form = Valid();
+
+        form.ChangeIssueDate(Day(23), paymentDays: 14);
+        Assert.Equal((Day(23), new DateOnly(2027, 1, 6), Day(22)), (form.IssueDate, form.DueDate, form.PaidAt));
+
+        form.DueDate = Day(31);
+        form.ChangeIssueDate(Day(24), paymentDays: 14);
+        Assert.Equal((Day(24), Day(31)), (form.IssueDate, form.DueDate));
     }
 
     private static readonly Article Lath = new() { Name = "Dachlatte", UnitPrice = 1.5m, UnitCode = "MTR", VatCategory = VatCategory.Standard, VatRate = 19m };

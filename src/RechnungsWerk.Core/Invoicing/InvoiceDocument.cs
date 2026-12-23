@@ -116,7 +116,7 @@ public sealed record CashDiscount(int Days, decimal Percent);
 /// <summary>Verweis auf eine frühere Rechnung (BG-3), etwa die stornierte.</summary>
 public sealed record InvoiceReference(string Number, DateOnly IssueDate);
 
-/// <summary>Was die Schlussrechnung abzieht: eine gestellte Abschlagsrechnung – oder, mit negativen Beträgen, eine Gutschrift dazu.</summary>
+/// <summary>Was die Schlussrechnung abzieht: eine bezahlte Abschlagsrechnung – oder, mit negativen Beträgen, eine Gutschrift dazu.</summary>
 public sealed record Prepayment(string Number, DateOnly IssueDate, decimal NetAmount, decimal TaxAmount)
 {
     /// <summary>Bei einer Gutschrift: die Abschlagsrechnung, von der sie etwas zurückgibt.</summary>
@@ -141,6 +141,9 @@ public sealed record InvoiceDocument
     public string? PaymentTerms { get; init; }
     public IReadOnlyList<CashDiscount> CashDiscounts { get; init; } = [];
     public PaymentMethod PaymentMethod { get; init; } = PaymentMethod.Transfer;
+
+    /// <summary>Wann der Kunde bezahlt hat, wenn er es schon vor der Rechnung getan hat.</summary>
+    public DateOnly? PaidOn { get; init; }
 
     /// <summary>Käuferreferenz (BT-10), bei Behörden die Leitweg-ID.</summary>
     public string? BuyerReference { get; init; }
@@ -182,6 +185,20 @@ public sealed record InvoiceDocument
 
     /// <summary>Wurde für einen Abschlag Steuer ausgewiesen, steht sie auch bei seinem Abzug (§ 14 Abs. 5 UStG).</summary>
     public bool StatesPrepaidVat => StatesVat || Prepayments.Any(p => p.TaxAmount != 0m);
+
+    /// <summary>
+    /// Wann die Umsatzsteuer entsteht (BT-7), soweit es nicht der Tag der Leistung ist: Bezahlt der Kunde vorher, zählt der Tag
+    /// des Geldeingangs. War das schon vor der Rechnung, muss er daraufstehen (§ 14 Abs. 4 Satz 1 Nr. 6 UStG).
+    /// </summary>
+    public DateOnly? TaxPointDate => PaymentMethod.IsAlreadyPaid() && !Seller.IsSmallBusiness && PaidOn < IssueDate && IsPaidInAdvance ? PaidOn : null;
+
+    // Bei einer Schlussrechnung hat jeder Abschlag seinen eigenen Tag, die Norm lässt aber nur einen zu.
+    private bool IsPaidInAdvance => Kind switch
+    {
+        InvoiceKind.Partial => true,
+        InvoiceKind.Invoice => Lines.All(l => (l.ServicePeriodEnd ?? ServicePeriodEnd ?? DeliveryDate) > PaidOn),
+        _ => false,
+    };
 
     /// <summary>Käuferreferenz, soweit eine eingetragen ist; die Leitweg-ID geht vor.</summary>
     public string? GivenBuyerReference => FirstFilled(Buyer.LeitwegId, BuyerReference);

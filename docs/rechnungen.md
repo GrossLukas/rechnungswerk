@@ -72,14 +72,25 @@ Rechnung im Sinn des Gesetzes ist aber die XML-Datei.
 
 Bei größeren Aufträgen stellst du zwischendurch Abschläge und rechnest am Ende ab:
 
-1. **Abschlag:** Neue Rechnung mit der Art **Abschlagsrechnung**. Das Leistungsdatum kann leer bleiben, solange die
-   Leistung noch aussteht.
+1. **Abschlag:** Neue Rechnung mit der Art **Abschlagsrechnung**. Weißt du schon, wann du leistest, trag es ein – der
+   Monat als Zeitraum reicht. Sonst bleibt das Feld leer, und auf der Rechnung steht „noch nicht vereinbart“.
 2. **Schlussrechnung:** Neue Rechnung mit der Art **Schlussrechnung**. Trag die **ganze** Leistung ein, nicht nur den
-   Rest. RechnungsWerk bietet dir die gestellten Abschläge des Kunden an und zieht die ausgewählten samt ihrer Steuer ab.
+   Rest. RechnungsWerk schlägt die bezahlten Abschläge des Kunden vor und zieht die ausgewählten samt ihrer Steuer ab.
 
-Ist ein Abschlag noch nicht bezahlt, bleibt er daneben offen: Der Kunde zahlt ihn zusätzlich zum Rest. Hast du zu einem
-Abschlag eine Gutschrift gestellt, zieht die Schlussrechnung nur ab, was von ihm übrig ist, und nennt beide Belege.
-Vergisst du die Schlussrechnung, erinnert dich ein Hinweis, sobald du dem Kunden eine gewöhnliche Rechnung schreibst.
+Hat der Kunde schon bezahlt, bevor du den Abschlag schreibst, wähl als Zahlungsart zum Beispiel **Schon überwiesen** und
+trag den Tag ein. Er muss auf der Rechnung stehen, weil mit dem Geldeingang die Umsatzsteuer entsteht.
+
+Die Schlussrechnung darf nur Abschläge abziehen, die bezahlt sind (§ 14 Abs. 5 UStG). Ist einer noch offen, kommt es
+darauf an:
+
+- **Das Geld ist da, nur noch nicht eingetragen:** Wähl den Abschlag aus und trag ein, wann es kam.
+- **Der Kunde soll alles mit der Schlussrechnung zahlen:** Storniere den Abschlag vorher, sonst forderst du das Geld
+  zweimal.
+- **Der Kunde hat nur einen Teil bezahlt:** Schreib über den Rest eine Gutschrift zum Abschlag. Die Schlussrechnung zieht
+  dann ab, was von ihm übrig ist, und nennt beide Belege.
+
+Lässt eine Schlussrechnung einen Abschlag des Kunden aus, siehst du das vor dem Stellen. Vergisst du die Schlussrechnung
+ganz, erinnert dich ein Hinweis, sobald du dem Kunden eine gewöhnliche Rechnung schreibst.
 
 ## Gutschrift und Storno
 
@@ -127,7 +138,8 @@ zweimal hin.
 - **Überweisung** mit Fälligkeit ist voreingestellt.
 - **SEPA-Lastschrift** braucht deine Gläubiger-ID unter **Einstellungen → Firma** und beim Kunden IBAN und
   Mandatsreferenz. Den Einzug selbst machst du in deinem Bankprogramm.
-- **Karte, online bezahlt:** Die Rechnung gilt sofort als bezahlt und fragt nicht nach einer Fälligkeit.
+- **Schon überwiesen, mit Karte oder online bezahlt:** Du trägst ein, wann. Die Rechnung nennt den Tag, gilt sofort als
+  bezahlt und fragt nicht nach einer Fälligkeit.
 
 ### Bar bezahlt?
 

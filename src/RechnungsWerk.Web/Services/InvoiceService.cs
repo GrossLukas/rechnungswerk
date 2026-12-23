@@ -48,7 +48,7 @@ public sealed record RelatedInvoice(int Id, string Number, InvoiceKind Kind, Dat
     public bool AfterCredit { get; init; }
 
     internal static RelatedInvoice From(Invoice invoice) => new(invoice.Id, invoice.Number, invoice.Kind, invoice.IssueDate,
-        InvoiceRow.AmountOf(invoice), invoice.IsLocked, invoice.PaidAt is not null || invoice.PaymentMethod.IsAlreadyPaid());
+        InvoiceRow.AmountOf(invoice), invoice.IsLocked, invoice.IsPaid);
 }
 
 /// <summary>Eine gestellte Abschlagsrechnung und was eine Schlussrechnung für sie abzieht.</summary>
@@ -77,6 +77,7 @@ public sealed class InvoiceService(IDbContextFactory<AppDbContext> dbFactory, Ar
 {
     internal const string Gone = "Diese Rechnung gibt es nicht mehr.";
     internal const string Locked = "Diese Rechnung ist gestellt und lässt sich nicht mehr ändern. Storniere sie, oder schreib eine Gutschrift dazu.";
+    private const string PaidInFuture = "Das Zahlungsdatum liegt in der Zukunft.";
     internal const string ChangedMeanwhile = "Dieser Entwurf wurde inzwischen geändert. Lade die Seite neu und trage deine Änderung noch einmal ein.";
 
     /// <summary>
@@ -157,6 +158,7 @@ public sealed class InvoiceService(IDbContextFactory<AppDbContext> dbFactory, Ar
             IssueDate = today,
             DeliveryDate = today,
             DueDate = today.AddDays(profile.DefaultPaymentDays),
+            PaidAt = today,
             Lines = [new InvoiceLineForm()],
         };
     }
@@ -208,10 +210,11 @@ public sealed class InvoiceService(IDbContextFactory<AppDbContext> dbFactory, Ar
         form.ServicePeriodEnd = null;
         form.Lines.ForEach(l => (l.ServicePeriodStart, l.ServicePeriodEnd) = (null, null));
         form.DueDate = fresh.DueDate;
+        form.PaidAt = fresh.PaidAt;
         if (form is { Kind: InvoiceKind.Final, CustomerId: { } customerId })
         {
-            // Abzuziehen ist, was frei ist: nach einem Storno wieder dieselben Abschläge, sonst wie immer alle offenen.
-            var open = await OpenPartialInvoicesAsync(customerId, null, cancellationToken);
+            // Abzuziehen ist, was bezahlt und frei ist: nach einem Storno wieder dieselben Abschläge, sonst wie immer alle.
+            var open = (await OpenPartialInvoicesAsync(customerId, null, cancellationToken)).Where(p => p.IsPaid).ToList();
             var again = open.Where(p => invoice.Prepayments.Any(d => d.Number == p.Number)).ToList();
             form.PartialInvoiceIds = (again.Count > 0 ? again : open).Select(p => p.Id).ToList();
         }
@@ -254,6 +257,21 @@ public sealed class InvoiceService(IDbContextFactory<AppDbContext> dbFactory, Ar
         await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
         var partials = await OpenPartialInvoicesAsync(db, customerId, forInvoiceId, cancellationToken);
         return partials.Select(p => RelatedInvoice.From(p.Invoice) with { Amount = p.Remaining, AfterCredit = p.Deduction.Count > 1 }).ToList();
+    }
+
+    /// <summary>
+    /// Abschläge des Kunden, die dieser Entwurf einer Schlussrechnung nicht abzieht. Gehört einer davon zum selben Auftrag,
+    /// verlangte sie sein Geld ein zweites Mal, und die Steuer darauf wäre doppelt geschuldet (UStAE 14.8 Abs. 10).
+    /// </summary>
+    public async Task<List<RelatedInvoice>> LeftOutPartialsAsync(Invoice invoice, CancellationToken cancellationToken = default)
+    {
+        if (invoice is not { Kind: InvoiceKind.Final, IsLocked: false, CustomerId: { } customerId })
+        {
+            return [];
+        }
+
+        var deducted = invoice.Prepayments.Select(p => p.Number).ToHashSet();
+        return (await OpenPartialInvoicesAsync(customerId, invoice.Id, cancellationToken)).Where(p => !deducted.Contains(p.Number)).ToList();
     }
 
     /// <summary>Sollte jemand die nächste Nummer prüfen, bevor er eine neue Rechnung schreibt? Siehe <see cref="InvoiceNumbers"/>.</summary>
@@ -332,6 +350,12 @@ public sealed class InvoiceService(IDbContextFactory<AppDbContext> dbFactory, Ar
                 }
             }
 
+            var today = Display.Today(time);
+            if (form.IsPaid && form.PaidAt > today && errors.All(e => e.Field != nameof(InvoiceForm.PaidAt)))
+            {
+                errors.Add(new FieldError(nameof(InvoiceForm.PaidAt), PaidInFuture));
+            }
+
             if (form.Kind == InvoiceKind.Final && form.PartialInvoiceIds.Count > 0 && context.Customer is { } buyer)
             {
                 context.Partials = (await OpenPartialInvoicesAsync(db, buyer.Id, form.Id, cancellationToken))
@@ -340,6 +364,16 @@ public sealed class InvoiceService(IDbContextFactory<AppDbContext> dbFactory, Ar
                 {
                     errors.Add(new FieldError(nameof(InvoiceForm.PartialInvoiceIds),
                         "Eine der Abschlagsrechnungen lässt sich nicht mehr abziehen: Sie ist storniert, ganz gutgeschrieben oder steht schon in einer anderen Schlussrechnung."));
+                }
+
+                // Abzusetzen sind nur vereinnahmte Teilentgelte (§ 14 Abs. 5 Satz 2 UStG).
+                foreach (var partial in context.Partials.Where(p => !p.Invoice.IsPaid))
+                {
+                    var paidAt = form.PartialsPaidAt.GetValueOrDefault(partial.Invoice.Id);
+                    if (paidAt is null || paidAt > today)
+                    {
+                        errors.Add(new FieldError($"{nameof(InvoiceForm.PartialsPaidAt)}[{partial.Invoice.Id}]", paidAt is null ? "Bitte gib ein Datum ein." : PaidInFuture));
+                    }
                 }
             }
 
@@ -372,6 +406,11 @@ public sealed class InvoiceService(IDbContextFactory<AppDbContext> dbFactory, Ar
             if (invoice is { Kind: not InvoiceKind.Cancellation, GrandTotal: < 0m })
             {
                 return ServiceResult.FailAt(nameof(InvoiceForm.Lines), "Der Gesamtbetrag ist negativ. Um Geld zurückzugeben, schreib eine Gutschrift zur ursprünglichen Rechnung.");
+            }
+
+            foreach (var partial in context.Partials.Where(p => !p.Invoice.IsPaid))
+            {
+                (await db.Invoices.FirstAsync(i => i.Id == partial.Invoice.Id, cancellationToken)).PaidAt = form.PartialsPaidAt[partial.Invoice.Id];
             }
 
             await db.SaveChangesAsync(cancellationToken);
@@ -427,7 +466,7 @@ public sealed class InvoiceService(IDbContextFactory<AppDbContext> dbFactory, Ar
 
         if (paidAt > Display.Today(time))
         {
-            return ServiceResult.FailAt(nameof(Invoice.PaidAt), "Das Zahlungsdatum liegt in der Zukunft.");
+            return ServiceResult.FailAt(nameof(Invoice.PaidAt), PaidInFuture);
         }
 
         await Gate.WaitAsync(cancellationToken);
@@ -616,6 +655,7 @@ public sealed class InvoiceService(IDbContextFactory<AppDbContext> dbFactory, Ar
         };
         invoice.DueDate = form.AsksForPayment ? form.DueDate : null;
         invoice.PaymentMethod = form.Kind.IsCorrection() ? PaymentMethod.Transfer : form.PaymentMethod;
+        invoice.PaidAt = form.IsPaid ? form.PaidAt : null;
         invoice.PaymentTerms = FormRules.Clean(form.PaymentTerms);
         invoice.CashDiscounts = form.AsksForPayment ? form.CashDiscounts.OrderBy(d => d.Days).Select(d => new CashDiscount(d.Days, d.Percent)).ToList() : [];
         invoice.BuyerReference = FormRules.Clean(form.BuyerReference);

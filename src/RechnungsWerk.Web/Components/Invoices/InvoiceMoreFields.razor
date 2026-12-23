@@ -8,14 +8,22 @@
     {
         <fieldset class="section">
             <legend>Zahlung</legend>
-            <Field Label="Zahlungsart" For="() => Form.PaymentMethod">
-                <InputSelect @bind-Value="Form.PaymentMethod" @bind-Value:after="OnPaymentChanged.InvokeAsync">
-                    @foreach (var method in Enum.GetValues<PaymentMethod>())
-                    {
-                        <option value="@method">@method.Label()</option>
-                    }
-                </InputSelect>
-            </Field>
+            <div class="field-row">
+                <Field Label="Zahlungsart" For="() => Form.PaymentMethod">
+                    <InputSelect @bind-Value="Form.PaymentMethod" @bind-Value:after="OnPaymentChanged.InvokeAsync">
+                        @foreach (var method in Enum.GetValues<PaymentMethod>())
+                        {
+                            <option value="@method">@method.Label()</option>
+                        }
+                    </InputSelect>
+                </Field>
+                @if (Form.IsPaid)
+                {
+                    <Field Label="Bezahlt am" For="() => Form.PaidAt" Error="@Error(nameof(InvoiceForm.PaidAt))">
+                        <InputDate @bind-Value="Form.PaidAt" ParsingErrorMessage="Bitte gib ein Datum ein." />
+                    </Field>
+                }
+            </div>
             @if (Form.AsksForPayment)
             {
                 @for (var i = 0; i < Form.CashDiscounts.Count; i++)

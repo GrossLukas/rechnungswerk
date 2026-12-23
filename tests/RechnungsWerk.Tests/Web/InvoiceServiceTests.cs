@@ -290,8 +290,36 @@ public sealed class InvoiceServiceTests
 
         var row = await scenario.RowAsync(id);
         Assert.Equal((InvoiceState.Paid, 0m, 1190m), (row.State, row.OpenAmount, row.Amount));
-        Assert.Null(row.Invoice.DueDate);
+        Assert.Equal((null, InvoiceScenario.Today), (row.Invoice.DueDate, row.Invoice.PaidAt));
         InvoiceScenario.Refused(await scenario.Invoices.SetPaidAsync(id, InvoiceScenario.Today, ArchiveTestHost.Accountant, ct));
+    }
+
+    /// <summary>Vorkasse: Das Geld war da, bevor es die Rechnung gab. Bei einem Abschlag gehört der Tag darauf (§ 14 Abs. 4 Satz 1 Nr. 6 UStG).</summary>
+    [Fact]
+    public async Task A_payment_received_before_the_invoice_keeps_its_date()
+    {
+        using var scenario = await InvoiceScenario.CreateAsync();
+        var ct = TestContext.Current.CancellationToken;
+        var received = InvoiceScenario.Today.AddDays(-4);
+        void Prepaid(InvoiceForm form) =>
+            (form.Kind, form.DeliveryDate, form.PaymentMethod, form.PaidAt) = (InvoiceKind.Partial, null, PaymentMethod.TransferReceived, received);
+
+        var id = await scenario.IssuedAsync(Prepaid);
+
+        var row = await scenario.RowAsync(id);
+        Assert.Equal((InvoiceState.Paid, 0m, received), (row.State, row.OpenAmount, row.Invoice.PaidAt));
+        var view = await scenario.FileViewAsync(id);
+        Assert.Equal((received, (decimal?)0m), (view.TaxPointDate, view.Totals.DuePayable));
+
+        // Eine Rechnung lässt sich vordatieren, der Eingang des Geldes nicht.
+        var draft = (await scenario.Invoices.EditFormAsync(await scenario.DraftAsync(Prepaid), ct))!;
+        (draft.IssueDate, draft.PaidAt) = (InvoiceScenario.Today.AddDays(3), InvoiceScenario.Today.AddDays(1));
+        Assert.Equal("Das Zahlungsdatum liegt in der Zukunft.", (await scenario.Invoices.SaveAsync(draft, ArchiveTestHost.Accountant, ct)).ErrorFor(nameof(InvoiceForm.PaidAt)));
+
+        // Doch noch nicht bezahlt: Dann darf die Rechnung das auch nicht behaupten.
+        draft.PaymentMethod = PaymentMethod.Transfer;
+        var changed = InvoiceScenario.Succeed(await scenario.Invoices.SaveAsync(draft, ArchiveTestHost.Accountant, ct));
+        Assert.Null((await scenario.GetAsync(changed)).PaidAt);
     }
 
     private static readonly DateOnly November = new(2026, 11, 30);
@@ -403,7 +431,7 @@ public sealed class InvoiceServiceTests
     {
         using var scenario = await InvoiceScenario.CreateAsync();
         var ct = TestContext.Current.CancellationToken;
-        var partial = await scenario.IssuedAsync(form => form.Kind = InvoiceKind.Partial);
+        var partial = await scenario.PaidPartialAsync();
         var id = await scenario.IssuedAsync(form =>
         {
             (form.Kind, form.PartialInvoiceIds) = (InvoiceKind.Final, [partial]);
@@ -419,6 +447,7 @@ public sealed class InvoiceServiceTests
         var copy = (await scenario.Invoices.CopyFormAsync(id, profile, ct))!;
 
         Assert.Equal((null, new DateOnly(2027, 1, 21), new DateOnly(2027, 2, 4)), (copy.Id, copy.IssueDate, copy.DueDate));
+        Assert.Equal(new DateOnly(2027, 1, 21), copy.PaidAt);
         Assert.Equal((ServiceDateMode.Date, new DateOnly(2027, 1, 21), null), (copy.ServiceMode, copy.DeliveryDate, copy.ServicePeriodStart));
         Assert.Equal(("Danke!", "Sofort fällig.", "Halle 3", 5m), (copy.Note, copy.PaymentTerms, copy.ProjectReference, copy.Lines[0].DiscountPercent));
         Assert.Equal((7, 2.5m), (copy.CashDiscounts[0].Days, copy.CashDiscounts[0].Percent));

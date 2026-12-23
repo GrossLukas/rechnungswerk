@@ -83,6 +83,45 @@ public sealed class InvoicePdfTests
         Assert.DoesNotContain(oneDay, text => text.StartsWith("Leistungsdatum:", StringComparison.Ordinal));
     }
 
+    /// <summary>Ist noch nicht vereinbart, wann geleistet wird, muss das aus der Rechnung hervorgehen (UStAE 14.8 Abs. 4 Satz 5).</summary>
+    [Fact]
+    public void A_partial_invoice_says_that_the_service_date_is_not_agreed_yet()
+    {
+        const string Statement = "Leistungsdatum: noch nicht vereinbart.";
+        var open = TestInvoices.BusinessCases["Abschlag"];
+        var printed = Print(open);
+
+        Assert.Equal("noch nicht vereinbart", printed[printed.IndexOf("Leistungsdatum") + 1]);
+        Assert.Contains(Statement, InvoiceTexts.Statements(open));
+        Assert.All(
+        [
+            open with { DeliveryDate = open.IssueDate.AddDays(30) },
+            open with { ServicePeriodStart = open.IssueDate, ServicePeriodEnd = open.IssueDate.AddDays(30) },
+            // Die Rechnung eines Kleinunternehmers muss die Zeit nicht nennen (§ 34a UStDV) – „nicht vereinbart“ wäre dann geraten.
+            open with { Seller = TestInvoices.Seller(smallBusiness: true) },
+            TestInvoices.BusinessCases["Storno eines Abschlags"],
+            TestInvoices.BusinessCases["Gutschrift zu einem Abschlag"],
+        ], document =>
+        {
+            Assert.DoesNotContain(Statement, InvoiceTexts.Statements(document));
+            Assert.DoesNotContain("noch nicht vereinbart", Print(document));
+        });
+    }
+
+    [Theory]
+    [InlineData("Vorkasse", "Der Betrag von 1.219,56 € wurde am 25.10.2026 überwiesen. Vielen Dank.")]
+    [InlineData("Abschlag, schon überwiesen", "Der Betrag von 1.197,13 € wurde am 29.10.2026 überwiesen. Vielen Dank.")]
+    [InlineData("Kartenzahlung", "Der Betrag von 1.219,56 € wurde mit Karte bezahlt. Vielen Dank.")]
+    // Den Abschlag über 476,00 € hat der Kunde nicht mit der Karte bezahlt.
+    [InlineData("Schlussrechnung, Rest mit Karte bezahlt", "Der Betrag von 743,56 € wurde am 03.11.2026 mit Karte bezahlt. Vielen Dank.")]
+    [InlineData("Schlussrechnung mit Guthaben", "Es bleibt ein Guthaben von 565,44 €. Wir erstatten es oder verrechnen es mit der nächsten Rechnung.")]
+    public void The_invoice_says_what_has_been_paid_and_when(string name, string sentence)
+    {
+        var document = TestInvoices.BusinessCases[name];
+
+        Assert.Contains(sentence, string.Join(' ', Print(document)).Replace('\u00a0', ' '), StringComparison.Ordinal);
+    }
+
     private static List<string> Print(InvoiceDocument document) =>
         PdfText.Of(new InvoicePdfRenderer().Render(document, InvoiceCalculator.Calculate(document)));
 }

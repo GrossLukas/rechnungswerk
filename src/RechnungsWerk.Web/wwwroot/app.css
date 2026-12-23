@@ -751,6 +751,11 @@ input[type="radio"] {
     color: var(--color-text-secondary);
 }
 
+/* Feld zu einem angekreuzten Kästchen: links bündig mit seiner Beschriftung, rechts mit den Feldern darunter. */
+.check-detail > .field {
+    padding-left: calc(18px + var(--space-2));
+}
+
 /* Erklärung unter einem Feld samt Knopf. */
 .field-note {
     margin: var(--space-2) 0 0;

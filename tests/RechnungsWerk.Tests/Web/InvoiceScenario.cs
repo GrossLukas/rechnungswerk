@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using RechnungsWerk.Core.EInvoice;
+using RechnungsWerk.Core.Invoicing;
 using RechnungsWerk.Tests.Archive;
 using RechnungsWerk.Web.Data;
 using RechnungsWerk.Web.Infrastructure;
@@ -94,6 +95,18 @@ internal sealed class InvoiceScenario : IDisposable
 
     public async Task<int> IssuedAsync(Action<InvoiceForm>? change = null, EInvoiceFormat format = EInvoiceFormat.XRechnungUbl) =>
         Succeed(await IssueAsync(await DraftAsync(change), format));
+
+    /// <summary>Gestellte Abschlagsrechnung, die der Kunde heute bezahlt hat; nur eine solche darf eine Schlussrechnung abziehen.</summary>
+    public async Task<int> PaidPartialAsync(Action<InvoiceForm>? change = null)
+    {
+        var id = await IssuedAsync(form =>
+        {
+            form.Kind = InvoiceKind.Partial;
+            change?.Invoke(form);
+        });
+        Succeed(await Invoices.SetPaidAsync(id, Today, ArchiveTestHost.Accountant, Ct));
+        return id;
+    }
 
     /// <summary>Stellt den Entwurf, wie ihn die Seite gerade zeigt.</summary>
     public async Task<ServiceResult> IssueAsync(int id, EInvoiceFormat format, Actor? actor = null) =>

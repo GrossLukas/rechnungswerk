@@ -49,9 +49,9 @@ public static class InvoiceRules
     }
 
     /// <summary>
-    /// Muss auf der Rechnung stehen, wann geleistet wurde? Bei einem Abschlag steht das oft noch aus und gehört dann nicht darauf
-    /// (UStAE 14.8 Abs. 4); Storno und Gutschrift nennen die Rechnung, um die es geht, und müssen es nicht wiederholen (§ 31 Abs. 5
-    /// UStDV). Für Lieferungen in ein anderes EU-Land verlangt die Norm die Angabe immer (BR-IC-11).
+    /// Muss ein Datum auf der Rechnung stehen, an dem geleistet wurde? Bei einem Abschlag ist es oft noch nicht vereinbart; dann
+    /// sagt die Rechnung das (UStAE 14.8 Abs. 4). Storno und Gutschrift nennen die Rechnung, um die es geht, und müssen es nicht
+    /// wiederholen (§ 31 Abs. 5 UStDV). Für Lieferungen in ein anderes EU-Land verlangt die Norm die Angabe immer (BR-IC-11).
     /// </summary>
     public static bool NeedsServiceDate(InvoiceKind kind, IEnumerable<VatCategory> categories) =>
         (kind != InvoiceKind.Partial && !kind.IsCorrection()) || categories.Contains(VatCategory.IntraCommunity);

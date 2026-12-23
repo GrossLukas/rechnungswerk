@@ -273,7 +273,7 @@ public sealed class Invoice
     public decimal NetTotal { get; set; }
     public decimal GrandTotal { get; set; }
 
-    /// <summary>Was der Kunde noch zu zahlen hat: ohne gestellte Abschläge; 0, wenn schon bezahlt ist.</summary>
+    /// <summary>Was der Kunde noch zu zahlen hat: ohne die abgezogenen Abschläge; 0, wenn schon bezahlt ist.</summary>
     public decimal DuePayable { get; set; }
 
     public EInvoiceFormat PreferredFormat { get; set; } = EInvoiceFormat.XRechnungUbl;
@@ -285,7 +285,7 @@ public sealed class Invoice
 
     public EInvoiceFormat? IssuedFormat { get; set; }
 
-    /// <summary>Bezahlt am; gesetzt von der Buchhaltung.</summary>
+    /// <summary>Bezahlt am: vor der Rechnung, wenn die Zahlungsart das sagt, sonst später von der Buchhaltung vermerkt.</summary>
     public DateOnly? PaidAt { get; set; }
 
     /// <summary>Zuletzt per E-Mail versendet; leer, wenn die Rechnung auf anderem Weg zum Kunden kam.</summary>
@@ -308,6 +308,9 @@ public sealed class Invoice
     /// <summary>Darauf wartet eine Zahlung: gestellt, kein Storno und keine Gutschrift, noch etwas offen.</summary>
     public bool ExpectsPayment => IsLocked && !Kind.IsCorrection() && DuePayable > 0m;
 
+    /// <summary>Das Geld ist da – seit Kurzem oder schon vor der Rechnung.</summary>
+    public bool IsPaid => PaidAt is not null || PaymentMethod.IsAlreadyPaid();
+
     /// <summary>Summen für Liste und Suche aus Positionen und Steuerstatus neu berechnen.</summary>
     public void UpdateTotals()
     {
@@ -329,6 +332,7 @@ public sealed class Invoice
         DueDate = DueDate,
         PaymentTerms = PaymentTerms,
         PaymentMethod = PaymentMethod,
+        PaidOn = PaymentMethod.IsAlreadyPaid() ? PaidAt : null,
         CashDiscounts = CashDiscounts,
         BuyerReference = BuyerReference,
         OrderReference = OrderReference,

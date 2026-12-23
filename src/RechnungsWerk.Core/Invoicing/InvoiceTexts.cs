@@ -28,6 +28,18 @@ public static class InvoiceTexts
     public static (string Label, string Value) ServiceDate(DateOnly? start, DateOnly? end) =>
         (start == end ? "Leistungsdatum" : "Leistungszeitraum", GermanFormat.Period(start, end));
 
+    /// <summary>
+    /// Wann die Leistungen der ganzen Rechnung erbracht wurden. Ist das bei einem Abschlag noch nicht vereinbart, muss die
+    /// Rechnung es sagen (UStAE 14.8 Abs. 4 Satz 5).
+    /// </summary>
+    public static (string Label, string Value) ServiceDate(InvoiceDocument document) => IsServiceDateOpen(document)
+        ? ("Leistungsdatum", "noch nicht vereinbart")
+        : ServiceDate(document.ServicePeriodStart ?? document.DeliveryDate, document.ServicePeriodEnd ?? document.DeliveryDate);
+
+    // Kleinunternehmer müssen die Zeit nicht nennen (§ 34a UStDV); fehlt sie bei ihnen, sagt das nichts darüber, was vereinbart ist.
+    private static bool IsServiceDateOpen(InvoiceDocument document) =>
+        document is { Kind: InvoiceKind.Partial, DeliveryDate: null, ServicePeriodStart: null, Seller.IsSmallBusiness: false };
+
     /// <summary>Alle Hinweise der Rechnung (BT-22): zuerst der eigene, dann die, die sich aus den Angaben ergeben.</summary>
     public static IReadOnlyList<string> Notes(InvoiceDocument document) =>
         string.IsNullOrWhiteSpace(document.Note) ? Statements(document) : [document.Note.Trim(), .. Statements(document)];
@@ -39,6 +51,12 @@ public static class InvoiceTexts
         if (Correction(document) is { } correction)
         {
             statements.Add(correction);
+        }
+
+        if (IsServiceDateOpen(document))
+        {
+            var (label, value) = ServiceDate(document);
+            statements.Add($"{label}: {value}.");
         }
 
         // Die Norm kennt für Abschläge nur eine Summe. § 14 Abs. 5 UStG verlangt aber Entgelt und Steuer der Teilbeträge; bis

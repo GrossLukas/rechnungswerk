@@ -6,6 +6,7 @@
 @inject CompanyService Companies
 @inject CustomerService Customers
 @inject ArticleService Articles
+@inject TimeProvider Time
 @inject NavigationManager Navigation
 
 <DocumentTitle Text="@Title" />
@@ -78,17 +79,22 @@
     @if (form.Kind == InvoiceKind.Final)
     {
         <fieldset class="choice choice-stacked">
-            <legend class="field-label">Abschläge abziehen</legend>
+            <legend class="field-label">Bezahlte Abschläge abziehen</legend>
             @foreach (var partial in partials)
             {
-                <label class="check">
-                    <input type="checkbox" checked="@form.PartialInvoiceIds.Contains(partial.Id)" @onchange="e => ChoosePartial(partial.Id, e.Value is true)" />
-                    <span>@partial.Number vom @GermanFormat.Date(partial.IssueDate) · @GermanFormat.Money(partial.Amount)@(partial.AfterCredit ? " nach Gutschrift" : null)@(partial.IsPaid ? null : " · noch nicht bezahlt")</span>
+                var chosen = form.PartialInvoiceIds.Contains(partial.Id);
+                <label class="check" @key="partial.Id">
+                    <input type="checkbox" checked="@chosen" @onchange="e => ChoosePartial(partial, e.Value is true)" />
+                    <span>@partial.Number vom @GermanFormat.Date(partial.IssueDate) · @GermanFormat.Money(partial.Amount)@(partial.AfterCredit ? " nach Gutschrift" : null)@(partial.IsPaid || chosen ? null : " · noch nicht bezahlt")</span>
                 </label>
-            }
-            @if (partials.Any(p => !p.IsPaid && form.PartialInvoiceIds.Contains(p.Id)))
-            {
-                <p class="check-note">Was noch nicht bezahlt ist, bleibt daneben offen: Dein Kunde zahlt es zusätzlich zum Rest.</p>
+                @if (chosen && !partial.IsPaid)
+                {
+                    <div class="field-row check-detail">
+                        <Field TValue="DateOnly?" Label="Bezahlt am" Error="@Error(PaidAtField(partial.Id))">
+                            <input type="date" @bind:get="form.PartialsPaidAt.GetValueOrDefault(partial.Id)" @bind:set="date => ChangePaidAt(partial.Id, date)" />
+                        </Field>
+                    </div>
+                }
             }
             @if (partials.Count == 0)
             {
@@ -307,13 +313,16 @@
         }
 
         await LoadPartialsAsync();
-        form.PartialInvoiceIds = form.Kind == InvoiceKind.Final ? partials.Select(p => p.Id).ToList() : [];
+        ProposePartials();
     }
+
+    private void ProposePartials() =>
+        form.PartialInvoiceIds = form.Kind == InvoiceKind.Final ? partials.Where(p => p.IsPaid).Select(p => p.Id).ToList() : [];
 
     private void ChangeKind(InvoiceKind kind)
     {
         form.Kind = kind;
-        form.PartialInvoiceIds = kind == InvoiceKind.Final ? partials.Select(p => p.Id).ToList() : [];
+        ProposePartials();
         // Bei einem Abschlag steht die Leistung meist noch aus; der Vorschlag „heute“ wäre dann falsch.
         if (kind == InvoiceKind.Partial && form.DeliveryDate == form.IssueDate)
         {
@@ -331,26 +340,29 @@
         result = result?.Without(InvoiceForm.IsServiceDate);
     }
 
-    private void ChoosePartial(int id, bool chosen)
+    private void ChoosePartial(RelatedInvoice partial, bool chosen)
     {
         result = result?.Without(nameof(InvoiceForm.PartialInvoiceIds));
-        form.PartialInvoiceIds.Remove(id);
+        form.PartialInvoiceIds.Remove(partial.Id);
         if (chosen)
         {
-            form.PartialInvoiceIds.Add(id);
+            form.PartialInvoiceIds.Add(partial.Id);
+            ChangePaidAt(partial.Id, Display.Today(Time));
         }
     }
 
-    /// <summary>Die Fälligkeit rückt mit, solange sie noch der Vorschlag aus dem Zahlungsziel ist.</summary>
+    private static string PaidAtField(int partialId) => $"{nameof(InvoiceForm.PartialsPaidAt)}[{partialId}]";
+
+    private void ChangePaidAt(int partialId, DateOnly? date)
+    {
+        result = result?.Without(PaidAtField(partialId));
+        form.PartialsPaidAt[partialId] = date;
+    }
+
     private void ChangeIssueDate(DateOnly date)
     {
-        var days = profile?.DefaultPaymentDays ?? 0;
-        if (form.DueDate == form.IssueDate.AddDays(days))
-        {
-            form.DueDate = date.AddDays(days);
-        }
-
-        form.IssueDate = date;
+        form.ChangeIssueDate(date, profile?.DefaultPaymentDays ?? 0);
+        result = result?.Without(nameof(InvoiceForm.PaidAt));
     }
 
     private async Task SaveAsync(EditContext context)

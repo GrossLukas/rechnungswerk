@@ -126,7 +126,7 @@
         @if (Prepaid != 0m)
         {
             <div><dt>Abschläge</dt><dd>@GermanFormat.Money(-Prepaid)</dd></div>
-            <div class="total-due"><dt>Noch zu zahlen</dt><dd>@GermanFormat.Money(calculation.DuePayable)</dd></div>
+            <div class="total-due"><dt>@(Form.IsPaid ? "Restbetrag" : "Noch zu zahlen")</dt><dd>@GermanFormat.Money(calculation.DuePayable)</dd></div>
         }
     </dl>
 </section>

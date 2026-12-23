@@ -8,7 +8,7 @@ public enum InvoiceKind
     /// <summary>Abschlagsrechnung über einen Teil des Auftrags, bevor er abgeschlossen ist.</summary>
     Partial,
 
-    /// <summary>Schlussrechnung über den ganzen Auftrag; gestellte Abschläge werden abgezogen.</summary>
+    /// <summary>Schlussrechnung über den ganzen Auftrag; bezahlte Abschläge werden abgezogen.</summary>
     Final,
 
     /// <summary>Storno: hebt eine gestellte Rechnung vollständig auf. Alle Mengen sind negativ.</summary>
@@ -61,6 +61,9 @@ public enum PaymentMethod
     Transfer,
     DirectDebit,
 
+    /// <summary>Schon bezahlt: per Überweisung, etwa als Vorkasse.</summary>
+    TransferReceived,
+
     /// <summary>Schon bezahlt: mit Karte.</summary>
     Card,
 
@@ -106,12 +109,13 @@ public static class InvoiceKinds
     {
         PaymentMethod.Transfer => "Überweisung",
         PaymentMethod.DirectDebit => "SEPA-Lastschrift",
+        PaymentMethod.TransferReceived => "Schon überwiesen",
         PaymentMethod.Card => "Schon mit Karte bezahlt",
-        PaymentMethod.Online => "Schon online bezahlt, z. B. mit PayPal",
+        PaymentMethod.Online => "Schon online bezahlt",
         _ => throw new ArgumentOutOfRangeException(nameof(method)),
     };
 
-    public static bool IsAlreadyPaid(this PaymentMethod method) => method is PaymentMethod.Card or PaymentMethod.Online;
+    public static bool IsAlreadyPaid(this PaymentMethod method) => method is PaymentMethod.TransferReceived or PaymentMethod.Card or PaymentMethod.Online;
 }
 
 public static class VatCategories

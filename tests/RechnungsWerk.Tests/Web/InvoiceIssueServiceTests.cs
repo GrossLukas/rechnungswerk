@@ -450,6 +450,7 @@ public sealed class InvoiceIssueServiceTests
         Succeed(await scenario.Invoices.SetPaidAsync(first, new DateOnly(2026, 11, 20), Staff, Ct));
         Assert.Equal([(first, 357m, true), (second, 357m, false)],
             (await scenario.Invoices.OpenPartialInvoicesAsync(scenario.CustomerId, null, Ct)).Select(p => (p.Id, p.Amount, p.IsPaid)));
+        Succeed(await scenario.Invoices.SetPaidAsync(second, Today, Staff, Ct));
 
         void Final(InvoiceForm form)
         {
@@ -484,11 +485,64 @@ public sealed class InvoiceIssueServiceTests
         Assert.Equal([first, second], (await scenario.Invoices.OpenPartialInvoicesAsync(scenario.CustomerId, null, Ct)).Select(p => p.Id));
     }
 
+    /// <summary>
+    /// Abzusetzen sind die vereinnahmten Teilentgelte (§ 14 Abs. 5 Satz 2 UStG). Wer einen Abschlag abzieht, der noch als offen
+    /// gilt, muss deshalb sagen, wann das Geld da war.
+    /// </summary>
+    [Fact]
+    public async Task A_final_invoice_deducts_only_what_has_been_paid()
+    {
+        using var scenario = await CreateAsync();
+        var partial = await scenario.IssuedAsync(form => (form.Kind, form.Lines[0].Quantity) = (InvoiceKind.Partial, 4m));
+        var field = $"{nameof(InvoiceForm.PartialsPaidAt)}[{partial}]";
+        var form = scenario.Invoices.NewForm((await scenario.Companies.GetAsync(Ct))!);
+        (form.CustomerId, form.Kind, form.PartialInvoiceIds) = (scenario.CustomerId, InvoiceKind.Final, [partial]);
+        form.Lines = [new InvoiceLineForm { Name = "Montage", UnitPrice = 1000m }];
+
+        Assert.Equal("Bitte gib ein Datum ein.", (await scenario.Invoices.SaveAsync(form, Staff, Ct)).ErrorFor(field));
+        form.PartialsPaidAt[partial] = Today.AddDays(1);
+        Assert.Equal("Das Zahlungsdatum liegt in der Zukunft.", (await scenario.Invoices.SaveAsync(form, Staff, Ct)).ErrorFor(field));
+        Assert.Equal(InvoiceState.Open, (await scenario.RowAsync(partial)).State);
+
+        form.PartialsPaidAt[partial] = Today.AddDays(-2);
+        var final = Succeed(await scenario.Invoices.SaveAsync(form, Staff, Ct));
+        var paid = await scenario.RowAsync(partial);
+        Assert.Equal((InvoiceState.Paid, Today.AddDays(-2), 0m), (paid.State, paid.Invoice.PaidAt, paid.OpenAmount));
+        Assert.Equal(714m, (await scenario.GetAsync(final)).DuePayable);
+
+        // Die Lastschrift ist geplatzt: Der Abschlag ist wieder offen, abziehen darf ihn die Schlussrechnung dann nicht.
+        Succeed(await scenario.Invoices.SetPaidAsync(partial, null, Staff, Ct));
+        Assert.Equal("Die Abschlagsrechnung RE-2026-0001 ist nicht mehr als bezahlt markiert. Bearbeite die Schlussrechnung: Abziehen darf sie nur, was bezahlt ist.",
+            Refused(await scenario.IssueAsync(final, EInvoiceFormat.XRechnungUbl)));
+        Succeed(await scenario.Invoices.SetPaidAsync(partial, Today, Staff, Ct));
+        Succeed(await scenario.IssueAsync(final, EInvoiceFormat.XRechnungUbl));
+    }
+
+    /// <summary>Was zum selben Auftrag gehört und nicht abgezogen ist, zahlte der Kunde zweimal; ob es dazugehört, weiß nur, wer sie schreibt.</summary>
+    [Fact]
+    public async Task A_final_invoice_names_the_partial_invoices_it_leaves_out()
+    {
+        using var scenario = await CreateAsync();
+        var open = await scenario.IssuedAsync(form => form.Kind = InvoiceKind.Partial);
+        var paid = await scenario.PaidPartialAsync();
+        var deducted = await scenario.PaidPartialAsync(form => form.Lines[0].Quantity = 4m);
+        var final = await scenario.DraftAsync(form => (form.Kind, form.PartialInvoiceIds) = (InvoiceKind.Final, [deducted]));
+        var plain = await scenario.DraftAsync();
+
+        Assert.Equal([(open, false), (paid, true)],
+            (await scenario.Invoices.LeftOutPartialsAsync(await scenario.GetAsync(final), Ct)).Select(p => (p.Id, p.IsPaid)));
+        Assert.Empty(await scenario.Invoices.LeftOutPartialsAsync(await scenario.GetAsync(plain), Ct));
+
+        // Ist sie gestellt, lässt sich daran nichts mehr ändern.
+        Succeed(await scenario.IssueAsync(final, EInvoiceFormat.XRechnungUbl));
+        Assert.Empty(await scenario.Invoices.LeftOutPartialsAsync(await scenario.GetAsync(final), Ct));
+    }
+
     [Fact]
     public async Task A_final_invoice_does_not_deduct_a_partial_invoice_cancelled_meanwhile()
     {
         using var scenario = await CreateAsync();
-        var partial = await scenario.IssuedAsync(form => form.Kind = InvoiceKind.Partial);
+        var partial = await scenario.PaidPartialAsync();
         var final = await scenario.DraftAsync(form => (form.Kind, form.PartialInvoiceIds) = (InvoiceKind.Final, [partial]));
 
         Succeed(await scenario.Issuer.CancelAsync(partial, null, Staff, Ct));
@@ -506,7 +560,7 @@ public sealed class InvoiceIssueServiceTests
     public async Task A_final_invoice_deducts_only_what_credit_notes_left_of_a_partial_invoice()
     {
         using var scenario = await CreateAsync();
-        var partial = await scenario.IssuedAsync(form => (form.Kind, form.Lines[0].Quantity) = (InvoiceKind.Partial, 4m));
+        var partial = await scenario.PaidPartialAsync(form => form.Lines[0].Quantity = 4m);
         var returned = await scenario.IssuedAsync(form => form.Kind = InvoiceKind.Partial);
         await CreditAsync(scenario, partial, 1m);
         await CreditAsync(scenario, returned, 10m);
@@ -538,7 +592,7 @@ public sealed class InvoiceIssueServiceTests
     public async Task A_credit_note_written_meanwhile_must_reach_the_final_invoice()
     {
         using var scenario = await CreateAsync();
-        var partial = await scenario.IssuedAsync(form => (form.Kind, form.Lines[0].Quantity) = (InvoiceKind.Partial, 4m));
+        var partial = await scenario.PaidPartialAsync(form => form.Lines[0].Quantity = 4m);
         var final = await scenario.DraftAsync(form => (form.Kind, form.PartialInvoiceIds) = (InvoiceKind.Final, [partial]));
 
         await CreditAsync(scenario, partial, 1m);
@@ -556,7 +610,7 @@ public sealed class InvoiceIssueServiceTests
     {
         const string Problem = "Die Schlussrechnung RE-2026-0003 zieht diese Abschlagsrechnung ab. Schreib die Gutschrift zur Schlussrechnung.";
         using var scenario = await CreateAsync();
-        var partial = await scenario.IssuedAsync(form => (form.Kind, form.Lines[0].Quantity) = (InvoiceKind.Partial, 4m));
+        var partial = await scenario.PaidPartialAsync(form => form.Lines[0].Quantity = 4m);
         var credit = await scenario.CreditDraftAsync(partial, 1m);
         var final = await scenario.DraftAsync(form => (form.Kind, form.PartialInvoiceIds) = (InvoiceKind.Final, [partial]));
         Assert.Null((await scenario.Invoices.CreditNoteFormAsync(partial, Ct)).Problem);
@@ -575,13 +629,14 @@ public sealed class InvoiceIssueServiceTests
     public async Task A_copied_final_invoice_deducts_what_is_free_again()
     {
         using var scenario = await CreateAsync();
-        static void Partial(InvoiceForm form) => (form.Kind, form.Lines[0].Quantity) = (InvoiceKind.Partial, 4m);
-        var first = await scenario.IssuedAsync(Partial);
+        var first = await scenario.PaidPartialAsync(form => form.Lines[0].Quantity = 4m);
         var final = await scenario.IssuedAsync(form => (form.Kind, form.PartialInvoiceIds) = (InvoiceKind.Final, [first]));
         Assert.Empty(await CopiedAsync());
 
-        // Ein Abschlag für den nächsten Auftrag: Wie in jeder neuen Schlussrechnung ist er vorgemerkt.
-        var next = await scenario.IssuedAsync(Partial);
+        // Ein Abschlag für den nächsten Auftrag: Wie in jeder neuen Schlussrechnung ist er vorgemerkt, sobald er bezahlt ist.
+        var next = await scenario.IssuedAsync(form => (form.Kind, form.Lines[0].Quantity) = (InvoiceKind.Partial, 4m));
+        Assert.Empty(await CopiedAsync());
+        Succeed(await scenario.Invoices.SetPaidAsync(next, Today, Staff, Ct));
         Assert.Equal([next], await CopiedAsync());
 
         // Nach dem Storno zieht die neue Schlussrechnung ab, was auch die alte abgezogen hat – und nur das.

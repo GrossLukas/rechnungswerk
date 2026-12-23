@@ -406,6 +406,11 @@ public sealed class InvoiceIssueService(
                 return $"Die Abschlagsrechnung {number} ist inzwischen storniert. Bearbeite die Schlussrechnung, und nimm den Abzug heraus.";
             }
 
+            if (!partial.IsPaid)
+            {
+                return $"Die Abschlagsrechnung {number} ist nicht mehr als bezahlt markiert. Bearbeite die Schlussrechnung: Abziehen darf sie nur, was bezahlt ist.";
+            }
+
             var others = await InvoiceService.FinalInvoicesAsync(db, number, cancellationToken);
             if (others.FirstOrDefault(i => i.Id != final.Id && i.IsLocked) is { } other)
             {

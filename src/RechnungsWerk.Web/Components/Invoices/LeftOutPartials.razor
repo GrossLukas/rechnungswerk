@@ -1,0 +1,31 @@
+@* Abschläge des Kunden, die eine Schlussrechnung nicht abzieht. Ob sie zum selben Auftrag gehören, weiß nur, wer sie schreibt. *@
+@foreach (var group in Partials.GroupBy(p => p.IsPaid).Select(g => (IsPaid: g.Key, Invoices: g.ToList())))
+{
+    var several = group.Invoices.Count > 1;
+    <Notice Kind="NoticeKind.Warning" Class="no-print">
+        @(several ? "Die Abschlagsrechnungen " : "Die Abschlagsrechnung ")
+        @for (var i = 0; i < group.Invoices.Count; i++)
+        {
+            @(i == 0 ? null : i == group.Invoices.Count - 1 ? " und " : ", ")<a href="@($"rechnungen/{group.Invoices[i].Id}")">@group.Invoices[i].Number</a>
+        }
+        @(" ")@Advice(group.IsPaid, several)
+    </Notice>
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public IReadOnlyList<RelatedInvoice> Partials { get; set; } = [];
+
+    private static string Advice(bool paid, bool several)
+    {
+        var reason = (paid, several) switch
+        {
+            (true, false) => "ist bezahlt, aber nicht abgezogen.",
+            (true, true) => "sind bezahlt, aber nicht abgezogen.",
+            (false, false) => "ist nicht abgezogen, weil sie noch nicht bezahlt ist.",
+            (false, true) => "sind nicht abgezogen, weil sie noch nicht bezahlt sind.",
+        };
+        var whatToDo = paid ? "zieh sie ab" : "trag ihre Zahlung ein oder storniere sie";
+        return $"{reason} Gehört {(several ? "eine davon" : "sie")} zu diesem Auftrag, {whatToDo} – sonst forderst du das Geld zweimal.";
+    }
+}

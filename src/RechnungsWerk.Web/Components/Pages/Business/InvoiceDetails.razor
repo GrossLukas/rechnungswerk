@@ -54,7 +54,7 @@
         {
             <button type="button" class="button button-plain" data-panel="@Panel.Payment" @onclick="() => OpenAsync(Panel.Payment)">Als bezahlt markieren</button>
         }
-        else if (row.State == InvoiceState.Paid && Invoice.PaidAt is not null)
+        else if (row.State == InvoiceState.Paid && Invoice.ExpectsPayment)
         {
             <button type="button" class="button button-plain" @onclick="UndoPaymentAsync" aria-disabled="@(busy ? "true" : null)">Zahlung zurücknehmen</button>
         }
@@ -142,6 +142,8 @@
     </Notice>
 }
 
+<LeftOutPartials Partials="leftOut" />
+
 @switch (open)
 {
     case Panel.Issue:
@@ -223,6 +225,7 @@ else if (previewError is not null)
     private InvoiceView? preview;
     private string? previewError;
     private IReadOnlyList<InvoiceProblem> problems = [];
+    private IReadOnlyList<RelatedInvoice> leftOut = [];
 
     private Panel open;
     private MailText? suggestion;
@@ -304,6 +307,7 @@ else if (previewError is not null)
         links = await Invoices.LinksAsync(invoice);
         row = Invoices.Row(invoice, links);
         problems = invoice.IsLocked ? [] : InvoiceRules.Check(document, invoice.PreferredFormat);
+        leftOut = await Invoices.LeftOutPartialsAsync(invoice);
         await LoadPreviewAsync(document);
     }
 

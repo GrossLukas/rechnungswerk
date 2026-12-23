@@ -574,6 +574,9 @@ public sealed class InvoiceForm
     /// <summary>Bei einer Schlussrechnung: die Abschlagsrechnungen, die abgezogen werden.</summary>
     public List<int> PartialInvoiceIds { get; set; } = [];
 
+    /// <summary>Wann die gewählten Abschläge bezahlt wurden, die noch als offen gelten. Mit dem Speichern gelten sie als bezahlt.</summary>
+    public Dictionary<int, DateOnly?> PartialsPaidAt { get; } = [];
+
     public int? CustomerId { get; set; }
     public DateOnly IssueDate { get; set; }
     public ServiceDateMode ServiceMode { get; set; } = ServiceDateMode.Date;
@@ -582,6 +585,10 @@ public sealed class InvoiceForm
     public DateOnly? ServicePeriodEnd { get; set; }
     public DateOnly? DueDate { get; set; }
     public PaymentMethod PaymentMethod { get; set; } = PaymentMethod.Transfer;
+
+    /// <summary>Wann das Geld da war; zählt nur bei einer Zahlungsart, die „schon bezahlt“ heißt.</summary>
+    public DateOnly? PaidAt { get; set; }
+
     public string? PaymentTerms { get; set; }
     public List<CashDiscountForm> CashDiscounts { get; set; } = [];
     public string? BuyerReference { get; set; }
@@ -787,6 +794,11 @@ public sealed class InvoiceForm
 
     private void ValidatePayment(Action<string, string> add)
     {
+        if (IsPaid && (PaidAt is null || PaidAt > IssueDate))
+        {
+            add(nameof(PaidAt), PaidAt is null ? "Bitte gib ein Datum ein." : "Die Zahlung liegt nach dem Rechnungsdatum.");
+        }
+
         if (!AsksForPayment)
         {
             return;
@@ -851,12 +863,26 @@ public sealed class InvoiceForm
         }
     }
 
+    /// <summary>Die Fälligkeit rückt mit, solange sie noch der Vorschlag aus dem Zahlungsziel ist.</summary>
+    public void ChangeIssueDate(DateOnly date, int paymentDays)
+    {
+        if (DueDate == IssueDate.AddDays(paymentDays))
+        {
+            DueDate = date.AddDays(paymentDays);
+        }
+
+        IssueDate = date;
+    }
+
     /// <summary>Darf offen bleiben, wann geleistet wurde?</summary>
     public bool ServiceDateIsOptional(bool smallBusiness) =>
         !InvoiceRules.NeedsServiceDate(Kind, smallBusiness ? [] : Lines.Select(l => l.Tax.Category()));
 
     /// <summary>Fälligkeit und Skonto gibt es nur, wenn der Kunde noch zahlen muss.</summary>
     public bool AsksForPayment => !Kind.IsCorrection() && !PaymentMethod.IsAlreadyPaid();
+
+    /// <summary>Der Kunde hat schon bezahlt; die Rechnung sagt, wann.</summary>
+    public bool IsPaid => !Kind.IsCorrection() && PaymentMethod.IsAlreadyPaid();
 
     public DeliveryAddress? DeliverTo => HasDeliveryAddress
         ? new DeliveryAddress
@@ -885,6 +911,7 @@ public sealed class InvoiceForm
         ServicePeriodEnd = invoice.ServicePeriodEnd,
         DueDate = invoice.DueDate,
         PaymentMethod = invoice.PaymentMethod,
+        PaidAt = invoice.PaidAt ?? invoice.IssueDate,
         // Bis Version 1.1 stand auch der Vorschlag in der Datenbank; er ist keine eigene Eingabe.
         PaymentTerms = invoice.PaymentTerms == InvoiceTexts.DefaultPaymentTerms(invoice.DueDate) ? null : invoice.PaymentTerms,
         CashDiscounts = invoice.CashDiscounts.Select(d => new CashDiscountForm { Days = d.Days, Percent = Decimals.Normalize(d.Percent) }).ToList(),

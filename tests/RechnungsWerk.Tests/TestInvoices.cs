@@ -172,7 +172,24 @@ internal static class TestInvoices
                 ],
             },
             ["Abschlag"] = plain with { Kind = InvoiceKind.Partial, DeliveryDate = null, Lines = [service with { Name = "1. Abschlag", Quantity = 1m, UnitCode = "LS", UnitPrice = 400m }] },
+            ["Abschlag, schon überwiesen"] = plain with
+            {
+                Kind = InvoiceKind.Partial,
+                DeliveryDate = null,
+                DueDate = null,
+                PaymentMethod = PaymentMethod.TransferReceived,
+                PaidOn = plain.IssueDate.AddDays(-5),
+                Lines = [service, goods with { VatRate = 7m }],
+            },
             ["Schlussrechnung"] = plain with { Kind = InvoiceKind.Final, Prepayments = [partial] },
+            ["Schlussrechnung, Rest mit Karte bezahlt"] = plain with
+            {
+                Kind = InvoiceKind.Final,
+                DueDate = null,
+                PaymentMethod = PaymentMethod.Card,
+                PaidOn = plain.IssueDate,
+                Prepayments = [partial],
+            },
             ["Schlussrechnung mit zwei Abschlägen"] = plain with
             {
                 Kind = InvoiceKind.Final,
@@ -229,6 +246,7 @@ internal static class TestInvoices
             },
             ["Kartenzahlung"] = plain with { PaymentMethod = PaymentMethod.Card, DueDate = null },
             ["Online bezahlt"] = plain with { PaymentMethod = PaymentMethod.Online, DueDate = null },
+            ["Vorkasse"] = plain with { PaymentMethod = PaymentMethod.TransferReceived, PaidOn = plain.IssueDate.AddDays(-9), DueDate = null },
             ["Ohne Bankverbindung"] = plain with { Seller = Seller() with { Iban = null, Bic = null, BankName = null } },
             ["Eingetragene Firma"] = plain with
             {

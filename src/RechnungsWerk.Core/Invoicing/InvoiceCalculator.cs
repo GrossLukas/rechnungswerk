@@ -44,7 +44,7 @@ public sealed record TaxBreakdownEntry(
 /// <param name="NetTotal">Nettobetrag (BT-109).</param>
 /// <param name="TaxTotal">Umsatzsteuer (BT-110).</param>
 /// <param name="GrandTotal">Bruttobetrag (BT-112).</param>
-/// <param name="Prepaid">Gezahlte oder in Rechnung gestellte Abschläge (BT-113).</param>
+/// <param name="Prepaid">Was schon bezahlt ist (BT-113): die abgezogenen Abschläge oder alles.</param>
 /// <param name="DuePayable">Zahlbetrag (BT-115).</param>
 public sealed record InvoiceCalculation(
     IReadOnlyList<CalculatedLine> Lines,
@@ -74,7 +74,7 @@ public static class InvoiceCalculator
     /// <param name="isSmallBusiness">Kleinunternehmer: keine Umsatzsteuer, gleich was an der Position steht.</param>
     /// <param name="exemptionReason">Grund für steuerfreie Positionen.</param>
     /// <param name="discountPercent">Rabatt auf alle Positionen.</param>
-    /// <param name="prepaid">Summe der gestellten Abschlagsrechnungen, brutto.</param>
+    /// <param name="prepaid">Summe der Abschlagsrechnungen, die abgezogen werden, brutto.</param>
     /// <param name="isPaid">Die Rechnung ist schon bezahlt; es bleibt nichts offen.</param>
     public static InvoiceCalculation Calculate(IEnumerable<InvoiceLineItem> items, bool isSmallBusiness, string? exemptionReason,
         decimal discountPercent = 0m, decimal prepaid = 0m, bool isPaid = false)
@@ -106,7 +106,8 @@ public static class InvoiceCalculator
         var netTotal = lineTotal - discountTotal;
         var taxTotal = taxes.Sum(t => t.TaxAmount);
         var grandTotal = netTotal + taxTotal;
-        var settled = isPaid ? grandTotal : prepaid;
+        // Waren die Abschläge höher als die Rechnung, bleibt auch dann ein Guthaben.
+        var settled = isPaid ? Math.Max(grandTotal, prepaid) : prepaid;
         return new InvoiceCalculation(lines, discounts, taxes, lineTotal, discountTotal, netTotal, taxTotal, grandTotal, settled, grandTotal - settled);
     }
 

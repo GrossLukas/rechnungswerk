@@ -136,6 +136,8 @@ public sealed class BusinessCaseTests
     [Theory]
     [InlineData("Kartenzahlung")]
     [InlineData("Online bezahlt")]
+    [InlineData("Vorkasse")]
+    [InlineData("Schlussrechnung, Rest mit Karte bezahlt")]
     public void Paid_invoice_leaves_nothing_to_pay(string name)
     {
         var calculation = InvoiceCalculator.Calculate(TestInvoices.BusinessCases[name]);
@@ -143,6 +145,49 @@ public sealed class BusinessCaseTests
         Assert.Equal(1219.56m, calculation.GrandTotal);
         Assert.Equal(1219.56m, calculation.Prepaid);
         Assert.Equal(0m, calculation.DuePayable);
+    }
+
+    /// <summary>Was die Abschläge zu viel waren, bekommt der Kunde zurück – auch wenn die Schlussrechnung „schon bezahlt“ sagt.</summary>
+    [Fact]
+    public void A_credit_balance_survives_a_payment_method_that_is_already_paid()
+    {
+        var calculation = InvoiceCalculator.Calculate(TestInvoices.BusinessCases["Schlussrechnung mit Guthaben"] with { PaymentMethod = PaymentMethod.Card });
+
+        Assert.Equal((1785m, -565.44m), (calculation.Prepaid, calculation.DuePayable));
+    }
+
+    /// <summary>
+    /// War das Geld schon vor der Rechnung und vor der Leistung da, muss der Tag daraufstehen (§ 14 Abs. 4 Satz 1 Nr. 6 UStG).
+    /// In die E-Rechnung gehört er als BT-7, so die Empfehlung von KoSIT und FeRD vom 25.07.2025.
+    /// </summary>
+    [Theory]
+    [InlineData(EInvoiceFormat.XRechnungUbl)]
+    [InlineData(EInvoiceFormat.XRechnungCii)]
+    [InlineData(EInvoiceFormat.ZugferdPdf)]
+    public void An_invoice_paid_in_advance_states_when(EInvoiceFormat format)
+    {
+        var paid = TestInvoices.BusinessCases["Abschlag, schon überwiesen"];
+        var day = paid.IssueDate.AddDays(-5);
+
+        Assert.Equal(day, TaxPoint(paid));
+        // Am Tag der Rechnung bezahlt: Dann genügt das Rechnungsdatum.
+        Assert.Null(TaxPoint(paid with { PaidOn = paid.IssueDate }));
+        Assert.Null(TaxPoint(paid with { PaymentMethod = PaymentMethod.Transfer }));
+        // Wer keine Umsatzsteuer berechnet, bei dem entsteht sie auch nicht.
+        Assert.Null(TaxPoint(paid with { Seller = TestInvoices.Seller(smallBusiness: true) }));
+
+        // Vorkasse über alles: Erst nach der Leistung bezahlt, zählt wieder der Tag der Leistung.
+        var whole = paid with { Kind = InvoiceKind.Invoice, DeliveryDate = day.AddDays(1) };
+        Assert.Equal(day, TaxPoint(whole));
+        Assert.Null(TaxPoint(whole with { DeliveryDate = day }));
+        Assert.Equal(day, TaxPoint(whole with { DeliveryDate = null, ServicePeriodStart = day.AddDays(-9), ServicePeriodEnd = day.AddDays(9) }));
+        // Teils davor, teils danach geleistet, oder schon Abschläge bezahlt: Dann gibt es nicht den einen Tag.
+        var before = whole.Lines[0] with { ServicePeriodStart = day.AddDays(-9), ServicePeriodEnd = day.AddDays(-9) };
+        var after = whole.Lines[1] with { ServicePeriodStart = day.AddDays(9), ServicePeriodEnd = day.AddDays(9) };
+        Assert.Null(TaxPoint(whole with { DeliveryDate = null, ServicePeriodStart = day.AddDays(-9), ServicePeriodEnd = day.AddDays(9), Lines = [before, after] }));
+        Assert.Null(TaxPoint(TestInvoices.BusinessCases["Schlussrechnung, Rest mit Karte bezahlt"] with { PaidOn = day, DeliveryDate = day.AddDays(1) }));
+
+        DateOnly? TaxPoint(InvoiceDocument document) => reader.Read(writer.Write(document, format)).View.TaxPointDate;
     }
 
     [Theory]

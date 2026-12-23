@@ -72,6 +72,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : Ident
             entity.Property(i => i.IssuedFormat).HasConversion<string>().HasMaxLength(32);
             entity.Ignore(i => i.IsLocked);
             entity.Ignore(i => i.ExpectsPayment);
+            entity.Ignore(i => i.IsPaid);
             MapSnapshot(entity.Property(i => i.Seller), "SellerJson");
             MapSnapshot(entity.Property(i => i.Buyer), "BuyerJson");
             MapSnapshot(entity.Property(i => i.DeliverTo), "DeliverToJson");

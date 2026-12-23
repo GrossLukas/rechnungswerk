@@ -253,7 +253,7 @@ public sealed class InvoicePdfRenderer
                 rows.Add(("vom", GermanFormat.Date(original.IssueDate)));
             }
 
-            rows.Add(InvoiceTexts.ServiceDate(doc.ServicePeriodStart ?? doc.DeliveryDate, doc.ServicePeriodEnd ?? doc.DeliveryDate));
+            rows.Add(InvoiceTexts.ServiceDate(doc));
             rows.Add(("Kundennummer", doc.Buyer.CustomerNumber));
             rows.Add(("Unsere Lieferantennr.", doc.Buyer.SupplierNumber));
             rows.Add(string.IsNullOrWhiteSpace(doc.Buyer.LeitwegId) ? ("Ihre Referenz", doc.BuyerReference) : ("Leitweg-ID", doc.Buyer.LeitwegId));
@@ -485,7 +485,7 @@ public sealed class InvoicePdfRenderer
             _ => $"steuerfrei: {Money(tax.TaxableAmount)}",
         };
 
-        /// <summary>Die Schlussrechnung muss Entgelt und Steuer der gestellten Abschläge nennen (§ 14 Abs. 5 UStG).</summary>
+        /// <summary>Die Schlussrechnung muss Entgelt und Steuer der abgezogenen Abschläge nennen (§ 14 Abs. 5 UStG).</summary>
         private void DrawPrepayments()
         {
             if (doc.Prepayments.Count == 0)
@@ -583,9 +583,8 @@ public sealed class InvoicePdfRenderer
         private string? PaymentRequest() => doc switch
         {
             _ when doc.Kind.IsCorrection() => null,
-            { PaymentMethod: PaymentMethod.Card } => $"Der Betrag von {Money(calc.GrandTotal)} wurde mit Karte bezahlt. Vielen Dank.",
-            { PaymentMethod: PaymentMethod.Online } => $"Der Betrag von {Money(calc.GrandTotal)} wurde über einen Online-Zahlungsdienst bezahlt. Vielen Dank.",
             _ when calc.DuePayable < 0m => $"Es bleibt ein Guthaben von {Money(-calc.DuePayable)}. Wir erstatten es oder verrechnen es mit der nächsten Rechnung.",
+            _ when doc.PaymentMethod.IsAlreadyPaid() => PaymentReceived(),
             _ when calc.DuePayable == 0m => null,
             { PaymentMethod: PaymentMethod.DirectDebit } =>
                 $"Abgebucht wird vom Konto {ShortIban(doc.Buyer.Iban)}. Mandatsreferenz: {doc.Buyer.MandateReference}, Gläubiger-ID: {doc.Seller.CreditorId}.",
@@ -593,6 +592,20 @@ public sealed class InvoicePdfRenderer
                 $"Bitte überweisen Sie {Money(calc.DuePayable)} unter Angabe der Rechnungsnummer {doc.Number}.",
             _ => null,
         };
+
+        /// <summary>Was der Kunde auf diese Rechnung gezahlt hat. Die Abschläge davor kamen auf anderem Weg.</summary>
+        private string? PaymentReceived()
+        {
+            var amount = calc.GrandTotal - doc.Prepayments.Sum(p => p.GrossAmount);
+            var how = doc.PaymentMethod switch
+            {
+                PaymentMethod.TransferReceived => "überwiesen",
+                PaymentMethod.Card => "mit Karte bezahlt",
+                _ => "über einen Online-Zahlungsdienst bezahlt",
+            };
+            var when = doc.PaidOn is { } day ? $"am {GermanFormat.Date(day)} " : "";
+            return amount > 0m ? $"Der Betrag von {Money(amount)} wurde {when}{how}. Vielen Dank." : null;
+        }
 
         /// <summary>Die Rechnung geht durch viele Hände: Vom Konto des Kunden reichen Anfang und Ende.</summary>
         private static string ShortIban(string? iban) =>

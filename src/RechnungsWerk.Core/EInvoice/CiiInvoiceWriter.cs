@@ -136,7 +136,8 @@ internal static class CiiInvoiceWriter
                 payment.CreditorIban is null
                     ? null
                     : Group(Ram + "PayeeSpecifiedCreditorFinancialInstitution", Line(Ram + "BICID", Compact(document.Seller.Bic)))),
-            calculation.Taxes.Select(TaxBreakdown),
+            // Die Norm erlaubt den Tag nur einmal, auch wenn es mehrere Steuersätze gibt.
+            calculation.Taxes.Select((tax, index) => TaxBreakdown(tax, index == 0 ? document.TaxPointDate : null)),
             Period(document.ServicePeriodStart, document.ServicePeriodEnd),
             calculation.Discounts.Select(d => Discount(d.Percent, d.BaseAmount, d.Amount, Tax(Ram + "CategoryTradeTax", d.VatCategory, d.VatRate))),
             Group(Ram + "SpecifiedTradePaymentTerms",
@@ -172,13 +173,15 @@ internal static class CiiInvoiceWriter
                 new XAttribute("filename", attachment.FileName),
                 Convert.ToBase64String(attachment.Content)));
 
-    private static XElement TaxBreakdown(TaxBreakdownEntry tax) => new(Ram + "ApplicableTradeTax",
+    private static XElement TaxBreakdown(TaxBreakdownEntry tax, DateOnly? taxPointDate) => new(Ram + "ApplicableTradeTax",
         new XElement(Ram + "CalculatedAmount", Amount(tax.TaxAmount)),
         new XElement(Ram + "TypeCode", "VAT"),
         Line(Ram + "ExemptionReason", tax.ExemptionReason),
         new XElement(Ram + "BasisAmount", Amount(tax.TaxableAmount)),
         new XElement(Ram + "CategoryCode", tax.CategoryCode),
         Line(Ram + "ExemptionReasonCode", tax.ExemptionCode),
+        taxPointDate is not { } day ? null
+            : new XElement(Ram + "TaxPointDate", new XElement(Udt + "DateString", new XAttribute("format", "102"), Compressed(day))),
         // Hier verlangt die XRechnung den Satz immer (BR-DE-14), auch bei nicht steuerbaren Leistungen.
         new XElement(Ram + "RateApplicablePercent", Amount(tax.Rate)));
 

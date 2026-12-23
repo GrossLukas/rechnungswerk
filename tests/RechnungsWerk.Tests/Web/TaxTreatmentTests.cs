@@ -50,6 +50,7 @@ public sealed class TaxTreatmentTests
         await CancelAsync(await IssueAsync(InvoiceKind.Invoice));
         var partial = await IssueAsync(InvoiceKind.Partial);
         await CreditAsync(partial);
+        Succeed(await scenario.Invoices.SetPaidAsync(partial, Today, Archive.ArchiveTestHost.Accountant, TestContext.Current.CancellationToken));
         await CancelAsync(await IssueAsync(InvoiceKind.Final, partial));
 
         // Ein Prüfdienst, der nicht antwortet, hält das Stellen nicht auf – hier zählt aber nur, was wirklich geprüft ist.
