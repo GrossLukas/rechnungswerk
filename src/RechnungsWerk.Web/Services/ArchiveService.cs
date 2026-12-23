@@ -22,6 +22,9 @@ public sealed record ArchiveUpload(string? FileName, byte[] Content, ArchiveSour
 {
     /// <summary>Ergebnis der amtlichen Prüfung, wenn sie schon vor dem Ablegen stattfand.</summary>
     public ValidationReport? Validation { get; init; }
+
+    /// <summary>Die Richtung eines Belegs, der selbst nichts darüber sagt – ein PDF ohne E-Rechnung, ein Bild.</summary>
+    public ArchiveDirection PlainDirection { get; init; }
 }
 
 public enum ArchiveOutcome
@@ -48,6 +51,9 @@ public sealed record ArchiveResult(ArchiveOutcome Outcome, string FileName, int?
 
     /// <summary>Der Datei fehlt offenbar das Ende (abgebrochene Übertragung). Archiviert ist sie trotzdem – so liegt sie vor.</summary>
     public bool LooksIncomplete { get; init; }
+
+    /// <summary>Schon vorhanden, jetzt aber in der anderen Richtung einsortiert.</summary>
+    public bool Redirected { get; init; }
 }
 
 public enum ArchiveFilter
@@ -244,13 +250,17 @@ public sealed class ArchiveService(
             var existing = await db.ArchiveDocuments.AsNoTracking().FirstOrDefaultAsync(d => d.Sha256 == sha256 && d.DisposedAt == null, cancellationToken);
             if (existing is not null)
             {
-                return await DuplicateAsync(existing, upload, fileName, actor, journal, cancellationToken);
+                return await DuplicateAsync(db, existing, upload, fileName, actor, journal, cancellationToken);
             }
 
             var settings = await ArchiveSettingsService.LoadAsync(db, cancellationToken);
             var company = await db.CompanyProfiles.AsNoTracking().FirstOrDefaultAsync(p => p.Id == CompanyProfile.SingletonId, cancellationToken);
-            var direction = upload.Direction
-                ?? (inspected.Invoice is { } own && IsOwnInvoice(own, company) ? ArchiveDirection.Outgoing : ArchiveDirection.Incoming);
+            var direction = upload.Direction ?? inspected.Invoice switch
+            {
+                null => upload.PlainDirection,
+                { } own when IsOwnInvoice(own, company) => ArchiveDirection.Outgoing,
+                _ => ArchiveDirection.Incoming,
+            };
             var facts = inspected.Invoice is { } view ? InvoiceFacts.FromView(view, direction) : null;
             var today = Display.Today(time);
             var retainUntil = RetentionRules.RetainUntil(today, facts?.InvoiceDate, settings.RetentionYears);
@@ -339,7 +349,7 @@ public sealed class ArchiveService(
         {
             var existing = await db.ArchiveDocuments.AsNoTracking().FirstOrDefaultAsync(d => d.Sha256 == sha256 && d.DisposedAt == null, cancellationToken);
             return existing is null ? null
-                : await DuplicateAsync(existing, upload, ArchiveFileNames.Clean(upload.FileName, existing.Kind), actor, journal, cancellationToken);
+                : await DuplicateAsync(db, existing, upload, ArchiveFileNames.Clean(upload.FileName, existing.Kind), actor, journal, cancellationToken);
         }, cancellationToken);
     }
 
@@ -347,8 +357,8 @@ public sealed class ArchiveService(
     /// Dieselbe Datei liegt schon im Archiv. Fehlt dort aber ihre Datei oder ist sie beschädigt, setzt die gelieferte sie
     /// wieder ein – sie hat nachweislich dieselbe Prüfsumme. So lässt sich ein Beleg aus einer Sicherung heilen.
     /// </summary>
-    private async Task<ArchiveResult> DuplicateAsync(ArchiveDocument existing, ArchiveUpload upload, string fileName, Actor actor, JournalWriter journal,
-        CancellationToken cancellationToken)
+    private async Task<ArchiveResult> DuplicateAsync(AppDbContext db, ArchiveDocument existing, ArchiveUpload upload, string fileName, Actor actor,
+        JournalWriter journal, CancellationToken cancellationToken)
     {
         bool healthy;
         try
@@ -378,7 +388,10 @@ public sealed class ArchiveService(
 
         if (healthy)
         {
-            return new ArchiveResult(ArchiveOutcome.Duplicate, fileName, existing.Id, IsVoided: existing.IsVoided);
+            return new ArchiveResult(ArchiveOutcome.Duplicate, fileName, existing.Id, IsVoided: existing.IsVoided)
+            {
+                Redirected = await RedirectAsync(db, existing.Id, upload, actor, journal, cancellationToken),
+            };
         }
 
         try
@@ -398,7 +411,37 @@ public sealed class ArchiveService(
         var origin = upload.SourceDetail ?? fileName;
         await journal.AppendAsync(actor, ArchiveAction.FileRestored, existing, new { sha256 = existing.Sha256, from = origin }, cancellationToken);
         logger.LogWarning("Datei von Beleg {DocumentId} war nicht mehr in Ordnung und wurde wieder eingesetzt: {Origin}", existing.Id, origin);
-        return new ArchiveResult(ArchiveOutcome.Restored, fileName, existing.Id, IsVoided: existing.IsVoided);
+        return new ArchiveResult(ArchiveOutcome.Restored, fileName, existing.Id, IsVoided: existing.IsVoided)
+        {
+            Redirected = await RedirectAsync(db, existing.Id, upload, actor, journal, cancellationToken),
+        };
+    }
+
+    /// <summary>
+    /// Wer einen Ordner noch einmal mit der anderen Richtung übernimmt, berichtigt damit den ersten Lauf – einzeln wären das
+    /// womöglich Tausende Belege. Was jemand am Beleg selbst umgestellt hat, bleibt.
+    /// </summary>
+    private static async Task<bool> RedirectAsync(AppDbContext db, int id, ArchiveUpload upload, Actor actor, JournalWriter journal,
+        CancellationToken cancellationToken)
+    {
+        if (upload.Source != ArchiveSource.Import)
+        {
+            return false;
+        }
+
+        var document = await db.ArchiveDocuments.FirstAsync(d => d.Id == id, cancellationToken);
+        if (document is not { Source: ArchiveSource.Import, FactsFromFile: false, IsVoided: false } || document.Direction == upload.PlainDirection
+            || await db.ArchiveJournal.AsNoTracking().AnyAsync(e => e.DocumentId == id && e.Action == ArchiveAction.DetailsChanged
+                && e.DataJson!.Contains("\"direction\"") && !e.DataJson.Contains("\"byImport\""), cancellationToken))
+        {
+            return false;
+        }
+
+        var changes = new Dictionary<string, object?[]> { ["direction"] = [document.Direction.ToString(), upload.PlainDirection.ToString()] };
+        document.Direction = upload.PlainDirection;
+        await db.SaveChangesAsync(cancellationToken);
+        await journal.AppendAsync(actor, ArchiveAction.DetailsChanged, document, new { changes, byImport = true }, cancellationToken);
+        return true;
     }
 
     internal const string StrayGone = "Diese Datei gibt es nicht mehr.";

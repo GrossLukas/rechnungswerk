@@ -75,6 +75,20 @@
                         <button type="button" class="button button-plain button-flush" @onclick="() => SaveListAsync(ArchiveImportService.SkippedCsv(preview))">Liste speichern</button>
                     </details>
                 }
+                <div class="field @(directionError is null ? null : "has-error")">
+                    <label>
+                        <span class="field-label">Richtung</span>
+                        <select @bind="directionText" @bind:after="() => directionError = null">
+                            <option value=""></option>
+                            <option value="@ArchiveDirection.Incoming">Eingang – Rechnungen an dich</option>
+                            <option value="@ArchiveDirection.Outgoing">Ausgang – Rechnungen von dir</option>
+                        </select>
+                        @if (directionError is not null)
+                        {
+                            <span class="field-error">@directionError</span>
+                        }
+                    </label>
+                </div>
                 <div class="field @(passwordError is null ? null : "has-error")">
                     <label>
                         <span class="field-label">Dein Passwort</span>
@@ -155,6 +169,8 @@ else
     private IReadOnlyList<string>? errors;
     private string? folder;
     private string? password;
+    private string directionText = "";
+    private string? directionError;
     private string? folderError;
     private string? passwordError;
     private string? announcement;
@@ -198,7 +214,7 @@ else
     {
         folder = e.Value?.ToString();
         // Ein anderer Ordner ist nicht mehr der, der geprüft wurde.
-        (preview, folderError, passwordError, errors) = (null, null, null, null);
+        (preview, directionText, directionError, folderError, passwordError, errors) = (null, "", null, null, null, null);
     }
 
     private async Task ScanAsync()
@@ -208,7 +224,7 @@ else
             return;
         }
 
-        (errors, passwordError, folderError, preview) = (null, null, null, null);
+        (errors, passwordError, directionError, folderError, preview) = (null, null, null, null, null);
         var current = scan = new CancellationTokenSource();
         scanning = true;
         FocusAfterRender(".form .button-plain");
@@ -241,15 +257,21 @@ else
             return;
         }
 
+        // Wer eine angehaltene Übernahme fortsetzt, meint dieselbe Richtung wie beim ersten Mal.
+        if (directionText.Length == 0 && unfinished?.Folder == preview.Folder)
+        {
+            directionText = unfinished.Direction?.ToString() ?? "";
+        }
+
         announcement = $"{ArchiveDisplay.Count(preview.Files, "Datei", "Dateien")} gefunden";
-        FocusAfterRender(".form input[type=password]");
+        FocusAfterRender(".form select");
     }
 
     private void CancelScan() => scan?.Cancel();
 
     private void Reset()
     {
-        (preview, password, passwordError, errors) = (null, null, null, null);
+        (preview, directionText, directionError, password, passwordError, errors) = (null, "", null, null, null, null);
         FocusAfterRender(".form input.mono");
     }
 
@@ -261,10 +283,17 @@ else
             return;
         }
 
+        if (!Enum.TryParse<ArchiveDirection>(directionText, out var direction))
+        {
+            directionError = "Bitte wähle die Richtung.";
+            FocusFirstErrorAfterRender();
+            return;
+        }
+
         starting = true;
         try
         {
-            var result = await Import.StartAsync(folder, password, await ActorAsync());
+            var result = await Import.StartAsync(folder, direction, password, await ActorAsync());
             password = null;
             if (!result.Succeeded)
             {
@@ -280,7 +309,7 @@ else
                 return;
             }
 
-            (preview, folderError, passwordError, errors, unfinished) = (null, null, null, null, null);
+            (preview, directionText, folderError, passwordError, errors, unfinished) = (null, "", null, null, null, null);
             progress = Import.Progress;
             announcement = "Übernahme läuft";
             FocusAfterRender(".batch .button-secondary");
@@ -402,6 +431,7 @@ else
         Add(progress.Archived, "archiviert");
         Add(progress.Restored, "wieder eingesetzt");
         Add(progress.Duplicates, "schon vorhanden");
+        Add(progress.Redirected, "davon umgestellt");
         Add(progress.Rejected, "abgelehnt");
         var counts = parts.Count == 0 ? "Nichts archiviert" : string.Join(" · ", parts);
         return progress.State is ImportState.Stopped or ImportState.Failed ? $"Angehalten nach {progress.Done} von {progress.Total} · {counts}" : counts;

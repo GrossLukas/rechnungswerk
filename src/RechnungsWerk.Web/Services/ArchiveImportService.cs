@@ -76,10 +76,13 @@ public sealed record ImportProgress(ImportState State, string? Folder, int Total
     public static readonly ImportProgress None = new(ImportState.Idle, null, 0, 0, 0, 0, 0, 0, 0, 0, [], [], null);
 
     public bool IsRunning => State == ImportState.Running;
+
+    /// <summary>Wie viele der schon vorhandenen Belege in die andere Richtung umgestellt wurden.</summary>
+    public int Redirected { get; init; }
 }
 
 /// <summary>Eine Übernahme, die nicht zu Ende gelaufen ist – angehalten, abgebrochen oder mit dem Programm beendet.</summary>
-public sealed record UnfinishedImport(string Folder, DateTime At);
+public sealed record UnfinishedImport(string Folder, DateTime At, ArchiveDirection? Direction);
 
 /// <summary>
 /// Übernimmt vorhandene Rechnungen aus einem Ordner samt Unterordnern ins Archiv – für den Anfang, wenn schon ein Bestand
@@ -182,7 +185,9 @@ public sealed class ArchiveImportService(IServiceScopeFactory scopes, DataPaths 
     }
 
     /// <summary>Beginnt die Übernahme im Hintergrund. Das Passwort bestätigt sie: Was im Archiv liegt, bleibt dort.</summary>
-    public async Task<ServiceResult> StartAsync(string? folder, string? password, Actor actor, CancellationToken cancellationToken = default)
+    /// <param name="direction">Gilt für alles, was selbst nichts darüber sagt. Eine E-Rechnung nennt ihren Rechnungssteller.</param>
+    public async Task<ServiceResult> StartAsync(string? folder, ArchiveDirection direction, string? password, Actor actor,
+        CancellationToken cancellationToken = default)
     {
         if (!actor.IsAdmin)
         {
@@ -253,7 +258,7 @@ public sealed class ArchiveImportService(IServiceScopeFactory scopes, DataPaths 
             progress = ImportProgress.None with { State = ImportState.Running, Folder = full, Total = files.Count, Skipped = preview.SkippedCount };
             log = new RunLog(preview.Skipped);
             var (token, run) = (stop.Token, log);
-            job = Task.Run(() => RunAsync(full, files, preview.SkippedCount, run, actor, token), CancellationToken.None);
+            job = Task.Run(() => RunAsync(full, direction, files, preview.SkippedCount, run, actor, token), CancellationToken.None);
         }
 
         return ServiceResult.Ok();
@@ -341,7 +346,7 @@ public sealed class ArchiveImportService(IServiceScopeFactory scopes, DataPaths 
         var last = await LastRunAsync(db, cancellationToken);
         return last?.DataJson is { } data && ArchiveService.ReadText(data, "folder") is { } folder
                 && (last.Action == ArchiveAction.ImportStarted || IsIncomplete(data))
-            ? new UnfinishedImport(folder, last.At)
+            ? new UnfinishedImport(folder, last.At, Enum.TryParse<ArchiveDirection>(ArchiveService.ReadText(data, "direction"), out var direction) ? direction : null)
             : null;
     }
 
@@ -368,7 +373,8 @@ public sealed class ArchiveImportService(IServiceScopeFactory scopes, DataPaths 
         var archived = await db.ArchiveJournal.AsNoTracking().CountAsync(e => e.Sequence > started.Sequence && e.Action == ArchiveAction.DocumentArchived
             && db.ArchiveDocuments.Any(d => d.Id == e.DocumentId && d.Source == ArchiveSource.Import), cancellationToken);
         await ledger.AppendAsync(Actor.System, ArchiveAction.ImportFinished,
-            new { folder = ArchiveService.ReadText(data, "folder"), archived, complete = false }, cancellationToken);
+            new { folder = ArchiveService.ReadText(data, "folder"), direction = ArchiveService.ReadText(data, "direction"), archived, complete = false },
+            cancellationToken);
         logger.LogWarning("Die letzte Übernahme eines Bestands ist nicht zu Ende gelaufen ({Archived} Belege archiviert)", archived);
     }
 
@@ -391,16 +397,17 @@ public sealed class ArchiveImportService(IServiceScopeFactory scopes, DataPaths 
         }
     }
 
-    private async Task RunAsync(string folder, List<string> files, int skipped, RunLog run, Actor actor, CancellationToken cancellationToken)
+    private async Task RunAsync(string folder, ArchiveDirection direction, List<string> files, int skipped, RunLog run, Actor actor,
+        CancellationToken cancellationToken)
     {
-        var (done, archived, duplicates, restored) = (0, 0, 0, 0);
+        var (done, archived, duplicates, redirected, restored) = (0, 0, 0, 0, 0);
         var state = ImportState.Finished;
         string? error = null;
         try
         {
             await using var scope = scopes.CreateAsyncScope();
             await scope.ServiceProvider.GetRequiredService<ArchiveLedger>().AppendAsync(actor, ArchiveAction.ImportStarted,
-                new { folder, files = files.Count, skipped }, CancellationToken.None);
+                new { folder, direction = direction.ToString(), files = files.Count, skipped }, CancellationToken.None);
             var archive = scope.ServiceProvider.GetRequiredService<ArchiveService>();
             var suspect = marker.Load();
             var failures = 0;
@@ -437,8 +444,8 @@ public sealed class ArchiveImportService(IServiceScopeFactory scopes, DataPaths 
                             }
                             else
                             {
-                                var result = await archive.ArchiveAsync(new ArchiveUpload(Path.GetFileName(relative), content, ArchiveSource.Import, relative),
-                                    actor, cancellationToken);
+                                var upload = new ArchiveUpload(Path.GetFileName(relative), content, ArchiveSource.Import, relative) { PlainDirection = direction };
+                                var result = await archive.ArchiveAsync(upload, actor, cancellationToken);
                                 failures = 0;
                                 if (result is { Outcome: ArchiveOutcome.Rejected, Temporary: true, DocumentId: null })
                                 {
@@ -490,8 +497,19 @@ public sealed class ArchiveImportService(IServiceScopeFactory scopes, DataPaths 
             {
                 await using var scope = scopes.CreateAsyncScope();
                 await scope.ServiceProvider.GetRequiredService<ArchiveLedger>().AppendAsync(actor, ArchiveAction.ImportFinished,
-                    new { folder, files = files.Count, archived, duplicates, restored, rejected = run.Rejections.Count, skipped, complete = state == ImportState.Finished },
-                    CancellationToken.None);
+                    new
+                    {
+                        folder,
+                        direction = direction.ToString(),
+                        files = files.Count,
+                        archived,
+                        duplicates,
+                        redirected,
+                        restored,
+                        rejected = run.Rejections.Count,
+                        skipped,
+                        complete = state == ImportState.Finished,
+                    }, CancellationToken.None);
             }
             catch (Exception ex)
             {
@@ -521,6 +539,7 @@ public sealed class ArchiveImportService(IServiceScopeFactory scopes, DataPaths 
 
         void Take(string file, ArchiveResult result)
         {
+            redirected += result.Redirected ? 1 : 0;
             switch (result.Outcome)
             {
                 case ArchiveOutcome.Archived:
@@ -558,7 +577,7 @@ public sealed class ArchiveImportService(IServiceScopeFactory scopes, DataPaths 
             {
                 progress = progress with
                 {
-                    State = current, Done = done, Archived = archived, Duplicates = duplicates, Restored = restored, Error = problem,
+                    State = current, Done = done, Archived = archived, Duplicates = duplicates, Redirected = redirected, Restored = restored, Error = problem,
                     Rejected = run.Rejections.Count, Rejections = First(run.Rejections, progress.Rejections),
                     Remarked = run.Remarks.Count, Remarks = First(run.Remarks, progress.Remarks),
                 };

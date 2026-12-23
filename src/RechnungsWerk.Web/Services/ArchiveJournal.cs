@@ -514,9 +514,11 @@ public static class JournalText
         ArchiveAction.InvoiceSent => Text(data, "recipient") is { } recipient ? $"an {recipient}" : "",
         ArchiveAction.DraftDeleted => Join(Text(data, "number"), Text(data, "partner"),
             data.TryGetProperty("grossAmount", out var gross) && gross.TryGetDecimal(out var amount) ? GermanFormat.Money(amount) : null),
-        ArchiveAction.ImportStarted => Join(Text(data, "folder"), Count(data, "files", "Datei", "Dateien")),
+        ArchiveAction.ImportStarted => Join(Text(data, "folder"), Count(data, "files", "Datei", "Dateien"),
+            Enum.TryParse<ArchiveDirection>(Text(data, "direction"), out var direction) ? direction.Label() : null),
         ArchiveAction.ImportFinished => Join(Text(data, "folder"), Count(data, "archived", "archiviert", "archiviert"),
-            Count(data, "duplicates", "schon vorhanden", "schon vorhanden"), Count(data, "rejected", "abgelehnt", "abgelehnt"),
+            Count(data, "duplicates", "schon vorhanden", "schon vorhanden"), Count(data, "redirected", "umgestellt", "umgestellt"),
+            Count(data, "rejected", "abgelehnt", "abgelehnt"),
             Count(data, "skipped", "übergangen", "übergangen"), Flag(data, "complete") == false ? "nicht zu Ende gelaufen" : null),
         _ => "",
     };

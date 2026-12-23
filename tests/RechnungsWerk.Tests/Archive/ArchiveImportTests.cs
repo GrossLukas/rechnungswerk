@@ -31,7 +31,7 @@ public sealed class ArchiveImportTests
             Assert.Equal(0, await before.ArchiveDocuments.CountAsync(Ct));
         }
 
-        var started = await host.Import.StartAsync(folder, ArchiveTestHost.Password, ArchiveTestHost.Admin, Ct);
+        var started = await host.Import.StartAsync(folder, ArchiveDirection.Incoming, ArchiveTestHost.Password, ArchiveTestHost.Admin, Ct);
         Assert.True(started.Succeeded, string.Join(" ", started.Errors));
         await host.Import.Completion.WaitAsync(Ct);
 
@@ -84,17 +84,62 @@ public sealed class ArchiveImportTests
         Assert.True((await host.Integrity.CheckAsync(ArchiveTestHost.Admin, Ct))!.Ok);
     }
 
+    /// <summary>Wer schon lange Rechnungen schreibt, hat sie als einfaches PDF; ihre Richtung steht nirgends. E-Rechnungen sagen es selbst.</summary>
+    [Fact]
+    public async Task Plain_receipts_get_the_direction_the_administrator_chose()
+    {
+        using var host = new ArchiveTestHost();
+        var folder = CreateStock(host);
+
+        Assert.True((await host.Import.StartAsync(folder, ArchiveDirection.Outgoing, ArchiveTestHost.Password, ArchiveTestHost.Admin, Ct)).Succeeded);
+        await host.Import.Completion.WaitAsync(Ct);
+
+        await using var db = host.CreateDb();
+        var documents = await db.ArchiveDocuments.AsNoTracking().ToListAsync(Ct);
+        Assert.Equal((3, 1), (documents.Count(d => d.Direction == ArchiveDirection.Outgoing), documents.Count(d => d.Direction == ArchiveDirection.Incoming)));
+        Assert.True(documents.Single(d => d.Direction == ArchiveDirection.Incoming).FactsFromFile);
+        Assert.Contains("Ausgang", JournalText.Details(await db.ArchiveJournal.AsNoTracking().SingleAsync(e => e.Action == ArchiveAction.ImportStarted, Ct)));
+    }
+
+    /// <summary>Was übernommen ist, bleibt. Eine falsch gewählte Richtung muss sich trotzdem berichtigen lassen, ohne Tausende Belege einzeln zu öffnen.</summary>
+    [Fact]
+    public async Task Running_it_again_with_the_other_direction_corrects_the_first_run()
+    {
+        using var host = new ArchiveTestHost();
+        var folder = CreateStock(host);
+        Assert.True((await host.Import.StartAsync(folder, ArchiveDirection.Incoming, ArchiveTestHost.Password, ArchiveTestHost.Admin, Ct)).Succeeded);
+        await host.Import.Completion.WaitAsync(Ct);
+        host.Import.Dismiss(ArchiveTestHost.Admin);
+        // Einen Beleg hat schon jemand angesehen und zweimal umgestellt; einer war irrtümlich dabei.
+        var (seen, voided) = (await IdAsync(host, ArchiveFileKind.Png), await IdAsync(host, ArchiveFileKind.Jpeg));
+        await SetDirectionAsync(host, seen, ArchiveDirection.Outgoing);
+        await SetDirectionAsync(host, seen, ArchiveDirection.Incoming);
+        Assert.True((await host.Archive.SetVoidedAsync(voided, true, "Urlaubsfoto", ArchiveTestHost.Accountant, Ct)).Succeeded);
+
+        Assert.True((await host.Import.StartAsync(folder, ArchiveDirection.Outgoing, ArchiveTestHost.Password, ArchiveTestHost.Admin, Ct)).Succeeded);
+        await host.Import.Completion.WaitAsync(Ct);
+
+        Assert.Equal((0, 4, 1), (host.Import.Progress.Archived, host.Import.Progress.Duplicates, host.Import.Progress.Redirected));
+        await using var db = host.CreateDb();
+        var changed = await db.ArchiveDocuments.AsNoTracking().SingleAsync(d => d.Direction == ArchiveDirection.Outgoing, Ct);
+        Assert.Equal("alt.pdf", changed.OriginalFileName);
+        var entry = await db.ArchiveJournal.AsNoTracking().SingleAsync(e => e.DocumentId == changed.Id && e.Action == ArchiveAction.DetailsChanged, Ct);
+        Assert.Contains("Eingang → Ausgang", JournalText.Details(entry));
+        Assert.Contains("1 umgestellt", JournalText.Details(await db.ArchiveJournal.AsNoTracking().OrderByDescending(e => e.Sequence).FirstAsync(Ct)));
+        Assert.True((await host.Integrity.CheckAsync(ArchiveTestHost.Admin, Ct))!.Ok);
+    }
+
     [Fact]
     public async Task Running_it_again_adds_only_what_is_new()
     {
         using var host = new ArchiveTestHost();
         var folder = CreateStock(host);
-        Assert.True((await host.Import.StartAsync(folder, ArchiveTestHost.Password, ArchiveTestHost.Admin, Ct)).Succeeded);
+        Assert.True((await host.Import.StartAsync(folder, ArchiveDirection.Incoming, ArchiveTestHost.Password, ArchiveTestHost.Admin, Ct)).Succeeded);
         await host.Import.Completion.WaitAsync(Ct);
         host.Import.Dismiss(ArchiveTestHost.Admin);
         await File.WriteAllBytesAsync(Path.Combine(folder, "2025", "neu.pdf"), ArchiveSamples.PlainPdf("RE-NEU-1"), Ct);
 
-        Assert.True((await host.Import.StartAsync(folder, ArchiveTestHost.Password, ArchiveTestHost.Admin, Ct)).Succeeded);
+        Assert.True((await host.Import.StartAsync(folder, ArchiveDirection.Incoming, ArchiveTestHost.Password, ArchiveTestHost.Admin, Ct)).Succeeded);
         await host.Import.Completion.WaitAsync(Ct);
 
         var progress = host.Import.Progress;
@@ -110,7 +155,7 @@ public sealed class ArchiveImportTests
         var folder = CreateStock(host);
         await File.WriteAllTextAsync(Path.Combine(folder, "2025", "kein-pdf.pdf"), "nur Text", Ct);
 
-        Assert.True((await host.Import.StartAsync(folder, ArchiveTestHost.Password, ArchiveTestHost.Admin, Ct)).Succeeded);
+        Assert.True((await host.Import.StartAsync(folder, ArchiveDirection.Incoming, ArchiveTestHost.Password, ArchiveTestHost.Admin, Ct)).Succeeded);
         await host.Import.Completion.WaitAsync(Ct);
 
         var progress = host.Import.Progress;
@@ -128,9 +173,9 @@ public sealed class ArchiveImportTests
         var folder = CreateStock(host);
 
         Assert.NotNull((await host.Import.ScanAsync(folder, ArchiveTestHost.Accountant, Ct)).Problem);
-        var asAccountant = await host.Import.StartAsync(folder, ArchiveTestHost.Password, ArchiveTestHost.Accountant, Ct);
-        var withoutPassword = await host.Import.StartAsync(folder, null, ArchiveTestHost.Admin, Ct);
-        var wrongPassword = await host.Import.StartAsync(folder, "falsch", ArchiveTestHost.Admin, Ct);
+        var asAccountant = await host.Import.StartAsync(folder, ArchiveDirection.Incoming, ArchiveTestHost.Password, ArchiveTestHost.Accountant, Ct);
+        var withoutPassword = await host.Import.StartAsync(folder, ArchiveDirection.Incoming, null, ArchiveTestHost.Admin, Ct);
+        var wrongPassword = await host.Import.StartAsync(folder, ArchiveDirection.Incoming, "falsch", ArchiveTestHost.Admin, Ct);
 
         Assert.False(asAccountant.Succeeded);
         Assert.Equal(ArchiveImportService.PasswordNeeded, withoutPassword.ErrorFor("password"));
@@ -158,7 +203,7 @@ public sealed class ArchiveImportTests
         // „Als Pfad kopieren“ im Explorer liefert den Ordner in Anführungszeichen.
         // Ein leerer Ordner lässt sich zählen, aber nicht übernehmen.
         Assert.Equal(0, (await host.Import.ScanAsync($"\"{empty}\"", ArchiveTestHost.Admin, Ct)).Preview!.Files);
-        Assert.Equal(ArchiveImportService.NothingToDo, (await host.Import.StartAsync(empty, ArchiveTestHost.Password, ArchiveTestHost.Admin, Ct)).ErrorFor("folder"));
+        Assert.Equal(ArchiveImportService.NothingToDo, (await host.Import.StartAsync(empty, ArchiveDirection.Incoming, ArchiveTestHost.Password, ArchiveTestHost.Admin, Ct)).ErrorFor("folder"));
     }
 
     [Fact]
@@ -250,7 +295,7 @@ public sealed class ArchiveImportTests
         // An der Stelle, an die genau diese Datei gehört, liegt ein Ordner: Ihr Ablegen scheitert, das der anderen nicht.
         Directory.CreateDirectory(host.Storage.FullPath(ArchiveStorage.RelativePath(2026, ArchiveHash.Sha256Hex(pdf), ArchiveFileKind.Pdf)));
 
-        Assert.True((await host.Import.StartAsync(folder, ArchiveTestHost.Password, ArchiveTestHost.Admin, Ct)).Succeeded);
+        Assert.True((await host.Import.StartAsync(folder, ArchiveDirection.Incoming, ArchiveTestHost.Password, ArchiveTestHost.Admin, Ct)).Succeeded);
         await host.Import.Completion.WaitAsync(Ct);
 
         var progress = host.Import.Progress;
@@ -269,17 +314,18 @@ public sealed class ArchiveImportTests
         }
 
         await File.WriteAllTextAsync(host.Paths.Archive, "kein Ordner", Ct);
-        Assert.True((await host.Import.StartAsync(folder, ArchiveTestHost.Password, ArchiveTestHost.Admin, Ct)).Succeeded);
+        Assert.True((await host.Import.StartAsync(folder, ArchiveDirection.Outgoing, ArchiveTestHost.Password, ArchiveTestHost.Admin, Ct)).Succeeded);
         await host.Import.Completion.WaitAsync(Ct);
 
         var progress = host.Import.Progress;
         Assert.Equal((ImportState.Failed, ArchiveImportService.MaxFailuresInARow, 0), (progress.State, progress.Done, progress.Archived));
         Assert.Equal(ArchiveImportService.ArchiveBlocked, progress.Error);
-        Assert.Equal(folder, (await host.Import.LastUnfinishedAsync(Ct))!.Folder);
+        var unfinished = await host.Import.LastUnfinishedAsync(Ct);
+        Assert.Equal((folder, ArchiveDirection.Outgoing), (unfinished!.Folder, unfinished.Direction));
 
         // Ursache behoben: Der nächste Lauf holt alles nach.
         File.Delete(host.Paths.Archive);
-        Assert.True((await host.Import.StartAsync(folder, ArchiveTestHost.Password, ArchiveTestHost.Admin, Ct)).Succeeded);
+        Assert.True((await host.Import.StartAsync(folder, ArchiveDirection.Incoming, ArchiveTestHost.Password, ArchiveTestHost.Admin, Ct)).Succeeded);
         await host.Import.Completion.WaitAsync(Ct);
         Assert.Equal((ImportState.Finished, 12), (host.Import.Progress.State, host.Import.Progress.Archived));
         Assert.Null(await host.Import.LastUnfinishedAsync(Ct));
@@ -295,7 +341,7 @@ public sealed class ArchiveImportTests
 
         var preview = (await host.Import.ScanAsync(folder, ArchiveTestHost.Admin, Ct)).Preview!;
         Assert.True(preview.MayNotFit);
-        Assert.True((await host.Import.StartAsync(folder, ArchiveTestHost.Password, ArchiveTestHost.Admin, Ct)).Succeeded);
+        Assert.True((await host.Import.StartAsync(folder, ArchiveDirection.Incoming, ArchiveTestHost.Password, ArchiveTestHost.Admin, Ct)).Succeeded);
         await host.Import.Completion.WaitAsync(Ct);
 
         var stopped = host.Import.Progress;
@@ -303,10 +349,10 @@ public sealed class ArchiveImportTests
 
         // Unter der Reserve beginnt gar nichts.
         host.Paths.MeasuredFreeBytes = () => DataPaths.ReserveBytes - 1;
-        Assert.Contains(ArchiveService.DiskFull, (await host.Import.StartAsync(folder, ArchiveTestHost.Password, ArchiveTestHost.Admin, Ct)).GeneralErrors);
+        Assert.Contains(ArchiveService.DiskFull, (await host.Import.StartAsync(folder, ArchiveDirection.Incoming, ArchiveTestHost.Password, ArchiveTestHost.Admin, Ct)).GeneralErrors);
 
         host.Paths.MeasuredFreeBytes = null;
-        Assert.True((await host.Import.StartAsync(folder, ArchiveTestHost.Password, ArchiveTestHost.Admin, Ct)).Succeeded);
+        Assert.True((await host.Import.StartAsync(folder, ArchiveDirection.Incoming, ArchiveTestHost.Password, ArchiveTestHost.Admin, Ct)).Succeeded);
         await host.Import.Completion.WaitAsync(Ct);
         await using var db = host.CreateDb();
         Assert.Equal(4, await db.ArchiveDocuments.CountAsync(Ct));
@@ -326,7 +372,7 @@ public sealed class ArchiveImportTests
         await File.WriteAllBytesAsync(Path.Combine(folder, "c-gut.pdf"), ArchiveSamples.PlainPdf("RE-GUT"), Ct);
         await File.WriteAllTextAsync(Path.Combine(folder, "d-bestellung.xml"), "<Bestellung><Nr>7</Nr></Bestellung>", Ct);
 
-        Assert.True((await host.Import.StartAsync(folder, ArchiveTestHost.Password, ArchiveTestHost.Admin, Ct)).Succeeded);
+        Assert.True((await host.Import.StartAsync(folder, ArchiveDirection.Incoming, ArchiveTestHost.Password, ArchiveTestHost.Admin, Ct)).Succeeded);
         await host.Import.Completion.WaitAsync(Ct);
 
         var progress = host.Import.Progress;
@@ -373,7 +419,7 @@ public sealed class ArchiveImportTests
         await File.WriteAllTextAsync(host.Import.MarkerFile,
             System.Text.Json.JsonSerializer.Serialize(new ReadingInWork(info.FullName, info.Length, info.LastWriteTimeUtc, 2), JournalWriter.Json), Ct);
 
-        Assert.True((await host.Import.StartAsync(folder, ArchiveTestHost.Password, ArchiveTestHost.Admin, Ct)).Succeeded);
+        Assert.True((await host.Import.StartAsync(folder, ArchiveDirection.Incoming, ArchiveTestHost.Password, ArchiveTestHost.Admin, Ct)).Succeeded);
         await host.Import.Completion.WaitAsync(Ct);
 
         var progress = host.Import.Progress;
@@ -392,9 +438,9 @@ public sealed class ArchiveImportTests
             await File.WriteAllBytesAsync(Path.Combine(folder, $"scan-{i:00}.png"), ArchiveSamples.Png((byte)i), Ct);
         }
 
-        Assert.True((await host.Import.StartAsync(folder, ArchiveTestHost.Password, ArchiveTestHost.Admin, Ct)).Succeeded);
+        Assert.True((await host.Import.StartAsync(folder, ArchiveDirection.Incoming, ArchiveTestHost.Password, ArchiveTestHost.Admin, Ct)).Succeeded);
         // Ein zweiter Lauf daneben wird abgelehnt.
-        var second = await host.Import.StartAsync(folder, ArchiveTestHost.Password, ArchiveTestHost.Admin, Ct);
+        var second = await host.Import.StartAsync(folder, ArchiveDirection.Incoming, ArchiveTestHost.Password, ArchiveTestHost.Admin, Ct);
         host.Import.Stop(ArchiveTestHost.Accountant);
         Assert.NotEqual(ImportState.Idle, host.Import.Progress.State);
         host.Import.Stop(ArchiveTestHost.Admin);
@@ -411,12 +457,25 @@ public sealed class ArchiveImportTests
         }
 
         host.Import.Dismiss(ArchiveTestHost.Admin);
-        Assert.True((await host.Import.StartAsync(folder, ArchiveTestHost.Password, ArchiveTestHost.Admin, Ct)).Succeeded);
+        Assert.True((await host.Import.StartAsync(folder, ArchiveDirection.Incoming, ArchiveTestHost.Password, ArchiveTestHost.Admin, Ct)).Succeeded);
         await host.Import.Completion.WaitAsync(Ct);
 
         Assert.Equal(ImportState.Finished, host.Import.Progress.State);
         await using var after = host.CreateDb();
         Assert.Equal(40, await after.ArchiveDocuments.CountAsync(Ct));
+    }
+
+    private static async Task<int> IdAsync(ArchiveTestHost host, ArchiveFileKind kind)
+    {
+        await using var db = host.CreateDb();
+        return await db.ArchiveDocuments.Where(d => d.Kind == kind).Select(d => d.Id).SingleAsync(Ct);
+    }
+
+    private static async Task SetDirectionAsync(ArchiveTestHost host, int id, ArchiveDirection direction)
+    {
+        var form = ArchiveDetailsForm.From((await host.Archive.GetAsync(id, Ct))!);
+        form.Direction = direction;
+        Assert.True((await host.Archive.UpdateDetailsAsync(id, form, loaded: null, ArchiveTestHost.Accountant, Ct)).Succeeded);
     }
 
     /// <summary>Ein Bestand, wie er in der Praxis aussieht: Unterordner nach Jahr und Lieferant, dazwischen anderes.</summary>

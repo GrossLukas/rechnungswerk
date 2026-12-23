@@ -41,9 +41,11 @@ Zug: **Einstellungen → Archiv → Vorhandene Rechnungen übernehmen**.
 2. **Prüfen** zählt, was dort liegt: wie viele Dateien übernommen würden und welche nicht – weil sie ein anderes
    Format haben, größer als 25 MB oder leer sind. Dabei ändert sich noch nichts. Auch Verknüpfungen, Ordner, die sich
    nicht lesen lassen, und zu wenig Speicherplatz stehen schon hier.
-3. Passt die Zahl, bestätige mit deinem Passwort. Die Übernahme läuft im Hintergrund weiter, auch wenn du die Seite
-   schließt; den Stand siehst du, wenn du sie wieder öffnest.
-4. **Liste speichern** gibt dir zu jeder Datei, die nicht oder nur mit Vorbehalt übernommen wurde, Name und Grund. Heb
+3. Passt die Zahl, wähle die **Richtung**: Eingang für Rechnungen an dich, Ausgang für Rechnungen von dir. Liegt beides
+   in einem Ordner, übernimm die Unterordner einzeln.
+4. Bestätige mit deinem Passwort. Die Übernahme läuft im Hintergrund weiter, auch wenn du die Seite schließt; den Stand
+   siehst du, wenn du sie wieder öffnest.
+5. **Liste speichern** gibt dir zu jeder Datei, die nicht oder nur mit Vorbehalt übernommen wurde, Name und Grund. Heb
    die Liste zu deinen Unterlagen auf: Was darin steht, liegt nicht im Archiv.
 
 Was du dazu wissen solltest:
@@ -52,9 +54,11 @@ Was du dazu wissen solltest:
   löschen – das Archiv braucht ihn nicht mehr.
 - **Der Unterordner bleibt erhalten** und ist durchsuchbar: Liegt eine Rechnung unter `2023\Müller GmbH`, findest du sie
   über die Suche nach „Müller“ oder „2023“.
-- **Eigene Rechnungen erkennt RechnungsWerk als Ausgang** – bei E-Rechnungen an USt-IdNr., Steuernummer oder Name deiner
-  Firma. Sieh vorher unter **Einstellungen → Firma** nach, ob dort beide Nummern stehen, die auf deinen Rechnungen
-  vorkommen.
+- **Bei E-Rechnungen entscheidet die Datei selbst**, ob sie ein- oder ausgegangen ist – an USt-IdNr., Steuernummer oder
+  Name deiner Firma. Sieh vorher unter **Einstellungen → Firma** nach, ob dort beide Nummern stehen, die auf deinen
+  Rechnungen vorkommen. Für alles andere gilt die Richtung, die du wählst.
+- **Falsche Richtung gewählt?** Übernimm denselben Ordner noch einmal mit der richtigen. Kein Beleg kommt doppelt; die
+  schon vorhandenen werden umgestellt. Was du an einem Beleg selbst geändert hast, bleibt.
 - **Der Bestand gilt als erledigt.** Er steht nicht unter „Angaben fehlen“ und „Nicht gebucht“, sondern trägt den
   Zustand **Bestand**. Angaben kannst du trotzdem jederzeit nachtragen.
 - **Nichts kommt doppelt.** Bricht die Übernahme ab – die Seite sagt dir das – oder kommen später Dateien dazu,
