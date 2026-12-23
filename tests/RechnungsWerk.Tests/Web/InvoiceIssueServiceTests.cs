@@ -363,6 +363,31 @@ public sealed class InvoiceIssueServiceTests
     }
 
     [Fact]
+    public async Task An_invoice_credited_in_full_offers_no_further_credit_note()
+    {
+        using var scenario = await CreateAsync();
+        var id = await scenario.IssuedAsync();
+        Assert.Equal(1190m, await CreditableAsync());
+        Succeed(await scenario.Issuer.IssueAsync(await scenario.CreditDraftAsync(id, 4m), EInvoiceFormat.XRechnungUbl, Staff, Ct));
+        Assert.Equal(714m, await CreditableAsync());
+        Assert.NotNull((await scenario.Invoices.CreditNoteFormAsync(id, Ct)).Form);
+
+        Succeed(await scenario.Issuer.IssueAsync(await scenario.CreditDraftAsync(id, 6m), EInvoiceFormat.XRechnungUbl, Staff, Ct));
+
+        Assert.Equal(0m, await CreditableAsync());
+        // Sonst schriebe man einen Entwurf, der sich nie stellen lässt.
+        var (form, problem) = await scenario.Invoices.CreditNoteFormAsync(id, Ct);
+        Assert.Null(form);
+        Assert.Equal("Diese Rechnung ist schon ganz gutgeschrieben.", problem);
+
+        async Task<decimal> CreditableAsync()
+        {
+            var invoice = await scenario.GetAsync(id);
+            return (await scenario.Invoices.LinksAsync(invoice, Ct)).Creditable(invoice);
+        }
+    }
+
+    [Fact]
     public async Task A_credit_note_goes_to_the_recipient_of_the_invoice_with_its_tax()
     {
         using var scenario = await CreateAsync();

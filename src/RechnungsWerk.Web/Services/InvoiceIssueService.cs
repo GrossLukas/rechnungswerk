@@ -377,17 +377,9 @@ public sealed class InvoiceIssueService(
             return problem;
         }
 
-        var remaining = original!.GrandTotal - await CreditedAsync(db, original.Id, cancellationToken);
+        var remaining = original!.GrandTotal - await InvoiceService.CreditedAsync(db, original.Id, cancellationToken);
         return creditNote.GrandTotal <= remaining ? null
             : $"Die Gutschrift ist höher als das, was von Rechnung {original.Number} noch übrig ist ({GermanFormat.Money(remaining, original.Currency)}).";
-    }
-
-    private static async Task<decimal> CreditedAsync(AppDbContext db, int invoiceId, CancellationToken cancellationToken)
-    {
-        // Beträge stehen als Text in SQLite; summieren muss sie das Programm.
-        var totals = await db.Invoices.AsNoTracking().Where(i => i.CorrectedInvoiceId == invoiceId && i.Kind == InvoiceKind.CreditNote && i.IssuedAt != null)
-            .Select(i => i.GrandTotal).ToListAsync(cancellationToken);
-        return totals.Sum();
     }
 
     private static async Task<string?> FinalInvoiceProblemAsync(AppDbContext db, Invoice final, CancellationToken cancellationToken)
@@ -418,7 +410,7 @@ public sealed class InvoiceIssueService(
             return (null, problem);
         }
 
-        if (await CreditedAsync(db, invoiceId, cancellationToken) > 0m)
+        if (await InvoiceService.CreditedAsync(db, invoiceId, cancellationToken) > 0m)
         {
             return (null, "Zu dieser Rechnung gibt es schon eine Gutschrift; ein Storno gäbe den Betrag doppelt zurück. Schreib über den Rest eine weitere Gutschrift.");
         }

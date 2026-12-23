@@ -63,7 +63,10 @@
             <a class="button button-plain" href="@($"rechnungen/neu?vorlage={Invoice.Id}")">Kopieren</a>
             @if (links.Cancellation is null)
             {
-                <a class="button button-plain" href="@($"rechnungen/neu?gutschrift={Invoice.Id}")">Gutschreiben</a>
+                @if (links.Creditable(Invoice) > 0m)
+                {
+                    <a class="button button-plain" href="@($"rechnungen/neu?gutschrift={Invoice.Id}")">Gutschreiben</a>
+                }
                 @if (open != Panel.Cancel && !links.CreditNotes.Any(i => i.IsIssued))
                 {
                     <button type="button" class="button button-plain button-danger-text" data-panel="@Panel.Cancel" @onclick="() => OpenAsync(Panel.Cancel)">Stornieren</button>

@@ -58,7 +58,11 @@ public sealed record InvoiceLinks(
     RelatedInvoice? Cancellation,
     IReadOnlyList<RelatedInvoice> CreditNotes,
     IReadOnlyList<RelatedInvoice> FinalInvoices,
-    IReadOnlyList<RelatedInvoice> PartialInvoices);
+    IReadOnlyList<RelatedInvoice> PartialInvoices)
+{
+    /// <summary>Wie viel sich zu dieser Rechnung noch gutschreiben lässt; Entwürfe zählen nicht.</summary>
+    public decimal Creditable(Invoice invoice) => invoice.GrandTotal + CreditNotes.Where(i => i.IsIssued).Sum(i => i.Amount);
+}
 
 public sealed class InvoiceService(IDbContextFactory<AppDbContext> dbFactory, ArchiveLedger ledger, TimeProvider time)
 {
@@ -203,10 +207,15 @@ public sealed class InvoiceService(IDbContextFactory<AppDbContext> dbFactory, Ar
             return (null, problem);
         }
 
-        var form = InvoiceForm.From(original!);
+        if (await CreditedAsync(db, original!.Id, cancellationToken) >= original.GrandTotal)
+        {
+            return (null, "Diese Rechnung ist schon ganz gutgeschrieben.");
+        }
+
+        var form = InvoiceForm.From(original);
         form.Id = null;
         form.Kind = InvoiceKind.CreditNote;
-        form.CorrectedInvoiceId = original!.Id;
+        form.CorrectedInvoiceId = original.Id;
         form.IssueDate = Display.Today(time);
         form.DueDate = null;
         form.PaymentTerms = null;
@@ -472,6 +481,16 @@ public sealed class InvoiceService(IDbContextFactory<AppDbContext> dbFactory, Ar
         }
 
         return await CancellationNumberAsync(db, original.Id, cancellationToken) is { } number ? $"Diese Rechnung ist schon storniert, mit {number}." : null;
+    }
+
+    /// <summary>Was zu dieser Rechnung schon gutgeschrieben ist; Entwürfe zählen nicht.</summary>
+    internal static async Task<decimal> CreditedAsync(AppDbContext db, int invoiceId, CancellationToken cancellationToken)
+    {
+        // Beträge stehen als Text in SQLite; summieren muss sie das Programm.
+        var totals = await db.Invoices.AsNoTracking()
+            .Where(i => i.CorrectedInvoiceId == invoiceId && i.Kind == InvoiceKind.CreditNote && i.IssuedAt != null)
+            .Select(i => i.GrandTotal).ToListAsync(cancellationToken);
+        return totals.Sum();
     }
 
     /// <summary>Nummer des Stornos zu dieser Rechnung.</summary>
