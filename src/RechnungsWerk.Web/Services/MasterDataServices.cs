@@ -18,7 +18,7 @@ public sealed class CompanyService(IDbContextFactory<AppDbContext> dbFactory, Ar
     public async Task<byte[]?> GetLogoAsync(CancellationToken cancellationToken = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
-        return await db.CompanyLogos.AsNoTracking().Select(l => l.Content).FirstOrDefaultAsync(cancellationToken);
+        return await db.CompanyLogos.AsNoTracking().Where(l => l.Id == CompanyProfile.SingletonId).Select(l => l.Content).FirstOrDefaultAsync(cancellationToken);
     }
 
     /// <summary>Setzt das Logo für neue Rechnungen; ohne Bild wird es entfernt. Gestellte Rechnungen behalten ihres.</summary>
@@ -38,7 +38,7 @@ public sealed class CompanyService(IDbContextFactory<AppDbContext> dbFactory, Ar
                 return ServiceResult.Fail(ArchiveService.NotAllowed);
             }
 
-            var logo = await db.CompanyLogos.FirstOrDefaultAsync(cancellationToken);
+            var logo = await db.CompanyLogos.FirstOrDefaultAsync(l => l.Id == CompanyProfile.SingletonId, cancellationToken);
             if (content is null && logo is null || content is not null && logo is not null && content.AsSpan().SequenceEqual(logo.Content))
             {
                 return ServiceResult.Ok();
@@ -203,7 +203,8 @@ public sealed class CustomerService(IDbContextFactory<AppDbContext> dbFactory, T
             form.ApplyTo(customer);
 
             // Entwürfe folgen dem Kunden wie dem Firmenprofil. Eine Gutschrift nicht: Sie geht an den Empfänger ihrer Rechnung.
-            var companyDefault = await db.CompanyProfiles.Select(p => (EInvoiceFormat?)p.DefaultFormat).FirstOrDefaultAsync(cancellationToken);
+            var companyDefault = await db.CompanyProfiles.Where(p => p.Id == CompanyProfile.SingletonId)
+                .Select(p => (EInvoiceFormat?)p.DefaultFormat).FirstOrDefaultAsync(cancellationToken);
             foreach (var draft in await db.Invoices.Where(i => i.CustomerId == id && i.IssuedAt == null && i.Kind != InvoiceKind.CreditNote).ToListAsync(cancellationToken))
             {
                 draft.Buyer = customer.ToBuyerInfo();

@@ -277,7 +277,8 @@ public sealed class ArchiveSealMailer(
         string company;
         await using (var db = await dbFactory.CreateDbContextAsync(cancellationToken))
         {
-            company = await db.CompanyProfiles.AsNoTracking().Select(p => p.Name).FirstOrDefaultAsync(cancellationToken) ?? "RechnungsWerk";
+            company = await db.CompanyProfiles.AsNoTracking().Where(p => p.Id == CompanyProfile.SingletonId)
+                .Select(p => p.Name).FirstOrDefaultAsync(cancellationToken) ?? "RechnungsWerk";
         }
 
         var day = Core.Formatting.GermanFormat.Date(DateOnly.FromDateTime(Display.ToGermanTime(report.CheckedAt)));

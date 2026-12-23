@@ -439,7 +439,7 @@ public sealed class InvoiceService(IDbContextFactory<AppDbContext> dbFactory, Ar
 
     internal static async Task<InvoiceDocument> DocumentAsync(AppDbContext db, Invoice invoice, CancellationToken cancellationToken)
     {
-        var logo = await db.CompanyLogos.AsNoTracking().Select(l => l.Content).FirstOrDefaultAsync(cancellationToken);
+        var logo = await db.CompanyLogos.AsNoTracking().Where(l => l.Id == CompanyProfile.SingletonId).Select(l => l.Content).FirstOrDefaultAsync(cancellationToken);
         var files = await db.InvoiceFiles.AsNoTracking().Where(f => f.InvoiceId == invoice.Id).OrderBy(f => f.Position).ToListAsync(cancellationToken);
         return invoice.ToDocument() with
         {
