@@ -118,7 +118,14 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Starten, sichern, zurückspielen, übernehmen, aktualisieren und entfernen
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - name: Durchlauf im Browser bauen
+        run: dotnet build tests/RechnungsWerk.Tests --configuration Release
+
+      - name: Starten, sichern, zurückspielen, übernehmen, aktualisieren, benutzen, wiederherstellen und entfernen
         run: |
           set -x -o pipefail
           # Die Befehle zum Sichern, Zurückspielen und Übernehmen kommen wörtlich aus der Anleitung.
@@ -140,6 +147,10 @@ jobs:
             return 1
           }
           setup_code() { docker compose exec -T web cat /data/setup-code.txt; }
+          in_browser() {
+            RECHNUNGSWERK_APP_URL=http://localhost:8080/ dotnet test tests/RechnungsWerk.Tests --configuration Release --no-build \
+              --filter "FullyQualifiedName~FirstDayTests.$1" -- RunConfiguration.TreatNoTestsAsError=true
+          }
 
           docker pull busybox
           docker compose up -d --build 2>&1 | tee compose-up.log
@@ -200,6 +211,29 @@ jobs:
           wait_for_web
           test "$(setup_code)" = "$code"
 
+          # Der erste Tag im Browser, mit der Sicherung des Archivs, wie die Anleitung sie einrichtet.
+          backup_folder=/mnt/sicherung/rechnungswerk
+          sudo mkdir -p "$backup_folder"
+          sudo chown 1654:1654 "$backup_folder"
+          sed -i "s|# \(- $backup_folder:/sicherung\)|\1|" docker-compose.yml
+          docker compose up -d
+          wait_for_web
+          RECHNUNGSWERK_SETUP_CODE=$code RECHNUNGSWERK_BACKUP_FOLDER=/sicherung in_browser Someone_sets_up
+
+          # Neuer Rechner, Passwort vergessen: Die Befehle stehen in der LIESMICH.txt der Sicherung und in der Anleitung.
+          docker compose down --volumes
+          docker compose up -d
+          wait_for_web
+          docker compose stop web
+          restore_archive=$(grep -F 'docker compose run' "$backup_folder/LIESMICH.txt" | tr -d '\r')
+          eval "${restore_archive//\/pfad\/zu\/dieser\/sicherung/$backup_folder}"
+          reset_password=$(guide 'web --admin-passwort')
+          password=$(eval "${reset_password/deine@adresse.de/kim.muster@example.org}" | tr -d '\r' | sed -n 's/^Einmal-Passwort: //p')
+          test -n "$password"
+          docker compose start web
+          wait_for_web
+          RECHNUNGSWERK_ONE_TIME_PASSWORD=$password in_browser Everything_is_still_there
+
           docker compose down --volumes --rmi all
           if docker volume inspect rechnungswerk_rechnungswerk-data > /dev/null 2>&1; then
             echo "::error::Das Daten-Volume ist nach dem Entfernen noch da."
@@ -209,3 +243,114 @@ jobs:
       - name: Container-Protokolle bei Fehlern
         if: failure()
         run: docker compose logs || true
+
+  windows-setup:
+    name: Windows-Programm installieren und benutzen
+    runs-on: windows-latest
+    needs: build-test
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - name: Setup bauen
+        run: powershell -ExecutionPolicy Bypass -File build\package-windows.ps1
+
+      - name: Durchlauf im Browser bauen
+        run: dotnet build tests/RechnungsWerk.Tests --configuration Release
+
+      # Alles läuft unter einem Windows-Konto ohne Administratorrechte – mehr verlangt die Anleitung nicht.
+      - name: Installieren, aktualisieren, benutzen, entfernen und wiederherstellen
+        run: |
+          Set-StrictMode -Version Latest
+          # Texte in diesem Skript ohne Umlaute: GitHub legt es unter Windows nicht als UTF-8 ab.
+          $folder = (New-Item -ItemType Directory C:\Probe).FullName
+          $old = "$folder\RechnungsWerk-Setup-1.1.1.exe"
+          Invoke-WebRequest https://github.com/GrossLukas/rechnungswerk/releases/download/v1.1.1/RechnungsWerk-Setup-1.1.1.exe -OutFile $old
+          if ((Get-FileHash $old).Hash -ne 'cbbcf13b2ec5b4c15d2cfe61cb7b667f6640f69c00343aa6c60a8997fe6e312a') { throw "Falsche SHA-256-Summe: $old" }
+          $new = (Copy-Item artifacts\RechnungsWerk-Setup-*.exe $folder -PassThru).FullName
+
+          $password = "Pw1-$((New-Guid).Guid.Substring(0, 10))"
+          net user anwender $password /add
+          $login = [pscredential]::new('anwender', (ConvertTo-SecureString $password -AsPlainText -Force))
+          $appData = 'C:\Users\anwender\AppData\Local'
+          $programFolder = "$appData\Programs\RechnungsWerk"
+          $data = "$appData\RechnungsWerk"
+
+          # Mit -UseNewEnvironment bekommt der Prozess die Umgebung des Kontos, nicht die dieses Skripts.
+          function Start-AsUser([string] $File, [string] $Arguments, [switch] $Wait) {
+              Start-Process $File $Arguments -Credential $login -LoadUserProfile -UseNewEnvironment -WorkingDirectory C:\ -PassThru -Wait:$Wait
+          }
+
+          function Invoke-Setup([string] $File) {
+              $code = (Start-AsUser $File "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=$folder\setup.log" -Wait).ExitCode
+              if ($code -ne 0) { throw "$File endete mit Code $code." }
+          }
+
+          function Start-Program {
+              $process = Start-AsUser "$programFolder\RechnungsWerk.exe" '--Desktop:OpenBrowser false'
+              foreach ($attempt in 1..60) {
+                  try { Invoke-WebRequest http://localhost:5036/ | Out-Null; return $process } catch { Start-Sleep 1 }
+              }
+              throw 'RechnungsWerk antwortet nicht.'
+          }
+
+          # Gibt einen Befehl in der Eingabeaufforderung des Kontos ein und liefert seine Ausgabe.
+          function Invoke-Line([string] $Line) {
+              Set-Content "$folder\befehl.cmd" "@$Line > $folder\ausgabe.txt 2>&1"
+              $code = (Start-AsUser cmd.exe "/c $folder\befehl.cmd" -Wait).ExitCode
+              Get-Content "$folder\ausgabe.txt"
+              if ($code -ne 0) { throw "Code $code bei: $Line" }
+          }
+
+          function Test-InBrowser([string] $Name) {
+              dotnet test tests/RechnungsWerk.Tests --configuration Release --no-build --filter "FullyQualifiedName~FirstDayTests.$Name" `
+                  -- RunConfiguration.TreatNoTestsAsError=true
+              if ($LASTEXITCODE -ne 0) { throw "$Name ist fehlgeschlagen." }
+          }
+
+          if ((Invoke-Line 'echo %LOCALAPPDATA%').Trim() -ne $appData) { throw 'Das Konto hat keine eigene Umgebung.' }
+          $env:RECHNUNGSWERK_APP_URL = 'http://localhost:5036/'
+          $env:RECHNUNGSWERK_BACKUP_FOLDER = 'C:\RechnungsWerk-Sicherung'
+
+          # Die veröffentlichte Version 1.1.1 bei laufendem Programm aktualisieren, dann der erste Tag im Browser.
+          Invoke-Setup $old
+          $running = Start-Program
+          Invoke-Setup $new
+          if (-not $running.HasExited) { throw 'Nach dem Update ist die alte Version noch aktiv.' }
+          $running = Start-Program
+          if (-not (Test-Path "$data\vor-update\*.db")) { throw 'Vor dem Update entstand keine Kopie der Datenbank.' }
+          $env:RECHNUNGSWERK_SETUP_CODE = (Get-Content "$data\setup-code.txt" -Raw).Trim()
+          Test-InBrowser Someone_sets_up
+
+          # Dieselbe Version noch einmal installieren: Alles ist noch da.
+          Invoke-Setup $new
+          $running = Start-Program
+          Test-InBrowser Everything_is_still_there
+
+          # Entfernen bei laufendem Programm: Das Programm verschwindet, die Daten bleiben.
+          Start-AsUser "$programFolder\unins000.exe" '/VERYSILENT /SUPPRESSMSGBOXES' -Wait | Out-Null
+          foreach ($attempt in 1..30) { if (Test-Path $programFolder) { Start-Sleep 1 } }
+          if ((Test-Path $programFolder) -or -not $running.HasExited) { throw 'Das Programm ist nach dem Entfernen noch da.' }
+          if (-not (Test-Path "$data\rechnungswerk.db")) { throw 'Mit dem Programm sind die Daten verschwunden.' }
+
+          # Neuer Rechner, Passwort vergessen: Die Befehle stehen in der LIESMICH.txt der Sicherung und in der Anleitung.
+          Rename-Item $data RechnungsWerk-alt
+          Invoke-Setup $new
+          $backup = $env:RECHNUNGSWERK_BACKUP_FOLDER
+          $restore = (Select-String "$backup\LIESMICH.txt" -SimpleMatch 'RechnungsWerk.exe" --wiederherstellen').Line.Trim()
+          Invoke-Line $restore.Replace('X:\Pfad\zu\dieser\Sicherung', $backup)
+          $reset = (Select-String docs\windows.md -SimpleMatch 'RechnungsWerk.exe" --admin-passwort').Line.Trim()
+          $answer = Invoke-Line $reset.Replace('deine@adresse.de', 'kim.muster@example.org')
+          $env:RECHNUNGSWERK_ONE_TIME_PASSWORD = ($answer | Select-String '^Einmal-Passwort: (.+)$').Matches[0].Groups[1].Value
+          $running = Start-Program
+          Test-InBrowser Everything_is_still_there
+
+      - name: Protokolle bei Fehlern
+        if: failure()
+        run: Get-Content C:\Probe\*.log, C:\Probe\*.txt, C:\Users\anwender\AppData\Local\RechnungsWerk\logs\* -ErrorAction SilentlyContinue
