@@ -44,7 +44,8 @@ internal static class PdfXmlExtractor
     /// <param name="measureOtherFiles">
     /// Nur für die Ansicht: weitere Dateien entpacken, um ihre Größe zu zählen. Ihr Inhalt wird nicht behalten.
     /// </param>
-    public static (byte[] Xml, IReadOnlyList<EmbeddedFile> OtherFiles) Extract(byte[] pdfBytes, bool measureOtherFiles)
+    /// <param name="contentOf">Stelle der einen weiteren Datei, deren Inhalt gebraucht wird; bei allen anderen bleibt er leer.</param>
+    public static (byte[] Xml, IReadOnlyList<EmbeddedFile> OtherFiles) Extract(byte[] pdfBytes, bool measureOtherFiles, int? contentOf = null)
     {
         PdfDocument document;
         try
@@ -92,16 +93,20 @@ internal static class PdfXmlExtractor
             }
 
             IReadOnlyList<EmbeddedFile> others = measureOtherFiles
-                ? files.Where(f => !ReferenceEquals(f, invoice))
-                    .Select(f => new EmbeddedFile(f.Name, f.Description, f.MimeType,
-                        sizes.TryGetValue(f, out var size) ? size : Unpack(f.Stream, null, unpacked)))
-                    .ToList()
+                ? files.Where(f => !ReferenceEquals(f, invoice)).Select((f, index) => Describe(f, index == contentOf)).ToList()
                 : [];
             return (xml, others);
+
+            EmbeddedFile Describe(FileSpec file, bool withContent)
+            {
+                var content = withContent ? Decode(file.Stream, unpacked) : null;
+                var size = content?.LongLength ?? (sizes.TryGetValue(file, out var known) ? known : Unpack(file.Stream, null, unpacked));
+                return new EmbeddedFile(file.Name, file.Description, file.MimeType, size, content);
+            }
         }
     }
 
-    public sealed record EmbeddedFile(string Name, string? Description, string? MimeType, long Size);
+    public sealed record EmbeddedFile(string Name, string? Description, string? MimeType, long Size, byte[]? Content);
 
     private sealed record FileSpec(string Name, string? Description, string? MimeType, PdfDictionary Stream);
 

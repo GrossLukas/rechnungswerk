@@ -16,62 +16,123 @@
             }
             @if (View.PeriodStart is not null || View.PeriodEnd is not null)
             {
-                <div><dt>Leistungszeitraum</dt><dd>@GermanFormat.Date(View.PeriodStart) – @GermanFormat.Date(View.PeriodEnd)</dd></div>
+                <div><dt>Leistungszeitraum</dt><dd>@GermanFormat.Period(View.PeriodStart, View.PeriodEnd)</dd></div>
             }
-            @if (!string.IsNullOrWhiteSpace(View.BuyerReference))
+            @if (View.TaxPointDate is not null || View.TaxPointCode is not null)
             {
-                <div><dt>@(View.BuyerReferenceIsLeitwegId ? "Leitweg-ID" : "Käuferreferenz")</dt><dd class="mono">@View.BuyerReference</dd></div>
+                <div><dt>Umsatzsteuer entsteht</dt><dd>@(View.TaxPointDate is { } taxPoint ? GermanFormat.Date(taxPoint) : CodeLabels.TaxPoint(View.TaxPointCode))</dd></div>
             }
-            @if (!string.IsNullOrWhiteSpace(View.OrderReference))
+            @foreach (var preceding in View.PrecedingInvoices)
             {
-                <div><dt>Bestellnummer</dt><dd>@View.OrderReference</dd></div>
+                <div><dt>Bezieht sich auf</dt><dd>@(preceding.IssueDate is { } date ? $"{preceding.Number} vom {GermanFormat.Date(date)}" : preceding.Number)</dd></div>
             }
-            @if (!string.IsNullOrWhiteSpace(View.ContractReference))
-            {
-                <div><dt>Vertragsnummer</dt><dd>@View.ContractReference</dd></div>
-            }
+            @Reference(View.BuyerReferenceIsLeitwegId ? "Leitweg-ID" : "Käuferreferenz", View.BuyerReference)
+            @Reference("Bestellnummer", View.OrderReference)
+            @Reference("Auftragsnummer", View.SalesOrderReference)
+            @Reference("Vertragsnummer", View.ContractReference)
+            @Reference("Projekt", View.ProjectReference)
+            @Reference("Lieferschein", View.DespatchAdviceReference)
+            @Reference("Wareneingang", View.ReceivingAdviceReference)
+            @Reference("Ausschreibung", View.TenderReference)
+            @Reference("Abgerechnetes Objekt", View.ObjectReference)
+            @Reference("Buchungsreferenz", View.BuyerAccountingReference)
         </dl>
     </header>
+
+    @if (View.IsOnlyBookingAid)
+    {
+        <Notice Class="notice-wide">
+            Diese Datei enthält nur Eckdaten (@View.FormatLabel) und gilt in Deutschland nicht als E-Rechnung. Maßgeblich ist
+            die Rechnung auf dem PDF oder Papier.
+        </Notice>
+    }
+
+    @if (View.UnreadableValues.Count > 0)
+    {
+        <Notice Kind="NoticeKind.Warning" Class="notice-wide">
+            Diese Angaben ließen sich nicht auswerten:
+            @foreach (var value in View.UnreadableValues.Take(MaxUnreadable))
+            {
+                <br />@($"{value.Label}: „{value.Value}“")
+            }
+            @if (View.UnreadableValues.Count > MaxUnreadable)
+            {
+                <br />@($"und {View.UnreadableValues.Count - MaxUnreadable} weitere")
+            }
+        </Notice>
+    }
 
     <div class="parties">
         @Party("Rechnungssteller", View.Seller)
         @Party("Rechnungsempfänger", View.Buyer)
+        @if (View.Payee is not null)
+        {
+            @Party("Zahlungsempfänger", View.Payee)
+        }
+        @if (View.DeliverTo is not null)
+        {
+            @Party("Lieferadresse", View.DeliverTo)
+        }
+        @if (View.TaxRepresentative is not null)
+        {
+            @Party("Steuervertreter", View.TaxRepresentative)
+        }
     </div>
 
+    @* Auf schmalen Blättern stehen die Zellen einer Zeile untereinander (.table-stack). Die Rollen stehen ausdrücklich da,
+       weil Browser eine Tabelle sonst nicht mehr als solche vorlesen, sobald ihre Zeilen anders angeordnet sind. *@
     <section class="invoice-section">
         <h3>Positionen</h3>
         <div class="table-wrap">
-            <table class="table table-lines">
-                <thead>
-                    <tr>
-                        <th scope="col">Pos.</th>
-                        <th scope="col">Bezeichnung</th>
-                        <th scope="col" class="num">Menge</th>
-                        <th scope="col" class="num">Einzelpreis</th>
-                        <th scope="col" class="num">USt</th>
-                        <th scope="col" class="num">Betrag</th>
+            <table class="table table-stack table-lines" role="table">
+                <thead role="rowgroup">
+                    <tr role="row">
+                        <th scope="col" role="columnheader">Pos.</th>
+                        <th scope="col" role="columnheader">Bezeichnung</th>
+                        <th scope="col" role="columnheader" class="num">Menge</th>
+                        <th scope="col" role="columnheader" class="num">Einzelpreis</th>
+                        <th scope="col" role="columnheader" class="num">USt</th>
+                        <th scope="col" role="columnheader" class="num">Betrag</th>
                     </tr>
                 </thead>
-                <tbody>
+                <tbody role="rowgroup">
                     @foreach (var line in View.Lines)
                     {
-                        <tr>
-                            <td>@line.Id</td>
-                            <td>
+                        <tr role="row" class="@(line.Level > 0 ? $"line-level-{Math.Min(line.Level, 3)}" : null)">
+                            @* Gliederungsnummern wie „3.4.110.“ bleiben ganz, überlange Kennungen brechen um. *@
+                            <td role="cell" data-label="Pos." class="stack-label @(line.Id?.Length <= 12 ? "nowrap" : null)">@line.Id</td>
+                            <td role="cell" class="stack-row">
                                 <strong>@line.Name</strong>
-                                @if (!string.IsNullOrWhiteSpace(line.Description))
-                                {
-                                    <span class="line-description">@line.Description</span>
-                                }
+                                @Detail(line.Description)
                                 @if (line.PeriodStart is not null || line.PeriodEnd is not null)
                                 {
-                                    <span class="line-description">Zeitraum: @GermanFormat.Date(line.PeriodStart) – @GermanFormat.Date(line.PeriodEnd)</span>
+                                    @Detail($"Zeitraum: {GermanFormat.Period(line.PeriodStart, line.PeriodEnd)}")
+                                }
+                                @foreach (var (label, value) in line.Details)
+                                {
+                                    @Detail($"{label}: {value}")
+                                }
+                                @foreach (var note in line.Notes)
+                                {
+                                    @Detail(note)
+                                }
+                                @Detail(PriceText(line))
+                                @foreach (var item in line.AllowanceCharges)
+                                {
+                                    @Detail($"{AllowanceText(item)}: {GermanFormat.Money(item.IsCharge ? item.Amount : -item.Amount, View.Currency)}")
+                                }
+                                @Detail(line.ExemptionReason)
+                            </td>
+                            <td role="cell" class="num">@(line.Quantity is { } quantity ? GermanFormat.Quantity(quantity) : "") @UnitCodes.Label(line.UnitCode)</td>
+                            <td role="cell" class="num" data-label="à">
+                                @(line.UnitPrice is { } price ? GermanFormat.UnitPrice(price, View.Currency) : "")
+                                @if (line.PriceBaseQuantity is { } baseQuantity and not (0 or 1))
+                                {
+                                    @Detail($"je {GermanFormat.Quantity(baseQuantity)} {UnitCodes.Label(line.PriceBaseUnitCode ?? line.UnitCode)}")
                                 }
                             </td>
-                            <td class="num">@GermanFormat.Quantity(line.Quantity) @UnitCodes.Label(line.UnitCode)</td>
-                            <td class="num">@GermanFormat.UnitPrice(line.UnitPrice, View.Currency)</td>
-                            <td class="num">@GermanFormat.Percent(line.VatRate)</td>
-                            <td class="num">@GermanFormat.Money(line.NetAmount, View.Currency)</td>
+                            <td role="cell" class="num" data-label="USt">@(line.VatRate is { } rate ? GermanFormat.Percent(rate) : "")</td>
+                            <td role="cell" class="num stack-end">@GermanFormat.Money(line.NetAmount, View.Currency)</td>
                         </tr>
                     }
                 </tbody>
@@ -84,18 +145,26 @@
         <section class="invoice-section">
             <h3>Zu- und Abschläge</h3>
             <div class="table-wrap">
-                <table class="table">
-                    <thead>
-                        <tr><th scope="col">Art</th><th scope="col">Grund</th><th scope="col" class="num">USt</th><th scope="col" class="num">Betrag</th></tr>
+                <table class="table table-stack" role="table">
+                    <thead role="rowgroup">
+                        <tr role="row">
+                            <th scope="col" role="columnheader">Art</th>
+                            <th scope="col" role="columnheader">Grund</th>
+                            <th scope="col" role="columnheader" class="num">USt</th>
+                            <th scope="col" role="columnheader" class="num">Betrag</th>
+                        </tr>
                     </thead>
-                    <tbody>
+                    <tbody role="rowgroup">
                         @foreach (var item in View.AllowanceCharges)
                         {
-                            <tr>
-                                <td>@(item.IsCharge ? "Zuschlag" : "Abschlag")</td>
-                                <td>@item.Reason</td>
-                                <td class="num">@(item.VatRate is { } rate ? GermanFormat.Percent(rate) : "")</td>
-                                <td class="num">@GermanFormat.Money(item.IsCharge ? item.Amount : -item.Amount, View.Currency)</td>
+                            <tr role="row">
+                                <td role="cell" class="stack-label nowrap">@(item.IsCharge ? "Zuschlag" : "Abschlag")</td>
+                                <td role="cell" class="stack-row">
+                                    @item.Reason
+                                    @Detail(ShareText(item))
+                                </td>
+                                <td role="cell" class="num" data-label="USt">@(item.VatRate is { } rate ? GermanFormat.Percent(rate) : "")</td>
+                                <td role="cell" class="num stack-end">@GermanFormat.Money(item.IsCharge ? item.Amount : -item.Amount, View.Currency)</td>
                             </tr>
                         }
                     </tbody>
@@ -108,24 +177,26 @@
         <section class="invoice-section">
             <h3>Umsatzsteuer</h3>
             <div class="table-wrap">
-                <table class="table">
-                    <thead>
-                        <tr><th scope="col">Kategorie</th><th scope="col" class="num">Satz</th><th scope="col" class="num">Netto</th><th scope="col" class="num">Steuer</th></tr>
+                <table class="table table-stack" role="table">
+                    <thead role="rowgroup">
+                        <tr role="row">
+                            <th scope="col" role="columnheader">Kategorie</th>
+                            <th scope="col" role="columnheader" class="num">Satz</th>
+                            <th scope="col" role="columnheader" class="num">Netto</th>
+                            <th scope="col" role="columnheader" class="num">Steuer</th>
+                        </tr>
                     </thead>
-                    <tbody>
+                    <tbody role="rowgroup">
                         @foreach (var tax in View.Taxes)
                         {
-                            <tr>
-                                <td>
+                            <tr role="row">
+                                <td role="cell" class="stack-row">
                                     @CodeLabels.TaxCategory(tax.CategoryCode)
-                                    @if (!string.IsNullOrWhiteSpace(tax.ExemptionReason))
-                                    {
-                                        <span class="line-description">@tax.ExemptionReason</span>
-                                    }
+                                    @Detail(ExemptionText(tax))
                                 </td>
-                                <td class="num">@GermanFormat.Percent(tax.Rate)</td>
-                                <td class="num">@GermanFormat.Money(tax.TaxableAmount, View.Currency)</td>
-                                <td class="num">@GermanFormat.Money(tax.TaxAmount, View.Currency)</td>
+                                <td role="cell" class="num">@(tax.Rate is { } rate ? GermanFormat.Percent(rate) : "")</td>
+                                <td role="cell" class="num" data-label="auf">@GermanFormat.Money(tax.TaxableAmount, View.Currency)</td>
+                                <td role="cell" class="num stack-end">@GermanFormat.Money(tax.TaxAmount, View.Currency)</td>
                             </tr>
                         }
                     </tbody>
@@ -141,10 +212,22 @@
                 @Total("Zuschläge", View.Totals.ChargeTotal is { } charge and not 0 ? charge : null)
                 @Total("Nettobetrag", View.Totals.TaxBasis)
                 @Total("Umsatzsteuer", View.Totals.TaxTotal)
+                @if (View.Totals.TaxTotalInTaxCurrency is { } foreignTax)
+                {
+                    <div><dt>Umsatzsteuer in @View.Totals.TaxCurrency</dt><dd>@GermanFormat.Money(foreignTax, View.Totals.TaxCurrency)</dd></div>
+                }
                 @Total("Gesamtbetrag", View.Totals.GrandTotal)
                 @Total("Bereits gezahlt", View.Totals.Prepaid is { } prepaid and not 0 ? -prepaid : null)
+                @foreach (var prepayment in View.Prepayments.Where(p => !p.IsThirdParty))
+                {
+                    @Total(PrepaymentText(prepayment), prepayment.Amount, isDetail: true)
+                }
                 @Total("Rundung", View.Totals.Rounding is { } rounding and not 0 ? rounding : null)
-                <div class="total-due"><dt>Zu zahlen</dt><dd>@GermanFormat.Money(View.Totals.DuePayable ?? View.Totals.GrandTotal, View.Currency)</dd></div>
+                @foreach (var payment in View.Prepayments.Where(p => p.IsThirdParty))
+                {
+                    @Total(payment.Description ?? "Forderung Dritter", payment.Amount)
+                }
+                <div class="total-due"><dt>@(View.IsCreditNote ? "Gutschriftbetrag" : "Zu zahlen")</dt><dd>@GermanFormat.Money(View.Totals.DuePayable ?? View.Totals.GrandTotal, View.Currency)</dd></div>
             </dl>
         </section>
     </div>
@@ -152,50 +235,33 @@
     <section class="invoice-section">
         <h3>Zahlung</h3>
         <dl class="detail-list">
-            @if (!string.IsNullOrWhiteSpace(View.Payment.MeansLabel ?? View.Payment.MeansCode))
+            @if (View.Payment.Means.Count > 0 && View.Payee?.Name is { } payee)
             {
-                <div><dt>Zahlungsart</dt><dd>@(View.Payment.MeansLabel ?? CodeLabels.PaymentMeans(View.Payment.MeansCode))</dd></div>
+                @* Bei Factoring geht das Geld an jemand anderen – das darf man beim Überweisen nicht übersehen. *@
+                <div><dt>Zahlung an</dt><dd><strong>@payee</strong></dd></div>
             }
-            @foreach (var account in View.Payment.Accounts)
+            @foreach (var (index, means) in View.Payment.Means.Index())
             {
-                <div><dt>IBAN</dt><dd class="mono">@GermanFormat.Iban(account.Iban)</dd></div>
-                @if (!string.IsNullOrWhiteSpace(account.Bic))
-                {
-                    <div><dt>BIC</dt><dd class="mono">@account.Bic</dd></div>
-                }
-                @if (!string.IsNullOrWhiteSpace(account.BankName))
-                {
-                    <div><dt>Bank</dt><dd>@account.BankName</dd></div>
-                }
-                @if (!string.IsNullOrWhiteSpace(account.AccountName))
-                {
-                    <div><dt>Kontoinhaber</dt><dd>@account.AccountName</dd></div>
-                }
+                @Pay("Zahlungsart", MeansText(means), startsGroup: index > 0)
+                @Pay("IBAN", GermanFormat.Iban(means.Account?.Iban), mono: true)
+                @Pay("BIC", means.Account?.Bic, mono: true)
+                @Pay("Bank", means.Account?.BankName)
+                @Pay("Kontoinhaber", means.Account?.AccountName)
+                @Pay("Kartennummer", means.CardNumber, mono: true)
+                @Pay("Karteninhaber", means.CardHolder)
+                @Pay("Belastetes Konto", GermanFormat.Iban(means.DebitedIban), mono: true)
             }
-            @if (!string.IsNullOrWhiteSpace(View.Payment.PaymentReference))
+            @Pay("Verwendungszweck", View.Payment.PaymentReference, mono: true)
+            @foreach (var term in View.Payment.DiscountTerms)
             {
-                <div><dt>Verwendungszweck</dt><dd class="mono">@View.Payment.PaymentReference</dd></div>
+                @Pay(term.IsPenalty ? "Verzugszinsen" : "Skonto", DiscountText(term))
             }
             @foreach (var term in View.Payment.Terms)
             {
-                <div><dt>Bedingungen</dt><dd>@term</dd></div>
+                @Pay("Bedingungen", term)
             }
-            @if (!string.IsNullOrWhiteSpace(View.Payment.Information))
-            {
-                <div><dt>Hinweis</dt><dd>@View.Payment.Information</dd></div>
-            }
-            @if (!string.IsNullOrWhiteSpace(View.Payment.CreditorId))
-            {
-                <div><dt>Gläubiger-ID</dt><dd class="mono">@View.Payment.CreditorId</dd></div>
-            }
-            @if (!string.IsNullOrWhiteSpace(View.Payment.MandateReference))
-            {
-                <div><dt>Mandatsreferenz</dt><dd class="mono">@View.Payment.MandateReference</dd></div>
-            }
-            @if (!string.IsNullOrWhiteSpace(View.Payment.DebitedIban))
-            {
-                <div><dt>Belastetes Konto</dt><dd class="mono">@GermanFormat.Iban(View.Payment.DebitedIban)</dd></div>
-            }
+            @Pay("Gläubiger-ID", View.Payment.CreditorId, mono: true)
+            @Pay("Mandatsreferenz", View.Payment.MandateReference, mono: true)
         </dl>
     </section>
 
@@ -218,29 +284,45 @@
                 @foreach (var attachment in View.Attachments)
                 {
                     <li>
-                        <strong>@(attachment.FileName ?? attachment.Id ?? "Anhang")</strong>
-                        @if (!string.IsNullOrWhiteSpace(attachment.Description))
+                        <div>
+                            <strong>@(attachment.FileName ?? attachment.Id ?? "Anhang")</strong>
+                            @if (!string.IsNullOrWhiteSpace(attachment.Description))
+                            {
+                                <span> – @attachment.Description</span>
+                            }
+                            @Detail(AttachmentText(attachment))
+                        </div>
+                        @if (attachment.CanSave && AttachmentUrl is not null)
                         {
-                            <span> – @attachment.Description</span>
+                            <a class="button button-plain no-print" href="@AttachmentUrl(attachment)" download data-enhance-nav="false"
+                               aria-label="@($"{attachment.FileName ?? attachment.Id} speichern")">Speichern</a>
                         }
-                        <span class="muted">
-                            @if (attachment.Size is { } size)
-                            {
-                                @($" · {attachment.MimeType ?? "unbekannter Typ"} · {FileSize(size)}")
-                            }
-                            @if (attachment.EmbeddedInPdf)
-                            {
-                                @(" · im PDF eingebettet")
-                            }
-                            @if (!string.IsNullOrWhiteSpace(attachment.ExternalUri))
-                            {
-                                @($" · externer Verweis: {attachment.ExternalUri}")
-                            }
-                        </span>
+                        else if (attachment.CanSave && OnSaveAttachment.HasDelegate)
+                        {
+                            <button type="button" class="button button-plain no-print" @onclick="() => OnSaveAttachment.InvokeAsync(attachment)"
+                                    aria-label="@($"{attachment.FileName ?? attachment.Id} speichern")">Speichern</button>
+                        }
                     </li>
                 }
             </ul>
         </section>
+    }
+
+    @if (View.OtherValues.Count > 0)
+    {
+        <details class="invoice-extra">
+            <summary>Weitere Angaben aus der Datei (@(View.OtherValues.Count + View.OmittedOtherValues))</summary>
+            <dl class="detail-list">
+                @foreach (var value in View.OtherValues)
+                {
+                    <div><dt>@value.Label</dt><dd>@value.Value</dd></div>
+                }
+            </dl>
+            @if (View.OmittedOtherValues > 0)
+            {
+                <p class="muted">@View.OmittedOtherValues weitere stehen nur in der Datei.</p>
+            }
+        </details>
     }
 </article>
 
@@ -252,22 +334,28 @@
     [Parameter]
     public bool TitleOnlyInPrint { get; set; }
 
+    /// <summary>Adresse, unter der sich ein Anhang herunterladen lässt – im Archiv.</summary>
+    [Parameter]
+    public Func<AttachmentView, string>? AttachmentUrl { get; set; }
+
+    /// <summary>Speichert einen Anhang, für den es keine Adresse gibt – bei Dateien, die nur im Arbeitsspeicher liegen.</summary>
+    [Parameter]
+    public EventCallback<AttachmentView> OnSaveAttachment { get; set; }
+
+    private const int MaxUnreadable = 5;
+
     private RenderFragment Party(string title, PartyView party) =>
         @<section class="party">
             <h3>@title</h3>
             <p class="party-name">@party.Name</p>
-            <p class="address">
-                @party.Street
-                @if (!string.IsNullOrWhiteSpace(party.AdditionalStreet))
-                {
-                    <br />@party.AdditionalStreet
-                }
-                <br />@party.PostalCode @party.City
-                @if (!string.IsNullOrWhiteSpace(party.CountryCode) && !string.Equals(party.CountryCode, "DE", StringComparison.OrdinalIgnoreCase))
-                {
-                    <br />@CodeLabels.Country(party.CountryCode)
-                }
-            </p>
+            @if (party.TradingName is not null)
+            {
+                <p>@party.TradingName</p>
+            }
+            @foreach (var line in AddressLines(party))
+            {
+                <p class="address">@line</p>
+            }
             <dl class="detail-list compact">
                 @foreach (var vatId in party.VatIds)
                 {
@@ -277,9 +365,13 @@
                 {
                     <div><dt>Steuernummer</dt><dd class="mono">@taxNumber</dd></div>
                 }
-                @if (!string.IsNullOrWhiteSpace(party.Identifier))
+                @foreach (var identifier in party.Identifiers)
                 {
-                    <div><dt>Kennung</dt><dd class="mono">@party.Identifier</dd></div>
+                    <div><dt>@(identifier.SchemeLabel ?? "Kennung")</dt><dd class="mono">@identifier.Value</dd></div>
+                }
+                @if (party.LegalRegistration is { } registration)
+                {
+                    <div><dt>@(registration.SchemeLabel is { } scheme ? $"Register ({scheme})" : "Register")</dt><dd class="mono">@registration.Value</dd></div>
                 }
                 @if (!string.IsNullOrWhiteSpace(party.ContactName))
                 {
@@ -299,15 +391,128 @@
                     <div><dt>@(party.ElectronicAddressLabel ?? "Elektronische Adresse")</dt><dd class="mono">@party.ElectronicAddress</dd></div>
                 }
             </dl>
+            @Detail(party.LegalInformation)
         </section>;
 
-    private RenderFragment Total(string label, decimal? amount) => __builder =>
+    /// <summary>Nur was angegeben ist: Ein Zahlungsempfänger etwa hat laut Norm gar keine Anschrift.</summary>
+    private static IEnumerable<string> AddressLines(PartyView party) =>
+        ((string?[])
+        [
+            party.Street,
+            .. party.AdditionalLines,
+            $"{party.PostalCode} {party.City}".Trim(),
+            party.Region,
+            string.Equals(party.CountryCode, "DE", StringComparison.OrdinalIgnoreCase) ? null : CodeLabels.Country(party.CountryCode),
+        ]).OfType<string>().Where(line => !string.IsNullOrWhiteSpace(line));
+
+    private static RenderFragment? Detail(string? text) => string.IsNullOrWhiteSpace(text)
+        ? null
+        : @<span class="line-description">@text</span>;
+
+    private static RenderFragment? Reference(string label, string? value) => string.IsNullOrWhiteSpace(value)
+        ? null
+        : @<div><dt>@label</dt><dd>@value</dd></div>;
+
+    private static RenderFragment? Pay(string label, string? value, bool mono = false, bool startsGroup = false) => string.IsNullOrWhiteSpace(value)
+        ? null
+        : @<div class="@(startsGroup ? "group-start" : null)"><dt>@label</dt><dd class="@(mono ? "mono" : "pre-line")">@value</dd></div>;
+
+    private RenderFragment Total(string label, decimal? amount, bool isDetail = false) => __builder =>
     {
         if (amount is { } value)
         {
-            <div><dt>@label</dt><dd>@GermanFormat.Money(value, View.Currency)</dd></div>
+            <div class="@(isDetail ? "total-detail" : null)"><dt>@label</dt><dd>@GermanFormat.Money(value, View.Currency)</dd></div>
         }
     };
+
+    /// <summary>Ohne Nachlass sind Listenpreis und Preis gleich – dann sagt die Zeile nichts Neues.</summary>
+    private string? PriceText(LineView line)
+    {
+        var discount = line.PriceDiscount is not (null or 0) ? $"Preisnachlass {GermanFormat.UnitPrice(line.PriceDiscount.Value, View.Currency)}" : null;
+        var gross = line.GrossUnitPrice is { } price && price != line.UnitPrice ? $"Listenpreis {GermanFormat.UnitPrice(price, View.Currency)}" : null;
+        return gross is null ? discount : discount is null ? gross : $"{gross}, {discount}";
+    }
+
+    private string AllowanceText(AllowanceChargeView item)
+    {
+        var reason = string.IsNullOrWhiteSpace(item.Reason) ? item.IsCharge ? "Zuschlag" : "Abschlag" : item.Reason;
+        return ShareText(item) is { } share ? $"{reason} ({share})" : reason;
+    }
+
+    private string? ShareText(AllowanceChargeView item) => (item.Percent, item.BaseAmount) switch
+    {
+        ({ } percent, { } amount) => $"{GermanFormat.Percent(percent)} auf {GermanFormat.Money(amount, View.Currency)}",
+        ({ } percent, null) => GermanFormat.Percent(percent),
+        (null, { } amount) => $"auf {GermanFormat.Money(amount, View.Currency)}",
+        _ => null,
+    };
+
+    private static string? ExemptionText(TaxView tax)
+    {
+        var reason = tax.ExemptionReason ?? CodeLabels.ExemptionReason(tax.ExemptionCode);
+        return reason is null ? tax.ExemptionCode : tax.ExemptionCode is null ? reason : $"{reason} ({tax.ExemptionCode})";
+    }
+
+    private static string PrepaymentText(PrepaymentView prepayment)
+    {
+        var text = prepayment.Description is { } description ? $"davon {description}" : "davon";
+        return prepayment.Date is { } date ? $"{text} am {GermanFormat.Date(date)}" : text;
+    }
+
+    private static string? MeansText(PaymentMeansView means)
+    {
+        var label = CodeLabels.PaymentMeans(means.Code);
+        return means.Information is null || means.Information == label ? label : label.Length == 0 ? means.Information : $"{label} – {means.Information}";
+    }
+
+    private string DiscountText(DiscountTermView term)
+    {
+        var amount = term.BaseAmount is { } value ? $" auf {GermanFormat.Money(value, View.Currency)}" : "";
+        if (term.Days is not { } days)
+        {
+            return $"{GermanFormat.Percent(term.Percent)}{amount} bei Zahlung bis {GermanFormat.Date(term.Until)}";
+        }
+
+        if (term.IsPenalty)
+        {
+            return $"{GermanFormat.Percent(term.Percent)}{amount} nach {days} Tagen";
+        }
+
+        // Die Frist läuft ab dem Rechnungsdatum; mit Datum muss niemand rechnen.
+        var until = View.IssueDate is { } issued && days <= 3660 ? $" bis {GermanFormat.Date(issued.AddDays(days))}" : "";
+        return $"{GermanFormat.Percent(term.Percent)}{amount} bei Zahlung innerhalb von {days} Tagen{until}";
+    }
+
+    private static string AttachmentText(AttachmentView attachment)
+    {
+        var parts = new List<string>();
+        if (attachment.FileName is not null && attachment.Id is not null && attachment.Id != attachment.FileName)
+        {
+            parts.Add(attachment.Id);
+        }
+
+        if (attachment.Size is { } size)
+        {
+            parts.Add(FileSize(size));
+        }
+
+        if (attachment.EmbeddedInPdf)
+        {
+            parts.Add("im PDF eingebettet");
+        }
+
+        if (attachment.ExternalUri is not null)
+        {
+            parts.Add($"Verweis: {attachment.ExternalUri}");
+        }
+
+        if (attachment.Size is > 0 && !attachment.CanSave)
+        {
+            parts.Add("Dateiart in E-Rechnungen nicht vorgesehen, wird nicht herausgegeben");
+        }
+
+        return string.Join(" · ", parts);
+    }
 
     private static string FileSize(long bytes) => bytes switch
     {

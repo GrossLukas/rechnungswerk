@@ -18,9 +18,10 @@ Rechnungen unveränderbar archivieren, E-Rechnungen wie eingescannte Belege.
 ## Was RechnungsWerk kann
 
 - **Anzeigen & Drucken** – ohne Anmeldung: XRechnung (UBL oder CII, XML) oder ZUGFeRD/Factur-X (PDF mit
-  eingebettetem XML) hochladen und als gut lesbare Rechnung sehen: Rechnungssteller und -empfänger, Leitweg-ID,
-  Nummer und Datum, Leistungszeitraum, Positionen, Steuern je Satz, Summen, Zahlungsangaben mit IBAN und die Liste
-  der Anhänge. Über den Browser lässt sich die Ansicht drucken oder als PDF speichern. Nichts wird gespeichert.
+  eingebettetem XML, auch das alte ZUGFeRD 1.0) hochladen und als gut lesbare Rechnung sehen – mit allem, was in der
+  Datei steht: Bezug auf frühere Rechnungen, abweichender Zahlungsempfänger, Skonto mit Datum, Rabatte, Unterpositionen,
+  Steuern, Summen, Bankverbindung. Anhänge lassen sich speichern. Was sich nicht zuordnen oder auswerten lässt, wird
+  ausgewiesen statt weggelassen. Drucken geht über den Browser. Nichts wird gespeichert.
 - **Offiziell prüfen** – ohne Anmeldung: Prüfung mit dem [KoSIT-Validator](https://github.com/itplr-kosit/validator)
   und der offiziellen [XRechnung-Konfiguration](https://github.com/itplr-kosit/validator-configuration-xrechnung).
   Du siehst, ob die Rechnung gültig ist, und jeden Fehler bzw. jede Warnung mit Regel-ID, Fundstelle und einer

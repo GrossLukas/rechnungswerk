@@ -208,7 +208,7 @@
 
 @if (invoice is not null)
 {
-    <InvoiceViewer View="invoice" />
+    <InvoiceViewer View="invoice" AttachmentUrl="@(attachment => $"archiv/{Id}/anhang/{attachment.Index}")" />
 }
 else if (viewError is not null)
 {

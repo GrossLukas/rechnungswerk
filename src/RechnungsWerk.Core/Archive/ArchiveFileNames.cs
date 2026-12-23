@@ -34,10 +34,22 @@ public static class ArchiveFileNames
             }
         }
 
+        return Compose(stem, extension, "beleg");
+    }
+
+    /// <summary>Bereinigter Name eines Anhangs, dessen Endung schon geprüft ist.</summary>
+    public static string CleanAttachment(string fileName, string extension)
+    {
+        var name = Sanitize(fileName);
+        return Compose(name.EndsWith(extension, StringComparison.OrdinalIgnoreCase) ? name[..^extension.Length] : name, extension.ToLowerInvariant(), "anhang");
+    }
+
+    private static string Compose(string stem, string extension, string fallback)
+    {
         stem = stem.Trim('.', ' ');
         if (stem.Length == 0)
         {
-            stem = "beleg";
+            stem = fallback;
         }
 
         if (ReservedNames.Contains(stem) || ReservedNames.Contains(stem.Split('.')[0]))

@@ -234,6 +234,7 @@ try
 
     builder.Services.AddSingleton(TimeProvider.System);
     builder.Services.AddSingleton<EInvoiceReader>();
+    builder.Services.AddSingleton<HeldFiles>();
     builder.Services.AddSingleton<InvoicePdfRenderer>();
     builder.Services.AddSingleton<EInvoiceWriter>();
     builder.Services.AddSingleton<SmtpMailSender>();

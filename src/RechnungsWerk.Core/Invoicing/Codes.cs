@@ -26,8 +26,36 @@ public static class UnitCodes
         ("H87", "Stück (Teil)"),
     ];
 
+    /// <summary>Weitere Einheiten, die in empfangenen Rechnungen üblich sind; zur Auswahl stehen sie nicht.</summary>
+    private static readonly (string Code, string Label)[] Received =
+    [
+        ("EA", "Stück"),
+        ("NAR", "Stück"),
+        ("XPP", "Stück"),
+        ("PR", "Paar"),
+        ("NPR", "Paar"),
+        ("DZN", "Dutzend"),
+        ("SEC", "Sekunde"),
+        ("GRM", "Gramm"),
+        ("MMT", "Millimeter"),
+        ("CMT", "Zentimeter"),
+        ("LM", "laufender Meter"),
+        ("MLT", "Milliliter"),
+        ("KWH", "Kilowattstunde"),
+        ("MWH", "Megawattstunde"),
+        ("XPK", "Packung"),
+        ("XPA", "Päckchen"),
+        ("XBX", "Schachtel"),
+        ("XCT", "Karton"),
+        ("XPX", "Palette"),
+        ("XBG", "Beutel"),
+        ("XBO", "Flasche"),
+        ("XCR", "Kiste"),
+        ("XRO", "Rolle"),
+    ];
+
     private static readonly Dictionary<string, string> Labels =
-        Common.ToDictionary(u => u.Code, u => u.Label, StringComparer.OrdinalIgnoreCase);
+        Common.Concat(Received).ToDictionary(u => u.Code, u => u.Label, StringComparer.OrdinalIgnoreCase);
 
     public static bool IsKnown(string? code) => code is not null && Labels.ContainsKey(code);
 
@@ -92,21 +120,148 @@ public static class CodeLabels
         _ => $"Zahlungsart {code}",
     };
 
-    public static string Country(string? code) => code switch
+    /// <summary>Verzeichnis einer elektronischen Adresse (EAS) – wohin die Rechnung ging.</summary>
+    public static string ElectronicAddressScheme(string? code) => code switch
     {
-        "DE" => "Deutschland",
-        "AT" => "Österreich",
-        "CH" => "Schweiz",
-        "FR" => "Frankreich",
-        "NL" => "Niederlande",
-        "BE" => "Belgien",
-        "LU" => "Luxemburg",
-        "IT" => "Italien",
-        "ES" => "Spanien",
-        "PL" => "Polen",
-        "CZ" => "Tschechien",
-        "DK" => "Dänemark",
+        "0204" => "Leitweg-ID",
+        "9930" => "USt-IdNr.",
+        "0088" => "GLN",
+        "0060" => "DUNS-Nummer",
+        // „EM“ steht für eine E-Mail-Adresse; das sieht man ihr an. „E-Mail“ heißt schon die Zeile des Ansprechpartners.
+        null or "" or "EM" => "Elektronische Adresse",
+        _ => $"Elektronische Adresse ({code})",
+    };
+
+    /// <summary>Verzeichnis einer Kennung (ISO 6523); ohne Angabe ist es eine vereinbarte Nummer wie die Kundennummer.</summary>
+    public static string? IdentifierScheme(string? code) => code switch
+    {
+        null or "" => null,
+        "0204" => "Leitweg-ID",
+        "0088" => "GLN",
+        "0060" => "DUNS-Nummer",
+        "0160" => "GTIN",
+        _ => $"Verzeichnis {code}",
+    };
+
+    /// <summary>Wann die Umsatzsteuer entsteht: Codes aus UNTDID 2005 (UBL) und 2475 (CII).</summary>
+    public static string TaxPoint(string? code) => code switch
+    {
+        "3" or "5" => "mit dem Rechnungsdatum",
+        "35" or "29" => "mit der Lieferung",
+        "432" or "72" => "mit der Zahlung",
         null or "" => "",
-        _ => code,
+        _ => $"nach Code {code}",
+    };
+
+    /// <summary>Befreiungsgrund aus der VATEX-Codeliste; der Code steht in der Ansicht zusätzlich dabei.</summary>
+    public static string? ExemptionReason(string? code) => code?.ToUpperInvariant() switch
+    {
+        "VATEX-EU-AE" => "Steuerschuldnerschaft des Leistungsempfängers",
+        "VATEX-EU-IC" => "Innergemeinschaftliche Lieferung",
+        "VATEX-EU-G" => "Ausfuhr aus der EU",
+        "VATEX-EU-O" => "Nicht steuerbar",
+        "VATEX-EU-D" or "VATEX-EU-F" or "VATEX-EU-I" or "VATEX-EU-J" => "Differenzbesteuerung",
+        "VATEX-EU-309" => "Reiseleistungen",
+        _ => null,
+    };
+
+    /// <summary>Grund eines Abschlags (UNTDID 5189), wenn die Rechnung nur den Code nennt.</summary>
+    public static string AllowanceReason(string? code) => code switch
+    {
+        "41" => "Bonus für vorzeitige Fertigstellung",
+        "42" => "Bonus",
+        "60" => "Herstellerrabatt",
+        "64" => "Sondervereinbarung",
+        "65" => "Nachlass wegen Produktionsfehler",
+        "67" => "Musterrabatt",
+        "68" => "Auslaufrabatt",
+        "70" => "Incoterm-Rabatt",
+        "71" => "Rabatt ab Umsatzschwelle",
+        "88" => "Materialabzug",
+        "95" => "Rabatt",
+        "100" => "Sonderrabatt",
+        "102" => "Langfristige Vereinbarung",
+        "103" => "Befristeter Rabatt",
+        "104" => "Standardrabatt",
+        "105" => "Jahresumsatzbonus",
+        null or "" => "",
+        _ => $"Grund-Code {code}",
+    };
+
+    /// <summary>Grund eines Zuschlags (UNTDID 7161), wenn die Rechnung nur den Code nennt.</summary>
+    public static string ChargeReason(string? code) => code switch
+    {
+        "ABL" => "Zusätzliche Verpackung",
+        "ADR" => "Sonstige Leistungen",
+        "ADT" => "Abholung",
+        "DL" => "Lieferung",
+        "FC" => "Fracht",
+        "FI" => "Finanzierung",
+        "HD" => "Handling",
+        "LA" => "Etikettierung",
+        "PC" => "Verpackung",
+        "SH" => "Sonderbehandlung",
+        null or "" => "",
+        _ => $"Grund-Code {code}",
+    };
+
+    /// <summary>Thema eines Hinweises (UNTDID 4451); allgemeine Hinweise brauchen keine Überschrift.</summary>
+    public static string? NoteSubject(string? code) => code switch
+    {
+        null or "" or "AAI" or "ADU" => null,
+        "AAB" => "Zahlungsbedingungen",
+        "AAK" => "Preiskonditionen",
+        "ABL" => "Rechtliche Angaben",
+        "CUS" => "Zoll",
+        "PMT" => "Zahlung",
+        "REG" => "Vorschriften",
+        "SUR" => "Anmerkung des Rechnungsstellers",
+        "TXD" => "Steuer",
+        _ => $"Hinweis {code}",
+    };
+
+    public static string Country(string? code) => code is null ? "" : Countries.GetValueOrDefault(code, code);
+
+    /// <summary>Die Staaten der EU und die häufigsten Handelspartner; andere erscheinen mit ihrem Code.</summary>
+    private static readonly Dictionary<string, string> Countries = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["AT"] = "Österreich",
+        ["BE"] = "Belgien",
+        ["BG"] = "Bulgarien",
+        ["CA"] = "Kanada",
+        ["CH"] = "Schweiz",
+        ["CN"] = "China",
+        ["CY"] = "Zypern",
+        ["CZ"] = "Tschechien",
+        ["DE"] = "Deutschland",
+        ["DK"] = "Dänemark",
+        ["EE"] = "Estland",
+        ["ES"] = "Spanien",
+        ["FI"] = "Finnland",
+        ["FR"] = "Frankreich",
+        ["GB"] = "Vereinigtes Königreich",
+        ["GR"] = "Griechenland",
+        ["HR"] = "Kroatien",
+        ["HU"] = "Ungarn",
+        ["IE"] = "Irland",
+        ["IT"] = "Italien",
+        ["JP"] = "Japan",
+        ["LI"] = "Liechtenstein",
+        ["LT"] = "Litauen",
+        ["LU"] = "Luxemburg",
+        ["LV"] = "Lettland",
+        ["MT"] = "Malta",
+        ["NL"] = "Niederlande",
+        ["NO"] = "Norwegen",
+        ["PL"] = "Polen",
+        ["PT"] = "Portugal",
+        ["RO"] = "Rumänien",
+        ["RS"] = "Serbien",
+        ["SE"] = "Schweden",
+        ["SI"] = "Slowenien",
+        ["SK"] = "Slowakei",
+        ["TR"] = "Türkei",
+        ["UA"] = "Ukraine",
+        ["US"] = "Vereinigte Staaten",
     };
 }

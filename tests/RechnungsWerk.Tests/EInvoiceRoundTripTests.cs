@@ -51,11 +51,11 @@ public sealed class EInvoiceRoundTripTests
         Assert.Equal(expected.DuePayable, view.Totals.DuePayable);
 
         Assert.Equal(
-            expected.Taxes.Select(t => ((string?)t.CategoryCode, t.Rate, t.TaxableAmount, t.TaxAmount, t.ExemptionReason)),
+            expected.Taxes.Select(t => ((string?)t.CategoryCode, (decimal?)t.Rate, (decimal?)t.TaxableAmount, (decimal?)t.TaxAmount, t.ExemptionReason)),
             view.Taxes.Select(t => (t.CategoryCode, t.Rate, t.TaxableAmount, t.TaxAmount, t.ExemptionReason)));
 
         Assert.Equal(
-            expected.Lines.Select(l => (l.Item.Name, l.Item.Quantity, (string?)l.Item.UnitCode, l.Item.UnitPrice, (decimal?)l.NetAmount, l.VatRate)),
+            expected.Lines.Select(l => (l.Item.Name, (decimal?)l.Item.Quantity, (string?)l.Item.UnitCode, (decimal?)l.Item.UnitPrice, (decimal?)l.NetAmount, (decimal?)l.VatRate)),
             view.Lines.Select(l => (l.Name, l.Quantity, l.UnitCode, l.UnitPrice, l.NetAmount, l.VatRate)));
 
         Assert.Equal(document.Seller.Name, view.Seller.Name);
@@ -101,7 +101,7 @@ public sealed class EInvoiceRoundTripTests
         Assert.Equal("K-0007", view.BuyerReference);
         Assert.False(view.BuyerReferenceIsLeitwegId);
         Assert.Equal("einkauf@musterhausen.example", view.Buyer.ElectronicAddress);
-        Assert.Equal("E-Mail", view.Buyer.ElectronicAddressLabel);
+        Assert.Equal("Elektronische Adresse", view.Buyer.ElectronicAddressLabel);
     }
 
     [Theory]

@@ -33,4 +33,24 @@ public sealed class GermanFormatTests
     {
         Assert.False(GermanFormat.TryParseDecimal(text, out _));
     }
+
+    [Fact]
+    public void Amount_and_unit_stay_on_one_line()
+    {
+        Assert.Equal("1.234,50\u00A0€", GermanFormat.Money(1234.5m));
+        Assert.Equal("-20,00\u00A0GBP", GermanFormat.Money(-20m, "GBP"));
+        Assert.Equal("0,3375\u00A0€", GermanFormat.UnitPrice(0.3375m));
+        Assert.Equal("5,5\u00A0%", GermanFormat.Percent(5.5m));
+    }
+
+    [Theory]
+    [InlineData("2026-12-01", "2026-12-31", "01.12.2026 – 31.12.2026")]
+    [InlineData("2026-12-01", "2026-12-01", "01.12.2026")]
+    [InlineData("2026-12-01", null, "ab 01.12.2026")]
+    [InlineData(null, "2026-12-31", "bis 31.12.2026")]
+    [InlineData(null, null, "")]
+    public void Period_without_a_limit_says_so(string? start, string? end, string expected) =>
+        Assert.Equal(expected, GermanFormat.Period(Parse(start), Parse(end)));
+
+    private static DateOnly? Parse(string? date) => date is null ? null : DateOnly.Parse(date, System.Globalization.CultureInfo.InvariantCulture);
 }

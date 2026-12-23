@@ -27,6 +27,23 @@ public static class ArchiveEndpoints
             return Results.File(file.Stream, file.Document.Kind.ContentType(), file.Document.OriginalFileName);
         });
 
+        // Anhang aus einer E-Rechnung, frisch aus der unveränderten Datei – immer als Download.
+        archive.MapGet("/{id:int}/anhang/{index:int}", async (int id, int index, ArchiveService service, HttpContext context, CancellationToken cancellationToken) =>
+        {
+            context.Response.Headers[HeaderNames.CacheControl] = "no-store";
+            try
+            {
+                var (attachment, error) = await service.ReadAttachmentAsync(id, index, cancellationToken);
+                return attachment is not null ? Results.File(attachment.Bytes, attachment.ContentType, attachment.FileName)
+                    : error is not null ? Results.Text(error, statusCode: StatusCodes.Status422UnprocessableEntity)
+                    : Results.NotFound();
+            }
+            catch (ArchiveIntegrityException ex)
+            {
+                return Results.Text(ex.Message, statusCode: StatusCodes.Status409Conflict);
+            }
+        });
+
         // Vorschau im Fenster – nur für PDF und Bilder, mit dem Typ, den die Inhaltsprüfung beim Archivieren festgestellt hat.
         archive.MapGet("/{id:int}/vorschau", [FramedPreview] async (int id, ArchiveService service, HttpContext context, CancellationToken cancellationToken) =>
         {

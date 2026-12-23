@@ -1,7 +1,10 @@
 @page "/anzeigen"
 @rendermode InteractiveServer
 @inherits PageBase
+@implements IDisposable
 @inject EInvoiceReader Reader
+@inject HeldFiles HeldFiles
+@inject IJSRuntime JS
 @inject ILogger<ViewInvoice> Logger
 
 <PageTitle>Anzeigen – RechnungsWerk</PageTitle>
@@ -26,11 +29,13 @@
 }
 else
 {
-    <InvoiceViewer View="view" />
+    <FormErrors Messages="@(error is null ? null : [error])" />
+    <InvoiceViewer View="view" OnSaveAttachment="SaveAttachmentAsync" />
 }
 
 @code {
     private InvoiceView? view;
+    private HeldFiles.HeldFile? held;
     private string? error;
     private string? announcement;
     private bool busy;
@@ -43,7 +48,12 @@ else
         try
         {
             // Nur im Arbeitsspeicher: die Datei wird nirgends abgelegt.
-            view = await BrowserFiles.ProcessAsync(e.File, content => Task.FromResult(Reader.Read(content).View));
+            view = await BrowserFiles.ProcessAsync(e.File, content =>
+            {
+                var read = Reader.Read(content).View;
+                held = read.Attachments.Any(a => a.CanSave) ? HeldFiles.TryHold(content) : null;
+                return Task.FromResult(read);
+            });
             // Die Ablage ist weg – der Fokus geht an den Anfang des Ergebnisses.
             FocusAfterRender("main h1");
             announcement = $"{view.TypeLabel} {view.Number}";
@@ -69,11 +79,37 @@ else
         }
     }
 
+    private async Task SaveAttachmentAsync(AttachmentView attachment)
+    {
+        error = null;
+        if (held?.Content is not { } content)
+        {
+            error = "Gerade sind viele Rechnungen mit Anhängen geöffnet. Bitte versuche es in ein paar Minuten noch einmal.";
+            return;
+        }
+
+        try
+        {
+            var file = Reader.ReadAttachment(content, attachment.Index, EInvoiceReader.MaxFileBytes);
+            using var stream = new DotNetStreamReference(new MemoryStream(file.Bytes, writable: false));
+            await JS.InvokeVoidAsync("rechnungsWerk.saveFile", file.FileName, file.ContentType, stream);
+            announcement = $"{file.FileName} gespeichert";
+        }
+        catch (EInvoiceReadException ex)
+        {
+            error = ex.Message;
+        }
+    }
+
     private void Reset()
     {
+        held?.Dispose();
+        held = null;
         view = null;
         error = null;
         announcement = null;
         FocusAfterRender(".dropzone input");
     }
+
+    public void Dispose() => held?.Dispose();
 }

@@ -49,6 +49,20 @@ if (navigator.pdfViewerEnabled === false) {
     document.documentElement.classList.add('no-pdf-viewer');
 }
 
+// Auf Papier gehört alles: eingeklappte Angaben der Rechnung vor dem Drucken öffnen und danach wieder schließen.
+window.addEventListener('beforeprint', () => {
+    for (const details of document.querySelectorAll('.invoice-sheet details:not([open])')) {
+        details.open = true;
+        details.dataset.openedForPrint = '';
+    }
+});
+window.addEventListener('afterprint', () => {
+    for (const details of document.querySelectorAll('.invoice-sheet details[data-opened-for-print]')) {
+        details.open = false;
+        delete details.dataset.openedForPrint;
+    }
+});
+
 // Aufrufe aus den Live-Seiten (JS-Interop).
 window.rechnungsWerk = {
     // Live-Seiten zeichnen erst in der Verbindung; ihr <PageTitle> erreicht die statische HeadOutlet nie.
@@ -62,6 +76,15 @@ window.rechnungsWerk = {
     // Fokus auf ein Element, das erst mit dem letzten Zeichnen erschienen ist.
     focus: (selector) => {
         document.querySelector(selector)?.focus();
+    },
+    // Eine Datei speichern, die nur im Arbeitsspeicher liegt – etwa den Anhang einer gerade angezeigten Rechnung.
+    saveFile: async (name, type, stream) => {
+        const url = URL.createObjectURL(new Blob([await stream.arrayBuffer()], { type }));
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = name;
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 60_000);
     },
     // Nach erfolglosem Absenden: Fokus auf das erste Feld mit Fehler, das rollt es auch ins Bild. Ohne Feld wenigstens
     // die erste allgemeine Meldung zeigen.

@@ -684,6 +684,26 @@ public sealed class ArchiveService(
         }
     }
 
+    /// <summary>Ein Anhang aus einer archivierten E-Rechnung – oder die Meldung, warum er sich nicht öffnen lässt.</summary>
+    /// <exception cref="ArchiveIntegrityException">wenn die Datei des Belegs fehlt oder verändert ist.</exception>
+    public async Task<(AttachmentContent? Attachment, string? Error)> ReadAttachmentAsync(int id, int index, CancellationToken cancellationToken = default)
+    {
+        var content = await ReadAsync(id, cancellationToken);
+        if (content is null || !content.Document.Kind.IsEInvoice())
+        {
+            return (null, null);
+        }
+
+        try
+        {
+            return (reader.ReadAttachment(content.Bytes, index, ArchiveFileInspector.MaxFileBytes), null);
+        }
+        catch (EInvoiceReadException ex)
+        {
+            return (null, ex.Message);
+        }
+    }
+
     // ------------------------------------------------------------------ Pflegen
 
     /// <param name="id">Der Beleg.</param>

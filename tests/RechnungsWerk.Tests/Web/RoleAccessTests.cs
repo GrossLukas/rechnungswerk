@@ -130,6 +130,7 @@ public sealed class RoleAccessTests(RechnungsWerkAppFactory factory) : IClassFix
     [InlineData("/archiv/1")]
     [InlineData("/archiv/1/datei")]
     [InlineData("/archiv/1/vorschau")]
+    [InlineData("/archiv/1/anhang/0")]
     [InlineData("/archiv/protokoll")]
     [InlineData("/archiv/protokoll/protokoll.csv")]
     [InlineData("/archiv/kontrolle")]
@@ -153,11 +154,37 @@ public sealed class RoleAccessTests(RechnungsWerkAppFactory factory) : IClassFix
         var ct = TestContext.Current.CancellationToken;
         using var client = await SignedInClientAsync(Reader, ct);
 
-        foreach (var path in new[] { "/archiv/999/datei", "/archiv/999/vorschau", "/archiv/export/3f2504e0-4f89-11d3-9a0c-0305e82c3301/belege.zip" })
+        foreach (var path in new[] { "/archiv/999/datei", "/archiv/999/vorschau", "/archiv/999/anhang/0", "/archiv/export/3f2504e0-4f89-11d3-9a0c-0305e82c3301/belege.zip" })
         {
             using var response = await client.GetAsync(path, ct);
             Assert.True(response.StatusCode == HttpStatusCode.NotFound, $"{path}: {(int)response.StatusCode}");
         }
+    }
+
+    [Fact]
+    public async Task Attachments_of_an_archived_invoice_are_handed_out_as_download_only()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        int id;
+        using (var scope = factory.Services.CreateScope())
+        {
+            var archive = scope.ServiceProvider.GetRequiredService<ArchiveService>();
+            var result = await archive.ArchiveAsync(new ArchiveUpload("rechnung.xml", OfficialInvoiceTests.Sample("03.07a-INVOICE_ubl.xml")),
+                new Actor(Accountant, UserRole.Accountant), ct);
+            id = result.DocumentId!.Value;
+        }
+
+        using var client = await SignedInClientAsync(Reader, ct);
+        using var saved = await client.GetAsync($"/archiv/{id}/anhang/1", ct);
+        using var missing = await client.GetAsync($"/archiv/{id}/anhang/7", ct);
+
+        Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+        Assert.Equal("application/pdf", saved.Content.Headers.ContentType?.MediaType);
+        Assert.Equal("attachment", saved.Content.Headers.ContentDisposition?.DispositionType);
+        Assert.Equal("01_15_Anhang_02.pdf", saved.Content.Headers.ContentDisposition?.FileName);
+        Assert.True(saved.Headers.CacheControl?.NoStore);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, missing.StatusCode);
+        Assert.Equal("Diesen Anhang gibt es in der Datei nicht.", await missing.Content.ReadAsStringAsync(ct));
     }
 
     [Fact]
@@ -166,7 +193,7 @@ public sealed class RoleAccessTests(RechnungsWerkAppFactory factory) : IClassFix
         var ct = TestContext.Current.CancellationToken;
         using var client = await SignedInClientAsync(Fresh, ct);
 
-        foreach (var path in new[] { "/", "/archiv", "/archiv/1/datei", "/archiv/protokoll/protokoll.csv", "/rechnungen", "/rechnungen/1/datei/XRechnungUbl", "/einstellungen/firma" })
+        foreach (var path in new[] { "/", "/archiv", "/archiv/1/datei", "/archiv/1/anhang/0", "/archiv/protokoll/protokoll.csv", "/rechnungen", "/rechnungen/1/datei/XRechnungUbl", "/einstellungen/firma" })
         {
             using var response = await client.GetAsync(path, ct);
             Assert.True(response.StatusCode == HttpStatusCode.Redirect, $"{path}: {(int)response.StatusCode}");

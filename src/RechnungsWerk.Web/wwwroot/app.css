@@ -1361,9 +1361,15 @@ input[type="radio"] {
     color: var(--color-text-secondary);
 }
 
-/* Texte brechen notfalls im Wort um, Zahlen nie. */
+/* Texte brechen notfalls im Wort um – wo es geht, mit Trennstrich –, Zahlen nie. */
 .table td:not(.num) {
     overflow-wrap: anywhere;
+    hyphens: auto;
+}
+
+.table td.nowrap {
+    overflow-wrap: normal;
+    white-space: nowrap;
 }
 
 .table .num {
@@ -1372,14 +1378,64 @@ input[type="radio"] {
     white-space: nowrap;
 }
 
-/* Blatt in Telefonbreite: Positionsnummer und Steuersatz ausblenden – die Sätze stehen darunter in der Steuertabelle –,
-   damit der Zeilenbetrag ohne Seitwärtsrollen sichtbar bleibt. Ab Tablet-Breite passen alle Spalten. */
-@container (max-width: 420px) {
-    .table-lines th:nth-child(1),
-    .table-lines td:nth-child(1),
-    .table-lines th:nth-child(5),
-    .table-lines td:nth-child(5) {
+/* Schmales Blatt: Für Spalten nebeneinander reicht die Breite nicht. Der Text bekommt die ganze Zeile, darunter stehen
+   die Zahlen – was sie bedeuten, sagt der Spaltenkopf nicht mehr, sondern ein kurzes Wort davor. */
+@container (max-width: 560px) {
+    .table-stack,
+    .table-stack tbody {
+        display: block;
+    }
+
+    .table-stack thead {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+    }
+
+    .table-stack tbody tr {
+        display: flex;
+        flex-wrap: wrap;
+        column-gap: var(--space-3);
+        padding: var(--space-2) 0;
+        border-bottom: 1px solid var(--color-separator);
+    }
+
+    .table-stack tbody tr:first-child {
+        border-top: 1px solid var(--color-separator);
+    }
+
+    .table-stack td,
+    .table-stack .num {
+        padding: 0;
+        border: 0;
+        text-align: left;
+    }
+
+    .table-stack .stack-label,
+    .table-stack .stack-row {
+        flex: 1 0 100%;
+        min-width: 0;
+    }
+
+    .table-stack .stack-label {
+        font-size: var(--text-sm);
+        color: var(--color-text-secondary);
+    }
+
+    .table-stack .stack-end {
+        margin-left: auto;
+        text-align: right;
+    }
+
+    .table-stack td:empty {
         display: none;
+    }
+
+    .table-stack [data-label]::before {
+        content: attr(data-label) " ";
+        color: var(--color-text-secondary);
     }
 }
 
@@ -1387,6 +1443,32 @@ input[type="radio"] {
     display: block;
     font-size: 14px;
     color: var(--color-text-secondary);
+}
+
+.party > .line-description {
+    margin-top: var(--space-2);
+}
+
+/* Unterpositionen (Erweiterung der XRechnung) rücken ein: Ihre Beträge stecken schon in der Position darüber. */
+.line-level-1 td:nth-child(2) {
+    padding-left: var(--space-4);
+}
+
+.line-level-2 td:nth-child(2) {
+    padding-left: var(--space-6);
+}
+
+.line-level-3 td:nth-child(2) {
+    padding-left: calc(var(--space-6) + var(--space-4));
+}
+
+/* Mehrere Konten auf einer Rechnung: Jede Zahlungsart beginnt mit etwas Abstand. */
+.detail-list .group-start {
+    margin-top: var(--space-3);
+}
+
+.pre-line {
+    white-space: pre-line;
 }
 
 .invoice-summary {
@@ -1417,6 +1499,13 @@ input[type="radio"] {
     color: var(--color-text) !important;
 }
 
+/* Aufschlüsselung der Zeile darüber, kein eigener Posten der Summe. */
+.total-detail {
+    padding-left: var(--space-4);
+    font-size: 14px;
+    color: var(--color-text-secondary);
+}
+
 .note {
     margin-bottom: var(--space-2);
     white-space: pre-line;
@@ -1424,7 +1513,41 @@ input[type="radio"] {
 
 .attachment-list {
     margin: 0;
-    padding-left: var(--space-5);
+    padding: 0;
+    list-style: none;
+}
+
+/* Name links, Knopf rechts – in einer Reihe mit den Beträgen darüber. */
+.attachment-list li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-4);
+    min-height: var(--control-height);
+    padding: var(--space-1) 0;
+    border-bottom: 1px solid var(--color-separator);
+    overflow-wrap: anywhere;
+}
+
+.attachment-list .button {
+    flex: none;
+}
+
+.invoice-extra {
+    margin-bottom: var(--space-5);
+}
+
+.invoice-extra > summary {
+    padding: var(--space-2) 0;
+    font-weight: 500;
+    color: var(--color-accent-text);
+    cursor: pointer;
+}
+
+/* Feldnamen aus der Datei sind lang: Sie dürfen umbrechen, sonst schöben sie den Wert aus dem Blatt. */
+.invoice-extra dt {
+    white-space: normal;
+    overflow-wrap: anywhere;
 }
 
 /* Prüfbericht */
@@ -2065,11 +2188,17 @@ input[type="radio"] {
 
     .table tr,
     .finding,
-    .party {
+    .party,
+    .detail-list div,
+    .totals-list,
+    .attachment-list li {
         break-inside: avoid;
     }
 
-    .findings-title {
+    /* Keine Überschrift allein am Seitenende. */
+    .invoice-section h3,
+    .findings-title,
+    .table thead {
         break-after: avoid;
     }
 
