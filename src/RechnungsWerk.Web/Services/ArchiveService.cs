@@ -244,7 +244,7 @@ public sealed class ArchiveService(
             var existing = await db.ArchiveDocuments.AsNoTracking().FirstOrDefaultAsync(d => d.Sha256 == sha256 && d.DisposedAt == null, cancellationToken);
             if (existing is not null)
             {
-                return await DuplicateAsync(existing, upload.Content, fileName, actor, journal, cancellationToken);
+                return await DuplicateAsync(existing, upload, fileName, actor, journal, cancellationToken);
             }
 
             var settings = await ArchiveSettingsService.LoadAsync(db, cancellationToken);
@@ -339,7 +339,7 @@ public sealed class ArchiveService(
         {
             var existing = await db.ArchiveDocuments.AsNoTracking().FirstOrDefaultAsync(d => d.Sha256 == sha256 && d.DisposedAt == null, cancellationToken);
             return existing is null ? null
-                : await DuplicateAsync(existing, upload.Content, ArchiveFileNames.Clean(upload.FileName, existing.Kind), actor, journal, cancellationToken);
+                : await DuplicateAsync(existing, upload, ArchiveFileNames.Clean(upload.FileName, existing.Kind), actor, journal, cancellationToken);
         }, cancellationToken);
     }
 
@@ -347,7 +347,7 @@ public sealed class ArchiveService(
     /// Dieselbe Datei liegt schon im Archiv. Fehlt dort aber ihre Datei oder ist sie beschädigt, setzt die gelieferte sie
     /// wieder ein – sie hat nachweislich dieselbe Prüfsumme. So lässt sich ein Beleg aus einer Sicherung heilen.
     /// </summary>
-    private async Task<ArchiveResult> DuplicateAsync(ArchiveDocument existing, byte[] content, string fileName, Actor actor, JournalWriter journal,
+    private async Task<ArchiveResult> DuplicateAsync(ArchiveDocument existing, ArchiveUpload upload, string fileName, Actor actor, JournalWriter journal,
         CancellationToken cancellationToken)
     {
         bool healthy;
@@ -383,7 +383,7 @@ public sealed class ArchiveService(
 
         try
         {
-            await storage.RestoreAsync(content, existing.StoragePath, cancellationToken);
+            await storage.RestoreAsync(upload.Content, existing.StoragePath, cancellationToken);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -395,8 +395,9 @@ public sealed class ArchiveService(
             };
         }
 
-        await journal.AppendAsync(actor, ArchiveAction.FileRestored, existing, new { sha256 = existing.Sha256, from = fileName }, cancellationToken);
-        logger.LogWarning("Datei von Beleg {DocumentId} war nicht mehr in Ordnung und wurde aus {FileName} wieder eingesetzt", existing.Id, fileName);
+        var origin = upload.SourceDetail ?? fileName;
+        await journal.AppendAsync(actor, ArchiveAction.FileRestored, existing, new { sha256 = existing.Sha256, from = origin }, cancellationToken);
+        logger.LogWarning("Datei von Beleg {DocumentId} war nicht mehr in Ordnung und wurde wieder eingesetzt: {Origin}", existing.Id, origin);
         return new ArchiveResult(ArchiveOutcome.Restored, fileName, existing.Id, IsVoided: existing.IsVoided);
     }
 

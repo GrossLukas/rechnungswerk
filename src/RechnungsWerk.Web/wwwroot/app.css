@@ -318,8 +318,12 @@ h1:focus,
     margin-bottom: var(--space-5);
 }
 
+/* So hoch wie ein Knopf daneben: Der Titel steht auf jeder Seite gleich – auch wenn die Aktion in die nächste Zeile rutscht. */
 .page-header h1 {
+    display: grid;
+    align-content: center;
     min-width: 0;
+    min-height: 44px;
     font-size: var(--text-title);
     font-weight: 700;
     line-height: 1.15;
@@ -337,6 +341,11 @@ h1:focus,
     display: flex;
     flex: none;
     gap: var(--space-2);
+}
+
+/* Hat eine Seite gerade keine Aktion, nähme der leere Platz auf dem Telefon eine eigene Zeile ein und schöbe den Titel hoch. */
+.page-action:empty {
+    display: none;
 }
 
 .section-title {
@@ -876,7 +885,8 @@ input[type="radio"] {
 }
 
 /* Textknopf am linken Rand: Seine Schrift beginnt unter den Feldern, nicht eingerückt. */
-.form-actions > .button-danger-text {
+.form-actions > .button-danger-text,
+.more-actions > .button-danger-text {
     margin-left: calc(-1 * var(--space-3));
 }
 
@@ -2022,6 +2032,11 @@ input[type="radio"] {
     flex-wrap: wrap;
     gap: var(--space-2);
     margin-bottom: var(--space-4);
+}
+
+/* Wie in Formularen: Was etwas auslöst, steht rechts – bündig mit den Knöpfen darüber. */
+.more-extend {
+    justify-content: flex-end;
 }
 
 .hash {

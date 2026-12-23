@@ -43,7 +43,7 @@
                 }
                 @if (!SmallBusiness)
                 {
-                    <label class="line-cell @Marked(index, nameof(InvoiceLineForm.Tax))"><span class="line-label">USt</span><InputSelect @bind-Value="line.Tax">
+                    <label class="line-cell @Marked(index, nameof(InvoiceLineForm.Tax))"><span class="line-label">USt</span><InputSelect @bind-Value="line.Tax" title="@line.Tax.Label()">
                         @foreach (var tax in TaxChoices.All)
                         {
                             <option value="@tax">@tax.Label()</option>

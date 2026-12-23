@@ -325,7 +325,8 @@ public sealed class ArchiveBackupService(
             return ServiceResult.Fail("Auch die Kopie im Sicherungsordner stimmt nicht mehr mit der Prüfsumme des Belegs überein. Es wurde nichts eingesetzt.");
         }
 
-        var result = await archive.ArchiveAsync(new ArchiveUpload("Sicherungsordner", content), actor, cancellationToken);
+        var upload = new ArchiveUpload(document.OriginalFileName, content, SourceDetail: "aus dem Sicherungsordner");
+        var result = await archive.ArchiveAsync(upload, actor, cancellationToken);
         return result.Outcome == ArchiveOutcome.Rejected ? ServiceResult.Fail(result.Message ?? "Die Datei ließ sich nicht einsetzen.") : ServiceResult.Ok(documentId);
     }
 

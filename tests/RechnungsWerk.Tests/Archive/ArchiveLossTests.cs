@@ -216,7 +216,8 @@ public sealed class ArchiveLossTests
 
         Assert.True(result.Succeeded, string.Join(", ", result.Errors));
         Assert.Equal(pdf, (await host.Archive.ReadAsync(id, Ct))!.Bytes);
-        Assert.Contains(await host.Archive.HistoryAsync(id, Ct), e => e.Action == ArchiveAction.FileRestored);
+        var restored = Assert.Single(await host.Archive.HistoryAsync(id, Ct), e => e.Action == ArchiveAction.FileRestored);
+        Assert.Equal("aus dem Sicherungsordner", JournalText.Details(restored));
 
         // Auch die Kopie ist verdorben, bei gleicher Länge: Dann wird nichts eingesetzt – und das steht da.
         await LoseAsync(host, id);

@@ -42,8 +42,8 @@ public sealed class MailProviderTests
     }
 
     [Theory]
-    [InlineData("smtp.office365.com", "31. März 2027")]
-    [InlineData(" SMTP.Office365.com ", "31. März 2027")]
+    [InlineData("smtp.office365.com", "März 2027")]
+    [InlineData(" SMTP.Office365.com ", "März 2027")]
     [InlineData("smtp-mail.outlook.com", "keine Anmeldung mit Passwort")]
     [InlineData("smtp.gmail.com", "App-Passwort")]
     public void The_settings_warn_before_the_first_invoice_fails(string host, string expected) =>

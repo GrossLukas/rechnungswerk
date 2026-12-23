@@ -51,7 +51,7 @@
     {
         <a class="button button-plain" href="@PreviewUrl" target="_blank" rel="noopener" data-enhance-nav="false">Vorschau öffnen</a>
     }
-    @if (document.Kind.IsEInvoice() && Validator.IsConfigured && canWrite)
+    @if (document.Kind.IsEInvoice() && Validator.IsConfigured && canWrite && fileProblem is null)
     {
         <button type="button" class="button button-plain" @onclick="ValidateAsync" aria-disabled="@(busy ? "true" : null)">@(validating ? "Wird geprüft …" : "Prüfen")</button>
     }
@@ -298,8 +298,8 @@ else if (viewError is not null)
                     @if (confirmExtend)
                     {
                         <span class="confirm">
-                            <button type="button" class="button button-primary" @onclick="ExtendAsync" aria-disabled="@(busy ? "true" : null)">Bis 31.12.@extendYear aufbewahren</button>
                             <button type="button" class="button button-plain" @onclick="() => AskExtend(false)">Abbrechen</button>
+                            <button type="button" class="button button-primary" @onclick="ExtendAsync" aria-disabled="@(busy ? "true" : null)">Bis 31.12.@extendYear aufbewahren</button>
                         </span>
                     }
                     else
