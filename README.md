@@ -10,7 +10,7 @@ Rechnungen unveränderbar archivieren, E-Rechnungen wie eingescannte Belege.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/rechnungen-dark.png">
-  <img src="docs/screenshots/rechnungen-light.png" alt="Rechnungsliste von RechnungsWerk mit Seitenleiste: Rechnungen mit Nummer, Kunde, Datum, Betrag und Status – Entwurf, Versendet oder Versand fehlgeschlagen">
+  <img src="docs/screenshots/rechnungen-light.png" alt="Rechnungsliste von RechnungsWerk mit Seitenleiste: Rechnungen mit Nummer, Kunde, Datum, Betrag und Status – Entwurf, Offen, Überfällig, Bezahlt oder Gutschrift; darüber, was insgesamt offen ist">
 </picture>
 
 *English summary below.*
@@ -71,7 +71,7 @@ Angebote, Mahnungen, wiederkehrende Rechnungen und eine DATEV-Schnittstelle gibt
     <td width="50%">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/rechnung-dark.png">
-        <img src="docs/screenshots/rechnung-light.png" alt="Versendete Rechnung an eine Behörde mit Leitweg-ID: Download als XRechnung UBL, XRechnung CII oder ZUGFeRD-PDF, alle drei Formate laut KoSIT-Validator gültig">
+        <img src="docs/screenshots/rechnung-light.png" alt="Bezahlte Rechnung an eine Behörde mit Leitweg-ID: Herunterladen, PDF ansehen, erneut senden, kopieren, gutschreiben oder stornieren; darunter Status, Zeitpunkt des Versands und der Verweis auf den Beleg im Archiv">
       </picture>
     </td>
   </tr>
